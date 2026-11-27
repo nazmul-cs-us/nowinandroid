@@ -34,6 +34,55 @@ class NowNudgeKnowledgeProviderTest {
     )
 
     @Test
+    fun prayerTileSkipsFuneralAndPilgrimageReadingsAndUsesARelevantAlternative() = runBlocking {
+        val funeral = source.copy(id = "funeral", topic = "Invocations for a child in the Funeral prayer")
+        val pilgrimage = source.copy(id = "hajj", topic = "Hajj (Pilgrimage)", sourceText = "He prayed before entering Makkah.")
+        val salah = source.copy(id = "salah", topic = "Call to Prayers", sourceText = "When the time for prayer came, he called the Adhan.")
+        val searched = mutableListOf<String>()
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int): GroundedKnowledgeSource =
+                    error("The Home tile should only use topical searches")
+
+                override suspend fun search(query: String, limit: Int): List<GroundedKnowledgeSource> {
+                    searched += query
+                    return if (query == "adhan") listOf(funeral, pilgrimage, salah) else listOf(funeral, pilgrimage)
+                }
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Source selection should not run inference") },
+        )
+
+        val result = provider.load(
+            date, query = "salah prayer", sourceKind = KnowledgeSourceKind.SURAH,
+            requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false,
+        )
+        assertEquals(salah.id, result?.sourceId)
+        assertEquals(listOf("salah prayer", "adhan"), searched)
+    }
+
+    @Test
+    fun qiblaTileRequiresDirectionOrSacredSiteEvidence() = runBlocking {
+        val ordinaryMosque = source.copy(topic = "Invocations for entering the mosque", sourceText = "I ask for Your mercy.")
+        assertFalse(HomeRecommendationTopic.QIBLA.matches(ordinaryMosque))
+        assertTrue(HomeRecommendationTopic.QIBLA.matches(source.copy(
+            sourceText = "Turn your face toward the Sacred Mosque.",
+        )))
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int): GroundedKnowledgeSource =
+                    error("No general fallback belongs in the Qibla feed")
+
+                override suspend fun search(query: String, limit: Int) = listOf(ordinaryMosque)
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("An off-topic source should not reach the model") },
+        )
+        assertNull(provider.load(
+            date, query = "qibla", sourceKind = KnowledgeSourceKind.SURAH,
+            requiredTopic = HomeRecommendationTopic.QIBLA, generateHeading = false,
+        ))
+    }
+
+    @Test
     fun homeSourceIsReturnedBeforeTheModelAndEnrichmentPreservesItsDestination() = runBlocking {
         var searches = 0
         var modelCalls = 0

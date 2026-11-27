@@ -63,6 +63,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,10 +89,6 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.abs
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.Orientation
@@ -128,15 +125,6 @@ internal fun homeFeedPage(page: Int): HomeFeedPage = when (page) {
     else -> HomeFeedPage("PRAYER REFLECTION", "What intention will you carry into your next prayer?", listOf(2, 1, 3), 4)
 }
 
-/** Ground each settled cover page in a relevant downloaded Quran or Hadith source. */
-internal fun homeFeedKnowledgeQuery(page: Int): String = when (page) {
-    0 -> "intention prayer"
-    1 -> "salah prayer"
-    2 -> "Quran reading reflection"
-    3 -> "Makkah prayer direction"
-    else -> "guidance faith today"
-}
-
 internal fun homeRecommendationSlot(page: Int, kind: KnowledgeSourceKind): Int =
     5 + page * KnowledgeSourceKind.entries.size + kind.ordinal
 
@@ -145,14 +133,6 @@ internal fun homeRecommendationKinds(page: Int): List<KnowledgeSourceKind> = whe
     3 -> listOf(KnowledgeSourceKind.DUA, KnowledgeSourceKind.SURAH, KnowledgeSourceKind.HADITH)
     else -> KnowledgeSourceKind.entries
 }
-
-internal fun homeRecommendationQuery(page: Int, kind: KnowledgeSourceKind): String =
-    if (kind != KnowledgeSourceKind.DUA) homeFeedKnowledgeQuery(page) else when (page) {
-        0, 1 -> "prayer"
-        2 -> "recitation knowledge"
-        3 -> "mosque prayer"
-        else -> "guidance mercy"
-    }
 
 @Composable
 internal fun HomeReadingRecommendations(
@@ -235,7 +215,7 @@ private fun HomeReadingRecommendation(
     ink: Color,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
+    var readingVisible by remember { mutableStateOf(false) }
     val (title, source) = when (val target = candidate.target) {
         is NowNudgeKnowledgeTarget.QuranAyah -> (
             QuranData.surahs.firstOrNull { it.number == target.surahNumber }
@@ -248,15 +228,7 @@ private fun HomeReadingRecommendation(
         is NowNudgeKnowledgeTarget.FortressDua ->
             target.dua.chapterTitle.ifBlank { "Dua" } to "Fortress of the Muslim · Dua ${target.dua.position}"
     }
-    val translation by key(candidate.target, translationLanguage) {
-        produceState<String?>(null) {
-            if (translationLanguage != "en") {
-                value = withContext(Dispatchers.IO) {
-                    readHomePassageTranslation(context, candidate.target, translationLanguage)
-                }
-            }
-        }
-    }
+    val translation by rememberHomePassageTranslation(candidate.target, translationLanguage, readingVisible)
     val gist = candidate.nudge.label.takeIf {
         translationLanguage != "en" && candidate.modelGenerated &&
             it.isNotBlank() && !it.equals(title, ignoreCase = true)
@@ -270,7 +242,9 @@ private fun HomeReadingRecommendation(
         else -> source
     }
     Column(
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(candidate) }
+        modifier = Modifier.fillMaxWidth()
+            .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { readingVisible = it }
+            .clickable(role = Role.Button) { onOpen(candidate) }
             .heightIn(min = 48.dp).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -450,7 +424,6 @@ internal fun HomeReflectionPrompt(
     onSwipePage: (Int) -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
@@ -530,17 +503,13 @@ internal fun HomeReflectionPrompt(
                     val generatedCandidate = generatedInsights[page]?.takeIf {
                         homeReflectionMatchesReading(page, readingSurahNumber, it.target)
                     }
-                    val localized by key(generatedCandidate?.target, translationLanguage) {
-                        produceState<String?>(null) {
-                            if (generatedCandidate != null && translationLanguage != "en") {
-                                value = withContext(Dispatchers.IO) {
-                                    readHomePassageTranslation(context, generatedCandidate.target, translationLanguage)
-                                }
-                            }
-                        }
-                    }
+                    var reflectionVisible by remember { mutableStateOf(false) }
+                    val localized by rememberHomePassageTranslation(
+                        generatedCandidate?.target, translationLanguage, reflectionVisible && page == focusedPage,
+                    )
                     Column(
                         Modifier.fillMaxWidth()
+                            .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { reflectionVisible = it }
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
                             .onSizeChanged { if (heights[page] != it.height) heights[page] = it.height }
                             .graphicsLayer {

@@ -4,7 +4,17 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import com.starception.submission.core.hadithdatabase.BukhariLocalTranslationRepository
+import com.starception.submission.core.hadithdatabase.HadithRepository
 import com.starception.submission.core.qurandatabase.readLocalQuranPassage
+import com.starception.submission.core.translation.TranslationService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -19,6 +29,49 @@ internal fun rememberHomeTranslationLanguage(context: Context): String {
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     return language
+}
+
+private val bukhariTranslationLock = Mutex()
+
+@Composable
+internal fun rememberHomePassageTranslation(
+    target: NowNudgeKnowledgeTarget?,
+    language: String,
+    visible: Boolean,
+): State<String?> = key(target, language) {
+    val context = LocalContext.current.applicationContext
+    val latestVisible by rememberUpdatedState(visible)
+    produceState<String?>(null, context) {
+        if (target == null || language == "en") return@produceState
+        value = withContext(Dispatchers.IO) { readHomePassageTranslation(context, target, language) }
+        if (value == null && language == "bn" && target is NowNudgeKnowledgeTarget.Hadith &&
+            target.databaseFile.equals("sahih_bukhari.db", ignoreCase = true)
+        ) {
+            // Match Hadith Detail's source and provider, including its translation cache.
+            snapshotFlow { latestVisible }.first { it }
+            value = withContext(Dispatchers.IO) {
+                bukhariTranslationLock.withLock {
+                    val repository = BukhariLocalTranslationRepository.getInstance(context)
+                    val service = TranslationService.getInstance(context)
+                    repository.loadTranslations()
+                    val english = repository.getEnglishText(target.hadithNumber)
+                    try {
+                        val translated = if (english != null) {
+                            service.translateFromEnglish(english, language)
+                        } else {
+                            HadithRepository.getInstance(context).getHadith(target.databaseFile, target.hadithNumber)
+                                ?.textPlain?.let { service.translate(it, language) }
+                        }
+                        translated?.trim()?.takeIf { text -> text.any { it in '\u0980'..'\u09ff' } }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Localize the displayed source by its canonical target, not by translating model output. */

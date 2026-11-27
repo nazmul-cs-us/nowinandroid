@@ -412,7 +412,7 @@ class ImmersiveHomeCoverTest {
                             useNightArtwork = false,
                             isDarkTheme = false,
                             isExpanded = false,
-                            scrollOffsetPx = scroll.value,
+                            scrollOffsetPx = { scroll.value },
                             coverHeightPx = 588,
                         )
                         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp)) {

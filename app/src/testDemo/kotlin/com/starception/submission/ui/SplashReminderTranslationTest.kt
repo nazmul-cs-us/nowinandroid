@@ -67,6 +67,20 @@ class SplashReminderTranslationTest {
         assertEquals("কুরআন ৯৪:৫", homeTranslationReference(target, "Quran 94:5", "bn"))
     }
 
+    @Test fun homeUsesDownloadedBukhariBengaliEvenWhenThePassageContainsLatinText() {
+        val context = context()
+        val file = File(context.filesDir, "cdn_assets/databases/hadith/sahih_bukhari.db")
+        file.parentFile!!.mkdirs()
+        val bengali = "নামাজের সময় হলে আজান দাও। (Bukhari 615)"
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+            database.execSQL("CREATE TABLE hadith_details (hadith_id INTEGER, bengali_text TEXT)")
+            database.execSQL("INSERT INTO hadith_details VALUES (?, ?)", arrayOf(615, bengali))
+        }
+
+        val target = NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 615)
+        assertEquals(bengali, readHomePassageTranslation(context, target, "bn"))
+    }
+
     @Test fun startupUsesSavedTranslationAndPersistsPreviousReference() {
         val context = context()
         addBengaliFixture(context)

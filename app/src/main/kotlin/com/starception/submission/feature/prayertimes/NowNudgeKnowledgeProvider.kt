@@ -147,8 +147,13 @@ internal fun interface GroundedKnowledgeSourceLoader {
 
     suspend fun search(query: String, limit: Int): List<GroundedKnowledgeSource> = emptyList()
 
-    suspend fun searchForKind(query: String, limit: Int, kind: KnowledgeSourceKind): List<GroundedKnowledgeSource> =
-        search(query, limit).filter { kind.matches(it.target) }
+    suspend fun searchForKind(
+        query: String,
+        limit: Int,
+        kind: KnowledgeSourceKind,
+        accept: (GroundedKnowledgeSource) -> Boolean = { true },
+    ): List<GroundedKnowledgeSource> =
+        search(query, limit).filter { kind.matches(it.target) && accept(it) }
 }
 
 internal fun interface KnowledgeDecisionGenerator {
@@ -181,6 +186,7 @@ internal class NowNudgeKnowledgeProvider(
         sourceKind: KnowledgeSourceKind? = null,
         excludedSourceIds: Set<String> = emptySet(),
         generateHeading: Boolean = true,
+        requiredTopic: HomeRecommendationTopic? = null,
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
         val sources = withContext(Dispatchers.IO) {
@@ -188,6 +194,15 @@ internal class NowNudgeKnowledgeProvider(
                 listOfNotNull(sourceLoader.quranSurah(requiredSurahNumber)).filter {
                     (it.target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == requiredSurahNumber
                 }
+            } else if (requiredTopic != null && sourceKind != null) {
+                var matches = emptyList<GroundedKnowledgeSource>()
+                for (topicQuery in requiredTopic.queries) {
+                    matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
+                        it.id !in excludedSourceIds && requiredTopic.matches(it)
+                    }
+                    if (matches.isNotEmpty()) break
+                }
+                matches
             } else buildList {
                 query?.takeIf(String::isNotBlank)?.let { searchQuery ->
                     if (sourceKind == null) addAll(sourceLoader.search(searchQuery, QUERY_SEARCH_LIMIT))
@@ -1266,10 +1281,19 @@ private class AndroidGroundedKnowledgeSourceLoader(
     override suspend fun search(query: String, limit: Int): List<GroundedKnowledgeSource> =
         search(query, limit, null)
 
-    override suspend fun searchForKind(query: String, limit: Int, kind: KnowledgeSourceKind): List<GroundedKnowledgeSource> =
-        search(query, limit, kind)
+    override suspend fun searchForKind(
+        query: String,
+        limit: Int,
+        kind: KnowledgeSourceKind,
+        accept: (GroundedKnowledgeSource) -> Boolean,
+    ): List<GroundedKnowledgeSource> = search(query, limit, kind, accept)
 
-    private suspend fun search(query: String, limit: Int, kind: KnowledgeSourceKind?): List<GroundedKnowledgeSource> {
+    private suspend fun search(
+        query: String,
+        limit: Int,
+        kind: KnowledgeSourceKind?,
+        accept: (GroundedKnowledgeSource) -> Boolean = { true },
+    ): List<GroundedKnowledgeSource> {
         val tokens = query
             .lowercase()
             .split(Regex("[^a-z0-9]+"))
@@ -1304,7 +1328,7 @@ private class AndroidGroundedKnowledgeSourceLoader(
         }.distinct()
 
         for (plan in plans) {
-            val results = searchCorpora(plan, limit, kind)
+            val results = searchCorpora(plan, limit, kind).filter(accept)
             // The strict plan can crowd out the real answer: "prophet favourite
             // food" matches food-etiquette narrations on all three tokens while
             // "Rasulullah loved halwa and honey" never says "food". Merge the
@@ -1315,10 +1339,10 @@ private class AndroidGroundedKnowledgeSourceLoader(
                 val merged = if (plan.size == 3) {
                     val strictIds = results.map(GroundedKnowledgeSource::id).toSet()
                     val pairA = runCatching {
-                        searchCorpora(listOf(slots[0], slots[1]), limit, kind)
+                        searchCorpora(listOf(slots[0], slots[1]), limit, kind).filter(accept)
                     }.getOrDefault(emptyList())
                     val pairB = runCatching {
-                        searchCorpora(listOf(slots[1], slots[2]), limit, kind)
+                        searchCorpora(listOf(slots[1], slots[2]), limit, kind).filter(accept)
                     }.getOrDefault(emptyList())
                     val pairOnly = (pairA + pairB)
                         .distinctBy(GroundedKnowledgeSource::id)

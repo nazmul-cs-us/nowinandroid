@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -156,7 +157,7 @@ internal fun HomeCoverArtworkBackdrop(
     useNightArtwork: Boolean,
     isDarkTheme: Boolean,
     isExpanded: Boolean,
-    scrollOffsetPx: Int = 0,
+    scrollOffsetPx: () -> Int = { 0 },
     coverHeightPx: Int = 0,
 ) {
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
@@ -179,14 +180,10 @@ internal fun HomeCoverArtworkBackdrop(
     // cover leaves the viewport, fully cover it so no stale artwork shows
     // through the transparent top of the next section.
     if (!isExpanded && coverHeightPx > 0) {
-            val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx.toFloat(), coverHeightPx.toFloat())
-        if (feedOpacity > 0f) {
-            Box(
-                Modifier.fillMaxSize().background(
-                    feedBackground.copy(alpha = feedOpacity)
-                ),
-            )
-        }
+        Box(Modifier.fillMaxSize().drawBehind {
+            val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx().toFloat(), coverHeightPx.toFloat())
+            if (feedOpacity > 0f) drawRect(feedBackground.copy(alpha = feedOpacity))
+        })
     }
 }
 
