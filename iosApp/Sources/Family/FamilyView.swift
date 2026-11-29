@@ -984,7 +984,7 @@ private struct FamilyCallView: View {
     private var faceBlurControl: some View {
         let enabled = store.faceBlurEnabled
         let foreground = enabled ? Color(red: 0.11, green: 0.22, blue: 0.20) : .white
-        Button { store.toggleFaceBlur() } label: {
+        return Button { store.toggleFaceBlur() } label: {
             Label(enabled ? "Face blur on" : "Face blur off", systemImage: "circle.dotted")
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 40)
