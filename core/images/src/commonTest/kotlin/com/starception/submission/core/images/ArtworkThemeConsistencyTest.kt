@@ -21,6 +21,8 @@ class ArtworkThemeConsistencyTest {
         val state = HomeArtworkCollectionState(listOf(image("nature", ArtworkTheme.NATURE),
             image("islamic", ArtworkTheme.ISLAMIC), image("legacy", null)))
         assertEquals(listOf("nature"), state.forTheme(ArtworkTheme.NATURE).artworks.map { it.id })
+        assertTrue(state.forDisplay(ArtworkTheme.NATURE, onlineEnabled = false).artworks.isEmpty())
+        assertEquals(listOf("nature"), state.forDisplay(ArtworkTheme.NATURE, onlineEnabled = true).artworks.map { it.id })
         assertEquals(listOf("islamic"), state.forTheme(ArtworkTheme.ISLAMIC).artworks.map { it.id })
         assertTrue(state.forTheme(ArtworkTheme.SPACE).artworks.isEmpty())
         assertEquals(3, state.artworks.size) // Keep the cached originals intact for theme switches.

@@ -87,7 +87,7 @@ fun HomeArtworkSettingsSection() {
                 licenseName = it.licenseName, licenseUrl = it.licenseUrl)
         } ?: fallback
     }
-    val nextUpdateLabel = if (frequency == ArtworkFrequency.HOURLY) {
+    val nextUpdateLabel = if (settings.onlineEnabled && frequency == ArtworkFrequency.HOURLY) {
         artworkState.nextUpdateAt?.toLocalDateTime(TimeZone.currentSystemDefault())?.let {
             "Next update at ${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}"
         }
@@ -256,7 +256,7 @@ private fun ArtworkAvailability(collection: HomeArtworkCollectionState, frequenc
         collection.loading -> "Fetching reviewed artwork…"
         collection.artworks.size == 5 -> "5 downloaded artworks · Available offline"
         collection.artworks.isNotEmpty() -> "${collection.artworks.size} approved artwork(s) · Available offline"
-        !onlineEnabled -> "Tap Refresh now to download your first collection"
+        !onlineEnabled -> "Bundled artwork · Tap Refresh now to download a collection"
         frequency == ArtworkFrequency.FIXED -> "Bundled fallback · Automatic updates paused"
         else -> "Bundled fallback · Online updates enabled"
     },

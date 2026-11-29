@@ -42,17 +42,20 @@ class HomeArtworkScheduleTest {
         assertEquals(ArtworkTheme.SPACE, HomeArtworkSettings(saved) {}.theme)
         assertTrue(HomeArtworkSettings(saved) {}.onlineEnabled)
     }
-    @Test fun natureDefaultMigratesMissingThemeWithoutOverridingSavedChoices() {
+    @Test fun natureUpgradeShowsBundledPortraitsAndPreservesSavedThemeAndCadence() {
         val legacy = "DAILY|1794092400|3|online"
         var migrated = ""
         val settings = HomeArtworkSettings(legacy) { migrated = it }
         assertEquals(ArtworkTheme.NATURE, settings.theme)
         assertEquals(3, settings.schedule.rotation)
-        assertTrue(settings.onlineEnabled)
-        assertTrue(migrated.endsWith("|online|NATURE"))
+        assertEquals(false, settings.onlineEnabled)
+        assertTrue(migrated.contains("|offline|NATURE|"))
         for (theme in ArtworkTheme.entries) {
             val saved = "$legacy|${theme.name}"
-            assertEquals(theme, HomeArtworkSettings(saved) {}.theme)
+            val restored = HomeArtworkSettings(saved) {}
+            assertEquals(theme, restored.theme)
+            assertEquals(settings.schedule, restored.schedule)
+            assertEquals(theme != ArtworkTheme.NATURE, restored.onlineEnabled)
         }
     }
     private val dubai = TimeZone.of("Asia/Dubai")
@@ -204,13 +207,13 @@ class HomeArtworkScheduleTest {
     }
 
     @Test
-    fun legacyCadencesMigrateAndExplicitOptInSurvivesRelaunch() {
+    fun legacyCadencesSurviveAndExplicitOptInSurvivesRelaunch() {
         val legacy = HomeArtworkSchedule(anchor = anchor).encode()
         var persisted = ""
         val migrated = HomeArtworkSettings(legacy) { persisted = it }
-        assertTrue(migrated.onlineEnabled)
-        assertEquals("$legacy|online|NATURE", persisted)
-        assertTrue(HomeArtworkSettings(persisted) {}.onlineEnabled)
+        assertEquals(false, migrated.onlineEnabled)
+        assertEquals(legacy, HomeArtworkSettings(persisted) {}.schedule.encode())
+        assertEquals(false, HomeArtworkSettings(persisted) {}.onlineEnabled)
 
         val fresh = HomeArtworkSettings(null) { persisted = it }
         assertEquals(false, fresh.onlineEnabled)

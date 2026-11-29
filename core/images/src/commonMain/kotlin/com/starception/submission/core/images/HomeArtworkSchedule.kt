@@ -90,9 +90,10 @@ data class HomeArtworkSchedule(
     companion object {
         fun decode(value: String?, now: Instant = Clock.System.now()): HomeArtworkSchedule = runCatching {
             val parts = requireNotNull(value).split('|')
-            require(parts.size in 3..5)
+            require(parts.size in 3..6)
             if (parts.size >= 4) require(parts[3] in setOf("online", "offline"))
-            if (parts.size == 5) ArtworkTheme.valueOf(parts[4])
+            if (parts.size >= 5) ArtworkTheme.valueOf(parts[4])
+            if (parts.size == 6) require(parts[5] == HOME_ARTWORK_SETTINGS_VERSION)
             val rotation = parts[2].toInt()
             require(rotation >= 0)
             HomeArtworkSchedule(ArtworkFrequency.valueOf(parts[0]), Instant.fromEpochSeconds(parts[1].toLong()), rotation)
@@ -100,16 +101,19 @@ data class HomeArtworkSchedule(
     }
 }
 
+private const val HOME_ARTWORK_SETTINGS_VERSION = "2"
+
 /** One observable settings instance per app, backed by native preferences on each platform. */
 class HomeArtworkSettings(saved: String?, private val save: (String) -> Unit) {
     var schedule by mutableStateOf(HomeArtworkSchedule.decode(saved))
         private set
     var theme by mutableStateOf(runCatching { ArtworkTheme.valueOf(saved.orEmpty().split('|')[4]) }.getOrDefault(ArtworkTheme.NATURE))
         private set
-    // Existing cadence choices migrate to online updates. A fresh install waits
-    // for an explicit refresh/cadence selection before spending mobile data.
+    // Show the new bundled Nature set once on upgrade. A later explicit refresh
+    // or cadence choice restores downloads without resetting the saved cadence.
     var onlineEnabled by mutableStateOf(
-        saved == schedule.encode() || saved == schedule.encode() + "|online" || saved == schedule.encode() + "|online|${theme.name}",
+        saved == schedule.encode() + "|online|${theme.name}|$HOME_ARTWORK_SETTINGS_VERSION" ||
+            (theme != ArtworkTheme.NATURE && saved == schedule.encode() + "|online|${theme.name}"),
     )
         private set
     var refreshRevision by mutableIntStateOf(0)
@@ -150,7 +154,10 @@ class HomeArtworkSettings(saved: String?, private val save: (String) -> Unit) {
         reuseReviewedOnRefresh = true
     }
 
-    private fun encodedSettings() = schedule.encode() + (if (onlineEnabled) "|online" else "|offline") + "|${theme.name}"
+    private fun encodedSettings(): String {
+        val source = if (onlineEnabled) "online" else "offline"
+        return "${schedule.encode()}|$source|${theme.name}|$HOME_ARTWORK_SETTINGS_VERSION"
+    }
 }
 
 @Composable

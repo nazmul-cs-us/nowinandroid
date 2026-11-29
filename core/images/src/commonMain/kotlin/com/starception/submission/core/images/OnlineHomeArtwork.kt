@@ -303,8 +303,11 @@ fun rememberHomeArtworkCollection(
             awaitCancellation()
         }
     }
-    return repository.state.collectAsStateWithLifecycle().value.forTheme(settings.theme)
+    return repository.state.collectAsStateWithLifecycle().value.forDisplay(settings.theme, onlineEnabled)
 }
+
+internal fun HomeArtworkCollectionState.forDisplay(theme: ArtworkTheme, onlineEnabled: Boolean): HomeArtworkCollectionState =
+    if (onlineEnabled) forTheme(theme) else HomeArtworkCollectionState()
 
 /** A cached collection is not permission to display another theme's images. */
 internal fun HomeArtworkCollectionState.forTheme(theme: ArtworkTheme): HomeArtworkCollectionState =
