@@ -14,9 +14,15 @@ internal object HomePageReflections {
     val evidence = mutableStateMapOf<Int, HomeReflectionEvidence>()
     val cards = mutableStateMapOf<Int, DeenlyKnowledgeCard>()
     private val attempts = mutableSetOf<String>()
+    private val requestedDays = mutableMapOf<Int, LocalDate>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val store by lazy { platformKeyValueStore() }
-    @Serializable private data class Stored(val day: String, val evidence: HomeReflectionEvidence, val card: DeenlyKnowledgeCard? = null)
+    @Serializable private data class Stored(
+        val day: String,
+        val evidence: HomeReflectionEvidence,
+        val card: DeenlyKnowledgeCard? = null,
+        val modelAttempted: Boolean = false,
+    )
 
     val readings = mutableStateMapOf<Int, List<DeenlyKnowledgeCard>>()
     val loadingReadings = mutableStateMapOf<Int, Boolean>()
@@ -35,7 +41,7 @@ internal object HomePageReflections {
             Json.decodeFromString<StoredReadings>(store.getString(storageKey).orEmpty())
         }.getOrNull()?.takeIf { it.day == day.toString() }?.let { readings[page] = it.cards }
         val current = readings[page].orEmpty()
-        if ((!more && current.isNotEmpty()) || current.size >= 18 || !DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()) return
+        if ((!more && current.isNotEmpty()) || current.size >= 18) return
         val key = "$day:$page:${current.size}"
         if (!readingAttempts.add(key)) return
         loadingReadings[page] = true
@@ -46,7 +52,9 @@ internal object HomePageReflections {
                     val card = generateInsightKnowledgeCard(day, homeFeedKnowledgeQuery(page), emptyMap(),
                         variation = page * 19 + current.size * 31 + kind.ordinal, sourceKind = kind,
                         readingSurah = if (page == 2 && kind == HomeReadingKind.Quran)
-                            com.starception.submission.feature.quran.dailyReading(day).number else null) ?: continue
+                            com.starception.submission.feature.quran.dailyReading(day).number else null,
+                        generateHeading = false,
+                    ) ?: continue
                     if (readingDay != day) return@launch
                     val updated = (readings[page].orEmpty() + card).distinctBy { it.target }
                     readings[page] = updated
@@ -60,24 +68,40 @@ internal object HomePageReflections {
 
     fun prepare(day: LocalDate, page: Int) {
         if (page !in 0..4) return
-        val key = "$day:$page"
+        requestedDays[page] = day
+        val modelAvailable = DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()
+        val key = "$day:$page:$modelAvailable"
+        val modelKey = "$day:$page:true"
+        val storageKey = "home_reflection_local_record_v2_$page"
         val saved = runCatching {
-            Json.decodeFromString<Stored>(store.getString("home_reflection_local_record_v2_$page").orEmpty())
+            Json.decodeFromString<Stored>(store.getString(storageKey).orEmpty())
         }.getOrNull()
         if (evidence[page] == null && saved != null) evidence[page] = saved.evidence
         saved?.card?.let { if (cards[page] == null) cards[page] = it }
-        if ((saved?.day == day.toString() && saved.card != null) || key in attempts || !DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()) return
-        attempts += key
+        val hasSourceToday = saved?.day == day.toString() && saved.card != null
+        if (hasSourceToday && (!modelAvailable || saved?.modelAttempted == true)) return
+        if (!attempts.add(key)) return
+
+        fun publish(card: DeenlyKnowledgeCard, modelAttempted: Boolean) {
+            if (requestedDays[page] != day || (!modelAvailable && modelKey in attempts)) return
+            val result = HomeReflectionEvidence(card.sourceText, card.reference, card.title,
+                (card.target as? DeenlyKnowledgeTarget.Surah)?.number)
+            evidence[page] = result
+            cards[page] = card
+            store.putString(storageKey, Json.encodeToString(Stored(day.toString(), result, card, modelAttempted)))
+        }
+
         scope.launch {
             try {
-                val card = generateInsightKnowledgeCard(day, homeFeedKnowledgeQuery(page), emptyMap(), variation = page,
+                val card = generateInsightKnowledgeCard(
+                    day, homeFeedKnowledgeQuery(page), emptyMap(), variation = page,
                     sourceKind = if (page == 2) HomeReadingKind.Quran else null,
-                    readingSurah = if (page == 2) com.starception.submission.feature.quran.dailyReading(day).number else null) ?: return@launch
-                val result = HomeReflectionEvidence(card.sourceText, card.reference, card.title,
-                    (card.target as? DeenlyKnowledgeTarget.Surah)?.number)
-                evidence[page] = result
-                cards[page] = card
-                store.putString("home_reflection_local_record_v2_$page", Json.encodeToString(Stored(day.toString(), result, card)))
+                    readingSurah = if (page == 2) com.starception.submission.feature.quran.dailyReading(day).number else null,
+                    generateHeading = modelAvailable,
+                    onSourceReady = { if (!hasSourceToday) publish(it, modelAttempted = false) },
+                )
+                if (card == null) attempts.remove(key)
+                else if (modelAvailable) publish(card, modelAttempted = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { attempts -= key }
         }

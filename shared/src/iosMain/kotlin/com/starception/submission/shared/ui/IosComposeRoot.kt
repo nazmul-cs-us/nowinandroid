@@ -445,6 +445,7 @@ fun PrayerTimesTabViewController(
     salah3DService: Salah3DSceneService? = null,
     startBottomIndex: Int,
     familyAccount: () -> String?,
+    nativeBottomNavigationOverlay: Boolean,
     onSelectBottom: (Int) -> Unit,
 ): UIViewController = createPrayerTimesViewController(
     sherpaService = sherpaService,
@@ -453,6 +454,7 @@ fun PrayerTimesTabViewController(
     salah3DService = salah3DService,
     startBottomIndex = startBottomIndex,
     familyAccount = familyAccount,
+    nativeBottomNavigationOverlay = nativeBottomNavigationOverlay,
     onSelectBottom = onSelectBottom,
 )
 
@@ -463,6 +465,7 @@ private fun createPrayerTimesViewController(
     salah3DService: Salah3DSceneService?,
     startBottomIndex: Int,
     familyAccount: () -> String? = { null },
+    nativeBottomNavigationOverlay: Boolean = false,
     onSelectBottom: ((Int) -> Unit)?,
 ): UIViewController = ComposeUIViewController {
     com.starception.submission.shared.audio.QuranReciterLibrary.platform =
@@ -1043,6 +1046,7 @@ private fun createPrayerTimesViewController(
                     }
                 },
                 LocalShowBottomNavigation provides (onSelectBottom == null),
+                LocalNativeBottomNavigationOverlay provides nativeBottomNavigationOverlay,
                 LocalContentDownloadState provides contentStorageState,
                 LocalContentDownloadActions provides ContentStorageActions(
                     onRefresh = { refreshContentStorage() },

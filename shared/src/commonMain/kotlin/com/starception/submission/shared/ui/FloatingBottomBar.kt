@@ -87,6 +87,7 @@ val SharedBottomBarItems = listOf(
 )
 
 val LocalShowBottomNavigation = staticCompositionLocalOf { true }
+internal val LocalNativeBottomNavigationOverlay = staticCompositionLocalOf { false }
 
 /**
  * The floating navigation pill.

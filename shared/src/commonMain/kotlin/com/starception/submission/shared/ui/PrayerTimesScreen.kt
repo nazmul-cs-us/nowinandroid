@@ -565,9 +565,6 @@ fun PrayerTimesScreen(
                 }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val preferredCoverHeight = (maxHeight * .69f).coerceIn(320.dp, 640.dp)
-                val phoneCoverSlotHeight = homeRestingCoverHeight(
-                    maxHeight.value, preferredCoverHeight.value, homeReflectionHeight.value, 24f,
-                ).dp
                 // The feed starts under the overlay header; the reader slot
                 // opens at the very top of the safe area.
                 val homeTopGap by animateDpAsState(
@@ -686,8 +683,9 @@ fun PrayerTimesScreen(
                             }
                         }
                     }
-                    val bottomNavigationClearance =
-                        if (LocalShowBottomNavigation.current && !useSideNavigation && !isInsightImmersive) 72.dp else 0.dp
+                    val hasBottomNavigation = LocalNativeBottomNavigationOverlay.current ||
+                        (LocalShowBottomNavigation.current && !useSideNavigation)
+                    val bottomNavigationClearance = if (hasBottomNavigation && !isInsightImmersive) 72.dp else 0.dp
                     val revealAtNavigation = usesArtworkHome && bottomNavigationClearance > 0.dp
                     Column(
                         modifier = Modifier
@@ -748,6 +746,13 @@ fun PrayerTimesScreen(
                                 .onGloballyPositioned { feedTopInWindow.floatValue = it.positionInWindow().y }
                                 .onSizeChanged { feedViewportHeight.intValue = it.height }) {
                                 val phoneDensity = LocalDensity.current
+                                val phoneCoverSlotHeight = homeRestingCoverHeight(
+                                    viewport = maxHeight.value,
+                                    preferred = preferredCoverHeight.value,
+                                    reflection = homeReflectionHeight.value,
+                                    spacing = 24f,
+                                    navigationClearance = if (revealAtNavigation) bottomNavigationClearance.value else 0f,
+                                ).dp
                                 var phoneInsightHeight by remember { mutableStateOf(0.dp) }
                                 var phoneLocationHeight by remember { mutableStateOf(58.dp) }
                                 val scale = phoneDensity.fontScale.coerceAtLeast(1f)

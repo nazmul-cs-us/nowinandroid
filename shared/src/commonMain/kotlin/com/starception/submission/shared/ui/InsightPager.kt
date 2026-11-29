@@ -2269,6 +2269,8 @@ internal suspend fun generateInsightKnowledgeCard(
     variation: Int = 0,
     sourceKind: HomeReadingKind? = null,
     readingSurah: Int? = null,
+    generateHeading: Boolean = true,
+    onSourceReady: (DeenlyKnowledgeCard) -> Unit = {},
 ): DeenlyKnowledgeCard? {
     val seed = date.toEpochDays().toInt() + variation
     val sources = mutableListOf<DeenlyInsightSource>()
@@ -2276,7 +2278,7 @@ internal suspend fun generateInsightKnowledgeCard(
     val quranLanguage = QuranTranslationLanguage.fromCode(quranStore.quranTranslationLanguage())
     val surah = QuranData.surahs.firstOrNull { it.number == readingSurah }
         ?: QuranData.surahs[((seed % QuranData.surahs.size) + QuranData.surahs.size) % QuranData.surahs.size]
-    runCatching {
+    if (sourceKind == null || sourceKind == HomeReadingKind.Quran) runCatching {
         createQuranVerseRepository()
             .getVersesBySurah(surah.number, quranLanguage)
             .take(3)
@@ -2336,51 +2338,56 @@ internal suspend fun generateInsightKnowledgeCard(
             )
         }
 
-    val hadithRepository = createSharedHadithRepository()
-    BukhariBooks.all.getOrNull(((seed + 31) % BukhariBooks.all.size + BukhariBooks.all.size) % BukhariBooks.all.size)
-        ?.let { book ->
-            runCatching { hadithRepository.getHadiths(book.firstHadithId, book.lastHadithId) }
-                .getOrNull()
-                ?.filter { it.english.isNotBlank() }
-                ?.let { hadiths ->
-                    hadiths.getOrNull(
-                        if (hadiths.isEmpty()) 0 else ((seed + 7) % hadiths.size + hadiths.size) % hadiths.size,
-                    )
-                }
-                ?.let { hadith ->
-                    sources += DeenlyInsightSource(
-                        collection = "Sahih al-Bukhari",
-                        reference = "Local record ${hadith.id} · ${book.nameEnglish}",
-                        topic = "A teaching from ${book.nameEnglish}",
-                        text = hadith.english,
-                        target = DeenlyKnowledgeTarget.BukhariHadith(hadith.id),
-                    )
-                }
-        }
-    ShamayelBooks.all.getOrNull(((seed + 47) % ShamayelBooks.all.size + ShamayelBooks.all.size) % ShamayelBooks.all.size)
-        ?.let { book ->
-            runCatching { hadithRepository.getShamayelHadiths(book.firstHadithId, book.lastHadithId) }
-                .getOrNull()
-                ?.filter { it.english.isNotBlank() }
-                ?.let { hadiths ->
-                    hadiths.getOrNull(
-                        if (hadiths.isEmpty()) 0 else ((seed + 11) % hadiths.size + hadiths.size) % hadiths.size,
-                    )
-                }
-                ?.let { hadith ->
-                    sources += DeenlyInsightSource(
-                        collection = "Shama'il At-Tirmidhi",
-                        reference = "Local record ${hadith.id} · ${book.nameEnglish}",
-                        topic = "Learn about ${book.nameEnglish}",
-                        text = hadith.english,
-                        target = DeenlyKnowledgeTarget.ShamayelBook(book.id),
-                    )
-                }
-        }
+    if (sourceKind == null || sourceKind == HomeReadingKind.Hadith) {
+        val hadithRepository = createSharedHadithRepository()
+        BukhariBooks.all.getOrNull(((seed + 31) % BukhariBooks.all.size + BukhariBooks.all.size) % BukhariBooks.all.size)
+            ?.let { book ->
+                runCatching { hadithRepository.getHadiths(book.firstHadithId, book.lastHadithId) }
+                    .getOrNull()
+                    ?.filter { it.english.isNotBlank() }
+                    ?.let { hadiths ->
+                        hadiths.getOrNull(
+                            if (hadiths.isEmpty()) 0 else ((seed + 7) % hadiths.size + hadiths.size) % hadiths.size,
+                        )
+                    }
+                    ?.let { hadith ->
+                        sources += DeenlyInsightSource(
+                            collection = "Sahih al-Bukhari",
+                            reference = "Local record ${hadith.id} · ${book.nameEnglish}",
+                            topic = "A teaching from ${book.nameEnglish}",
+                            text = hadith.english,
+                            target = DeenlyKnowledgeTarget.BukhariHadith(hadith.id),
+                        )
+                    }
+            }
+        ShamayelBooks.all.getOrNull(((seed + 47) % ShamayelBooks.all.size + ShamayelBooks.all.size) % ShamayelBooks.all.size)
+            ?.let { book ->
+                runCatching { hadithRepository.getShamayelHadiths(book.firstHadithId, book.lastHadithId) }
+                    .getOrNull()
+                    ?.filter { it.english.isNotBlank() }
+                    ?.let { hadiths ->
+                        hadiths.getOrNull(
+                            if (hadiths.isEmpty()) 0 else ((seed + 11) % hadiths.size + hadiths.size) % hadiths.size,
+                        )
+                    }
+                    ?.let { hadith ->
+                        sources += DeenlyInsightSource(
+                            collection = "Shama'il At-Tirmidhi",
+                            reference = "Local record ${hadith.id} · ${book.nameEnglish}",
+                            topic = "Learn about ${book.nameEnglish}",
+                            text = hadith.english,
+                            target = DeenlyKnowledgeTarget.ShamayelBook(book.id),
+                        )
+                    }
+            }
 
+    }
     val eligible = if (sourceKind == null) sources else sources.filter { homeReadingKind(it.target) == sourceKind }
     if (eligible.isEmpty()) return null
     val source = eligible[if (sourceKind == null) expandedKnowledgeSourceIndex(date, eligible.size) else seed.mod(eligible.size)]
+    val card = DeenlyKnowledgeCard(source.topic, source.text, source.reference, source.target)
+    onSourceReady(card)
+    if (!generateHeading) return card
     println("[DeenlyKnowledge] selected ${source.collection}: ${source.reference}")
     val generatedTitle = DeenlyKnowledgeRuntime.generateKnowledgeTitle(
         collection = source.collection,
@@ -2392,12 +2399,7 @@ internal suspend fun generateInsightKnowledgeCard(
     if (generatedTitle == null) {
         println("[DeenlyKnowledge] model title rejected; using grounded source title")
     }
-    return DeenlyKnowledgeCard(
-        title = generatedTitle ?: source.topic,
-        sourceText = source.text,
-        reference = source.reference,
-        target = source.target,
-    )
+    return generatedTitle?.let { card.copy(title = it) } ?: card
 }
 
 /** Android's RecommendationExpandedStage loading beat. */

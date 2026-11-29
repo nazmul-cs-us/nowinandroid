@@ -69,6 +69,7 @@ struct ComposePrayerTimesTabView: UIViewControllerRepresentable {
                 salah3DService: SalahScene3DHost(),
                 startBottomIndex: Int32(tabIndex),
                 familyAccount: { FamilyStore.shared.signedIn ? FamilyStore.shared.me : nil },
+                nativeBottomNavigationOverlay: UIDevice.current.userInterfaceIdiom == .phone,
                 onSelectBottom: { index in
                     onSelectTab(Int(index.int32Value))
                 }

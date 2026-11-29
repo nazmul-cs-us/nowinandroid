@@ -392,9 +392,16 @@ internal fun homeReflectionSwipeTarget(page: Int, distance: Float, threshold: Fl
 }
 
 /** Give measured reflection/citation text its space before assigning the decorative cover height. */
-internal fun homeRestingCoverHeight(viewport: Float, preferred: Float, reflection: Float, spacing: Float): Float {
+internal fun homeRestingCoverHeight(
+    viewport: Float,
+    preferred: Float,
+    reflection: Float,
+    spacing: Float,
+    navigationClearance: Float = 0f,
+): Float {
     if (viewport <= 0f) return preferred
-    return minOf(preferred, (viewport - reflection - spacing).coerceAtLeast(minOf(240f, preferred)))
+    val available = viewport - navigationClearance - reflection - spacing
+    return minOf(preferred, available.coerceAtLeast(minOf(240f, preferred)))
 }
 
 @Composable
