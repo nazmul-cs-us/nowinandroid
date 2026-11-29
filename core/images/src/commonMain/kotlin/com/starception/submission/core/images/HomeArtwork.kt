@@ -20,7 +20,11 @@ import androidx.compose.runtime.Composable
 import org.jetbrains.compose.resources.DrawableResource
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.home_artwork_neutral
+import com.starception.submission.core.images.resources.home_cover_prayer_sunrise_lake
 import com.starception.submission.core.images.resources.home_cover_qibla_dunes
+import com.starception.submission.core.images.resources.home_cover_reading_forest_lake
+import com.starception.submission.core.images.resources.home_cover_salah_misty_pines
+import com.starception.submission.core.images.resources.home_cover_suggestion_mountain_road
 
 enum class HomeArtworkSubject {
     ISLAMIC_ARCHITECTURE,
@@ -42,15 +46,25 @@ data class HomeArtwork(
 fun homeArtworkIndex(page: Int, rotation: Int): Int =
     ((rotation.toLong() + page.coerceIn(0, 4)) % homeArtworkGallery.size).toInt()
 
-private val qiblaDuneArtwork = HomeArtwork(
-    title = "Sand dunes at sunset",
+private fun generatedNatureArtwork(title: String, image: DrawableResource) = HomeArtwork(
+    title = title,
     artist = "",
     sourceUrl = "",
-    day = Res.drawable.home_cover_qibla_dunes,
-    night = Res.drawable.home_cover_qibla_dunes,
+    day = image,
+    night = image,
     subject = HomeArtworkSubject.CALM_NATURE,
     licenseName = "AI-generated for Deenly",
     licenseUrl = "",
+)
+
+private val qiblaDuneArtwork = generatedNatureArtwork("Sand dunes at sunset", Res.drawable.home_cover_qibla_dunes)
+
+private val bundledNatureArtwork = listOf(
+    generatedNatureArtwork("Mountain lake at sunrise", Res.drawable.home_cover_prayer_sunrise_lake),
+    generatedNatureArtwork("Misty pine hillside", Res.drawable.home_cover_salah_misty_pines),
+    generatedNatureArtwork("Forest reflected in a lake", Res.drawable.home_cover_reading_forest_lake),
+    qiblaDuneArtwork,
+    generatedNatureArtwork("Winding road into misty mountains", Res.drawable.home_cover_suggestion_mountain_road),
 )
 
 fun fixedHomeArtwork(page: Int): HomeArtwork? = qiblaDuneArtwork.takeIf { page == 3 }
@@ -63,14 +77,14 @@ fun currentHomeArtwork(page: Int, useNightArtwork: Boolean = false): DrawableRes
     return if (useNightArtwork) artwork.night else artwork.day
 }
 
-internal fun bundledHomeArtwork(page: Int, theme: ArtworkTheme): HomeArtwork? {
-    val candidates = homeArtworkGallery.filter { artwork ->
-        when (theme) {
-            ArtworkTheme.NATURE -> artwork.subject == HomeArtworkSubject.CALM_NATURE
-            ArtworkTheme.ISLAMIC -> artwork.subject == HomeArtworkSubject.ISLAMIC_ARCHITECTURE ||
+fun bundledHomeArtwork(page: Int, theme: ArtworkTheme): HomeArtwork? {
+    val candidates = when (theme) {
+        ArtworkTheme.NATURE -> bundledNatureArtwork
+        ArtworkTheme.ISLAMIC -> homeArtworkGallery.filter { artwork ->
+            artwork.subject == HomeArtworkSubject.ISLAMIC_ARCHITECTURE ||
                 artwork.subject == HomeArtworkSubject.ISLAMIC_PATTERN
-            ArtworkTheme.SPACE -> false
         }
+        ArtworkTheme.SPACE -> return null
     }
     return candidates.takeIf { it.isNotEmpty() }?.let { it[page.coerceIn(0, 4) % it.size] }
 }
