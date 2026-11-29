@@ -1,6 +1,7 @@
 package com.starception.submission.family
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -70,11 +71,10 @@ internal fun FamilyVideoCallLayout(
         Box(Modifier.fillMaxSize().then(if (wide) Modifier.padding(end = shelfWidth + 12.dp) else Modifier.padding(bottom = videoBottomMargin))
             .clip(RoundedCornerShape(32.dp)).background(colors.surfaceContainerHigh).layerBackdrop(backdrop)
             .testTag("familyVideoMainCard")) {
-            // SurfaceView video isn't recorded by Compose layers. A small in-memory
-            // renderer frame supplies its actual pixels for the frosted backdrop.
+            // The native video view is outside the Compose backdrop layer.
             if (glassFrame != null) Image(
                 glassFrame, null, Modifier.fillMaxSize(),
-                contentScale = if (outgoing) ContentScale.Fit else ContentScale.Crop,
+                contentScale = ContentScale.Fit,
             )
             if (outgoing) {
                 if (state.camera && localReady) localVideo()
@@ -173,13 +173,26 @@ internal fun FamilyVideoCallLayout(
                 }
             }
             if (!incoming) {
-                FilterChip(
-                    selected = state.faceBlur,
+                val blurInk = if (state.faceBlur) FamilyVisuals.forest else Color.White
+                Surface(
                     onClick = actions.faceBlur,
-                    label = { Text(if (state.faceBlur) "Face blur on" else "Face blur off") },
-                    leadingIcon = { Icon(Icons.Outlined.BlurOn, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).testTag("familyFaceBlur"),
-                )
+                    modifier = Modifier.align(Alignment.CenterHorizontally).testTag("familyFaceBlur")
+                        .semantics { selected = state.faceBlur },
+                    shape = CircleShape,
+                    color = if (state.faceBlur) FamilyVisuals.mint else Color(0xFF252C29),
+                    contentColor = blurInk,
+                    border = BorderStroke(1.dp, blurInk.copy(alpha = .2f)),
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.BlurOn, null, Modifier.size(18.dp))
+                        Text(if (state.faceBlur) "Face blur on" else "Face blur off",
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
             // Outgoing calls already show the local camera as the main preview.
             // Incoming calls show avatars only until the user accepts.
