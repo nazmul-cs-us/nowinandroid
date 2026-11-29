@@ -312,7 +312,8 @@ internal fun HomeArtworkCollectionState.forTheme(theme: ArtworkTheme): HomeArtwo
 
 @Composable
 fun currentHomeArtworkBitmap(page: Int): ImageBitmap? =
-    rememberHomeArtworkCollection().artworks.getOrNull(page.coerceIn(0, 4))?.bitmap
+    if (fixedHomeArtwork(page) != null) null
+    else rememberHomeArtworkCollection().artworks.getOrNull(page.coerceIn(0, 4))?.bitmap
 
 @Composable
 fun currentHomeArtworkPainter(page: Int, useNightArtwork: Boolean = false): Painter {

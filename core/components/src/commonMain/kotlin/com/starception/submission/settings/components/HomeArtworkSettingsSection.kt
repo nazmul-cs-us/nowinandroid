@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.images.ArtworkFrequency
 import com.starception.submission.core.images.homeArtworkGallery
+import com.starception.submission.core.images.fixedHomeArtwork
 import com.starception.submission.core.images.rememberHomeArtworkState
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -78,6 +79,7 @@ fun HomeArtworkSettingsSection() {
     val collection = rememberHomeArtworkCollection(settings)
     val frequency = settings.schedule.frequency
     val artworks = (0..4).map { page ->
+        fixedHomeArtwork(page)?.let { return@map it }
         val fallback = homeArtworkGallery[page]
         collection.artworks.getOrNull(page)?.let {
             fallback.copy(title = it.title, artist = it.artist, sourceUrl = it.sourceUrl,

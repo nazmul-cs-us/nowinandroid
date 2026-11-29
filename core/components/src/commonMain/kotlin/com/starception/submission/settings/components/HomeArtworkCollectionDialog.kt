@@ -150,7 +150,7 @@ internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss:
                                         Text(artwork.licenseName, style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    if (artwork.sourceUrl.isNotBlank() && artwork.licenseUrl.isNotBlank()) BoxWithConstraints(Modifier.fillMaxWidth()) {
                                         val stack = maxWidth < 300.dp || LocalDensity.current.fontScale > 1.2f
                                         val source: @Composable (Modifier) -> Unit = { modifier ->
                                             FilledTonalButton(onClick = { openLink(artwork.sourceUrl) },

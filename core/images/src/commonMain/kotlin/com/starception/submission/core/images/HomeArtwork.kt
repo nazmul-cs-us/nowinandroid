@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import org.jetbrains.compose.resources.DrawableResource
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.home_artwork_neutral
+import com.starception.submission.core.images.resources.home_cover_qibla_dunes
 
 enum class HomeArtworkSubject {
     ISLAMIC_ARCHITECTURE,
@@ -41,10 +42,23 @@ data class HomeArtwork(
 fun homeArtworkIndex(page: Int, rotation: Int): Int =
     ((rotation.toLong() + page.coerceIn(0, 4)) % homeArtworkGallery.size).toInt()
 
+private val qiblaDuneArtwork = HomeArtwork(
+    title = "Sand dunes at sunset",
+    artist = "",
+    sourceUrl = "",
+    day = Res.drawable.home_cover_qibla_dunes,
+    night = Res.drawable.home_cover_qibla_dunes,
+    subject = HomeArtworkSubject.CALM_NATURE,
+    licenseName = "AI-generated for Deenly",
+    licenseUrl = "",
+)
+
+fun fixedHomeArtwork(page: Int): HomeArtwork? = qiblaDuneArtwork.takeIf { page == 3 }
+
 @Composable
 fun currentHomeArtwork(page: Int, useNightArtwork: Boolean = false): DrawableResource {
     // Bundled images are a stable fallback, not a pretend online refresh.
-    val artwork = bundledHomeArtwork(page, rememberHomeArtworkSettings().theme)
+    val artwork = fixedHomeArtwork(page) ?: bundledHomeArtwork(page, rememberHomeArtworkSettings().theme)
         ?: return Res.drawable.home_artwork_neutral
     return if (useNightArtwork) artwork.night else artwork.day
 }
