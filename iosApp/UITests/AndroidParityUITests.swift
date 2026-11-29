@@ -118,11 +118,11 @@ final class AndroidParityUITests: XCTestCase {
         add(image)
     }
 
-    func testFamilyIsReachableFromTheNativeTabBar() throws {
+    func testFamilyIsReachableFromTabNavigation() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let family = app.tabBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Family")).firstMatch
+        let family = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Family")).firstMatch
         XCTAssertTrue(family.waitForExistence(timeout: 30), app.debugDescription)
         family.tap()
         XCTAssertTrue(app.staticTexts["Family"].waitForExistence(timeout: 10) ||
@@ -130,7 +130,7 @@ final class AndroidParityUITests: XCTestCase {
         let back = app.buttons["family-back-to-app"]
         XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
         back.tap()
-        let homeSelected = NSPredicate { _, _ in app.tabBars.buttons["Home"].isSelected }
+        let homeSelected = NSPredicate { _, _ in app.buttons["Home"].isSelected }
         expectation(for: homeSelected, evaluatedWith: nil)
         waitForExpectations(timeout: 10)
     }
@@ -140,23 +140,23 @@ final class AndroidParityUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--start-family", "--classic-tabs"]
         app.launch()
-        let family = app.tabBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Family")).firstMatch
+        let family = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Family")).firstMatch
         let back = app.buttons["family-back-to-app"]
         XCTAssertTrue(back.waitForExistence(timeout: 30), app.debugDescription)
         if family.exists { XCTAssertTrue(family.isSelected, app.debugDescription) }
         XCTAssertFalse(app.sheets.firstMatch.exists, app.debugDescription)
         XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
         back.tap()
-        XCTAssertTrue(app.tabBars.buttons["Home"].isSelected, app.debugDescription)
+        XCTAssertTrue(app.buttons["Home"].isSelected, app.debugDescription)
     }
 
-    func testSettingsHidesNativeTabBar() {
+    func testSettingsHidesTabNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--start-settings"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 30))
-        let hidden = NSPredicate { _, _ in !app.tabBars.firstMatch.isHittable }
+        let hidden = NSPredicate { _, _ in !app.tabBars.firstMatch.isHittable && !app.buttons["phoneNavigationTab-0"].isHittable }
         expectation(for: hidden, evaluatedWith: nil)
         waitForExpectations(timeout: 10)
     }

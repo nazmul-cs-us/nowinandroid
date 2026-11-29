@@ -356,14 +356,16 @@ final class NowNudgeBotModel: ObservableObject {
     }
 }
 
-/// The Voice button and its transient surfaces sit above the native tabs.
-private struct NowNudgeBotLayer: View {
+private let nowNudgeVoiceButtonSize: CGFloat = 60
+
+/// The Voice button shares a row with phone navigation. Its cards open above it.
+private struct NowNudgeBotLayer<Leading: View>: View {
     @ObservedObject var model: NowNudgeBotModel
+    let showsVoice: Bool
+    @ViewBuilder let leading: () -> Leading
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var containerNamespace
     @State private var glowPulse = false
-
-    private let buttonSize: CGFloat = 60
 
     private var nudgeGradient: LinearGradient {
         if colorScheme == .dark {
@@ -395,23 +397,28 @@ private struct NowNudgeBotLayer: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            switch model.surface {
-            case .button:
-                EmptyView()
-            case .composer:
-                composerCard
-                    .transition(.opacity)
-            case .modelMissing:
-                missingModelCard
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            case .thinking:
-                thinkingPill
-                    .transition(.opacity)
-            case .nudge:
-                nudgeCard
-                    .transition(.opacity)
+            if showsVoice {
+                switch model.surface {
+                case .button:
+                    EmptyView()
+                case .composer:
+                    composerCard
+                        .transition(.opacity)
+                case .modelMissing:
+                    missingModelCard
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                case .thinking:
+                    thinkingPill
+                        .transition(.opacity)
+                case .nudge:
+                    nudgeCard
+                        .transition(.opacity)
+                }
             }
-            voiceButton
+            HStack(alignment: .center, spacing: 8) {
+                leading()
+                if showsVoice { voiceButton }
+            }
         }
         .animation(.easeInOut(duration: 0.42), value: model.surface)
         .onAppear {
@@ -432,7 +439,7 @@ private struct NowNudgeBotLayer: View {
             }
         } label: {
             VoiceNudgeBarsGlyph(generating: model.isGeneratingNudge)
-                .frame(width: buttonSize, height: buttonSize)
+                .frame(width: nowNudgeVoiceButtonSize, height: nowNudgeVoiceButtonSize)
                 .background(.regularMaterial, in: Circle())
                 .overlay { Circle().strokeBorder(Color.primary.opacity(0.12)) }
                 .contentShape(Circle())
@@ -837,6 +844,13 @@ struct NativePrayerTabsView: View {
     }
 
     private var activeOwner: Int { selectedTab == 5 ? (morePath.last ?? 5) : selectedTab }
+    private var usesPhoneDock: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    private var showsNavigation: Bool { !insightImmersive && destinationChrome[activeOwner] != true }
+    private var showsVoice: Bool { showsNavigation && selectedTab != 7 }
+    private var hidesNativeTabBar: Bool { usesPhoneDock || !showsNavigation }
+
+    private let dockSidePadding: CGFloat = 16
+    private let dockBottomPadding: CGFloat = 6
     private var contentIgnoredEdges: Edge.Set {
         // iPad places native tabs at the top. Keep that inset while ordinary tab
         // content is visible; immersive destinations still own the whole window.
@@ -868,9 +882,13 @@ struct NativePrayerTabsView: View {
                 } else { classicTabs }
             }
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
-            if selectedTab != 7 && !insightImmersive && destinationChrome[activeOwner] != true {
-                NowNudgeBotLayer(model: bot)
-                    .padding(.trailing, 16)
+            if usesPhoneDock && showsNavigation && (selectedTab != 7 || !familyStore.signedIn) {
+                NowNudgeBotLayer(model: bot, showsVoice: showsVoice) { phoneNavigation }
+                    .padding(.horizontal, dockSidePadding)
+                    .padding(.bottom, dockBottomPadding)
+            } else if showsVoice {
+                NowNudgeBotLayer(model: bot, showsVoice: true) { EmptyView() }
+                    .padding(.trailing, dockSidePadding)
                     .padding(.bottom, voiceBottomPadding)
             }
         }
@@ -906,6 +924,46 @@ struct NativePrayerTabsView: View {
         }
     }
 
+    private var phoneNavigation: some View {
+        HStack(spacing: 0) {
+            phoneTab("Home", symbol: "house.fill", tab: 0)
+            phoneTab("Saved", symbol: "bookmark.fill", tab: 2)
+            phoneTab("Family", symbol: "person.2.fill", tab: 7, badge: familyStore.unreadCount)
+            phoneTab("More", symbol: "ellipsis", tab: 5)
+        }
+        .padding(4)
+        .frame(height: nowNudgeVoiceButtonSize)
+        .background(.regularMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12)) }
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .accessibilityIdentifier("phoneTabNavigation")
+    }
+
+    private func phoneTab(_ title: String, symbol: String, tab: Int, badge: Int = 0) -> some View {
+        let isSelected = selectedTab == tab
+        return Button { selectedTab = tab } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .overlay(alignment: .topTrailing) {
+                        if badge > 0 {
+                            Circle().fill(.red).frame(width: 7, height: 7).offset(x: 4, y: -2)
+                        }
+                    }
+                Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(isSelected ? Color.accentColor : .primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isSelected ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(badge > 0 ? "\(badge) unread" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("phoneNavigationTab-\(tab)")
+    }
+
     @available(iOS 26.0, *)
     private var modernTabs: some View {
         TabView(selection: $selectedTab) {
@@ -926,19 +984,19 @@ struct NativePrayerTabsView: View {
     }
 
     private var familyTab: some View {
-        NavigationStack { FamilyView(onBackToApp: { selectedTab = 0 }) }
+        NavigationStack { FamilyView(onBackToApp: { selectedTab = 0 }, usesNativeTabBar: !usesPhoneDock) }
     }
 
     private var moreTab: some View {
-        MorePrayerTabsView(path: $morePath, onSelectTab: selectContentTab)
-            .toolbar((insightImmersive || destinationChrome[activeOwner] == true) ? .hidden : .visible, for: .tabBar)
+        MorePrayerTabsView(path: $morePath, onSelectTab: selectContentTab, hideNativeTabBar: usesPhoneDock)
+            .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
     }
 
     @ViewBuilder private func tabContent(_ index: Int) -> some View {
         let content = ComposePrayerTimesTabView(tabIndex: index, onSelectTab: selectContentTab)
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
             .toolbarBackground(.hidden, for: .tabBar)
-            .toolbar((insightImmersive || destinationChrome[activeOwner] == true) ? .hidden : .visible, for: .tabBar)
+            .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
         if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .all) }
         else { content }
     }
@@ -1117,6 +1175,7 @@ private let NowNudgeThinkingVerbs = [
 private struct MorePrayerTabsView: View {
     @Binding var path: [Int]
     let onSelectTab: (Int) -> Void
+    let hideNativeTabBar: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -1137,6 +1196,7 @@ private struct MorePrayerTabsView: View {
             .navigationDestination(for: Int.self) { index in
                 ComposePrayerTimesTabView(tabIndex: index, onSelectTab: onSelectTab)
                     .ignoresSafeArea(.container, edges: .bottom)
+                    .toolbar(hideNativeTabBar ? .hidden : .automatic, for: .tabBar)
                     .navigationBarTitleDisplayMode(.inline)
             }
         }

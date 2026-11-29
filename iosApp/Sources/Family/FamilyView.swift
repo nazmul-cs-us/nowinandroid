@@ -60,9 +60,11 @@ private struct FamilyColors {
 
 struct FamilyView: View {
     private let onBackToApp: (() -> Void)?
+    private let usesNativeTabBar: Bool
 
-    init(onBackToApp: (() -> Void)? = nil) {
+    init(onBackToApp: (() -> Void)? = nil, usesNativeTabBar: Bool = true) {
         self.onBackToApp = onBackToApp
+        self.usesNativeTabBar = usesNativeTabBar
     }
     @ObservedObject private var store = FamilyStore.shared
     @ObservedObject private var appearance = FamilyAppearance.shared
@@ -158,7 +160,7 @@ struct FamilyView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
 
         .toolbar(store.signedIn ? .hidden : .visible, for: .navigationBar)
-        .toolbar(store.signedIn ? .hidden : .visible, for: .tabBar)
+        .toolbar(store.signedIn || !usesNativeTabBar ? .hidden : .visible, for: .tabBar)
         .toolbar {
             if !store.signedIn {
                 ToolbarItem(placement: .navigationBarLeading) { backToAppButton }

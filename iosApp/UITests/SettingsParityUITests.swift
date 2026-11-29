@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor
 final class SettingsParityUITests: XCTestCase {
@@ -84,9 +85,8 @@ final class SettingsParityUITests: XCTestCase {
         app.launchArguments = []
         app.launch()
 
-        XCTAssertTrue(app.tabBars.buttons["Interests"].waitForExistence(timeout: 30))
         let more = app.buttons["More"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
         more.tap()
 
         let course = app.buttons["Course"]
@@ -98,7 +98,7 @@ final class SettingsParityUITests: XCTestCase {
         )
 
         // The Now Nudge bot is the separate circular Voice control beside the tab bar.
-        let voice = app.tabBars.buttons["Voice"]
+        let voice = app.buttons["nowNudgeVoiceButton"]
         XCTAssertTrue(voice.waitForExistence(timeout: 10))
         voice.tap()
         XCTAssertTrue(app.staticTexts["Ask Now Nudge"].waitForExistence(timeout: 10))
@@ -146,8 +146,15 @@ final class SettingsParityUITests: XCTestCase {
 
         // The bot is summoned from the separate circular Voice control; the
         // composer's ambient "Surprise me" chip drives the null-prompt flow.
-        let voice = app.tabBars.buttons["Voice"]
+        let voice = app.buttons["nowNudgeVoiceButton"]
         XCTAssertTrue(voice.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.tabBars.buttons["Voice"].exists)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let more = app.buttons["phoneNavigationTab-5"]
+            XCTAssertTrue(more.isHittable)
+            XCTAssertEqual(voice.frame.midY, more.frame.midY, accuracy: 2)
+            XCTAssertLessThan(more.frame.maxX, voice.frame.minX)
+        }
         voice.tap()
 
         let surprise = app.buttons["surpriseMeChip"]
@@ -292,7 +299,7 @@ final class SettingsParityUITests: XCTestCase {
         // Responsiveness probe: while the 986 MB download runs, switching to
         // the More tab must still work — a blocked main thread cannot serve
         // the tab bar.
-        app.tabBars.buttons["More"].tap()
+        app.buttons["More"].tap()
         XCTAssertTrue(
             app.staticTexts["Course"].waitForExistence(timeout: 15),
             "Tab switch froze while the model downloaded"
@@ -300,7 +307,7 @@ final class SettingsParityUITests: XCTestCase {
 
         // The runtime owns the download: returning to Home must show it
         // still in progress rather than restarted or cancelled.
-        app.tabBars.buttons["Home"].tap()
+        app.buttons["Home"].tap()
         XCTAssertTrue(
             app.staticTexts.matching(downloading).firstMatch.waitForExistence(timeout: 15),
             "Download did not survive leaving the AI tile"
