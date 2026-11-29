@@ -821,22 +821,22 @@ fun PrayerTimesScreen(
                                                   easing = FastOutSlowInEasing,
                                               ),
                                           ) + fadeOut(animationSpec = tween(durationMillis = 180)),
-                                          modifier = Modifier.onSizeChanged {
-                                              phoneInsightHeight = with(phoneDensity) { it.height.toDp() }
-                                          },
+                                          // The reader supplies its own text insets.
+                                          modifier = Modifier
+                                              .align(Alignment.CenterHorizontally)
+                                              .requiredWidth(windowLayout.readerWidth.dp)
+                                              .onSizeChanged {
+                                                  phoneInsightHeight = with(phoneDensity) { it.height.toDp() }
+                                              },
                                       ) {
-                                          Box(Modifier.align(Alignment.CenterHorizontally)
-                                              .widthIn(max = windowLayout.readerWidth.dp)
-                                              .fillMaxWidth()) {
-                                              renderInsightPager(
-                                                  phoneRestingInsight,
-                                                  usesArtworkHome,
-                                                  null,
-                                                  phoneMaximumInsight,
-                                                  coverExpandRequest,
-                                                  coverPage,
-                                              )
-                                          }
+                                          renderInsightPager(
+                                              phoneRestingInsight,
+                                              usesArtworkHome,
+                                              null,
+                                              phoneMaximumInsight,
+                                              coverExpandRequest,
+                                              coverPage,
+                                          )
                                       }
                                       // The swipeable cover copy, full-bleed over the
                                       // fixed backdrop: requiredWidth overflows the feed

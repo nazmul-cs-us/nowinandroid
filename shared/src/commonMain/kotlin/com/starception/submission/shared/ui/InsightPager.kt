@@ -2505,7 +2505,7 @@ private fun ModelSuggestionStage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(1f, fill = false)
                 .insightReadingEdges(
                     canScrollBackward = { sourceScrollState.canScrollBackward },
                     canScrollForward = { sourceScrollState.canScrollForward },
@@ -2533,6 +2533,7 @@ private fun ModelSuggestionStage(
             Text(
                 text = body,
                 style = insightReadingBodyStyle(),
+                textAlign = TextAlign.Start,
                 color = Color.White.copy(alpha = 0.88f),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -2540,6 +2541,7 @@ private fun ModelSuggestionStage(
                 Text(it, style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.7f))
             }
+            InsightSourceAction(reference = card?.reference.orEmpty(), onClick = onOpen)
         }
         if (sourceScrollState.maxValue > 0) {
             LinearProgressIndicator(
@@ -2552,7 +2554,6 @@ private fun ModelSuggestionStage(
                 strokeCap = StrokeCap.Round,
             )
         }
-        InsightSourceAction(reference = card?.reference.orEmpty(), onClick = onOpen)
     }
 }
 
