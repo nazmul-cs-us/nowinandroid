@@ -356,10 +356,7 @@ final class NowNudgeBotModel: ObservableObject {
     }
 }
 
-/// The bot layer: the transient bot surfaces (composer, thinking pill,
-/// nudge card) anchored bottom-trailing above the native tab bar. The idle
-/// affordance is the tab bar's trailing Voice item — the slot Android's
-/// app-shell bar gives its voice button.
+/// The Voice button and its transient surfaces sit above the native tabs.
 private struct NowNudgeBotLayer: View {
     @ObservedObject var model: NowNudgeBotModel
     @Environment(\.colorScheme) private var colorScheme
@@ -397,27 +394,24 @@ private struct NowNudgeBotLayer: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        VStack(alignment: .trailing, spacing: 8) {
             switch model.surface {
             case .button:
                 EmptyView()
             case .composer:
                 composerCard
-                    .offset(y: -(buttonSize + 8))
                     .transition(.opacity)
             case .modelMissing:
                 missingModelCard
-                    .offset(y: -(buttonSize + 8))
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             case .thinking:
                 thinkingPill
-                    .offset(y: -(buttonSize + 8))
                     .transition(.opacity)
             case .nudge:
                 nudgeCard
-                    .offset(y: -(buttonSize + 8))
                     .transition(.opacity)
             }
+            voiceButton
         }
         .animation(.easeInOut(duration: 0.42), value: model.surface)
         .onAppear {
@@ -425,6 +419,29 @@ private struct NowNudgeBotLayer: View {
                 glowPulse = true
             }
         }
+    }
+
+    private var voiceButton: some View {
+        Button {
+            switch model.surface {
+            case .button: model.openComposer()
+            case .composer: model.closeComposer()
+            case .modelMissing: model.closeModelMissing()
+            case .thinking: break
+            case .nudge: model.performNudgeAction()
+            }
+        } label: {
+            VoiceNudgeBarsGlyph(generating: model.isGeneratingNudge)
+                .frame(width: buttonSize, height: buttonSize)
+                .background(.regularMaterial, in: Circle())
+                .overlay { Circle().strokeBorder(Color.primary.opacity(0.12)) }
+                .contentShape(Circle())
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.surface == .thinking)
+        .accessibilityLabel("Voice")
+        .accessibilityIdentifier("nowNudgeVoiceButton")
     }
 
     // MARK: Composer
@@ -813,7 +830,6 @@ struct NativePrayerTabsView: View {
     @ObservedObject private var familyStore = FamilyStore.shared
     @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("--start-family") ? 7 : 0
     @State private var morePath: [Int] = []
-    @State private var lastSelectedTab = 0
     @State private var destinationChrome: [Int: Bool] = [:]
     @StateObject private var bot = NowNudgeBotModel()
     @State private var insightImmersive = ProcessInfo.processInfo.arguments.contains {
@@ -837,24 +853,29 @@ struct NativePrayerTabsView: View {
         #endif
     }
 
-    var body: some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                if preferClassicTabs { classicTabs } else { modernTabs }
-            }
-            else { classicTabs }
+    private var voiceBottomPadding: CGFloat {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad, !preferClassicTabs {
+            return 12
         }
-        .ignoresSafeArea(.container, edges: contentIgnoredEdges)
-        .tint(Color.accentColor)
-        .overlay(alignment: .bottomTrailing) {
+        return 68
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if #available(iOS 26.0, *) {
+                    if preferClassicTabs { classicTabs } else { modernTabs }
+                } else { classicTabs }
+            }
+            .ignoresSafeArea(.container, edges: contentIgnoredEdges)
             if selectedTab != 7 && !insightImmersive && destinationChrome[activeOwner] != true {
                 NowNudgeBotLayer(model: bot)
                     .padding(.trailing, 16)
-                    .padding(.bottom, 0)
+                    .padding(.bottom, voiceBottomPadding)
             }
         }
+        .tint(Color.accentColor)
         .onAppear {
-            lastSelectedTab = selectedTab
             bot.start()
             NativeAppearanceBridge.shared.select(activeOwner)
         }
@@ -864,11 +885,9 @@ struct NativePrayerTabsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openPrayerLiveActivity)) { _ in
             morePath = []
             selectedTab = 0
-            lastSelectedTab = 0
         }
         .onReceive(NotificationCenter.default.publisher(for: .openFamily)) { _ in
             selectedTab = 7
-            lastSelectedTab = 7
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("sharedDestinationChromeChanged"))) { notification in
             guard let value = notification.object as? String else { return }
@@ -882,22 +901,8 @@ struct NativePrayerTabsView: View {
         .onChange(of: morePath) { _ in
             if selectedTab == 5 { NativeAppearanceBridge.shared.select(activeOwner) }
         }
-        .onChange(of: selectedTab) { newValue in
-            if newValue == 6 {
-                if bot.showNudge {
-                    bot.performNudgeAction()
-                } else if !bot.isGeneratingNudge {
-                    bot.openComposer()
-                }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    selectedTab = lastSelectedTab
-                }
-            } else {
-                lastSelectedTab = newValue
-                NativeAppearanceBridge.shared.select(activeOwner)
-            }
+        .onChange(of: selectedTab) { _ in
+            NativeAppearanceBridge.shared.select(activeOwner)
         }
     }
 
@@ -908,9 +913,6 @@ struct NativePrayerTabsView: View {
             Tab("Saved", systemImage: "bookmark", value: 2) { tabContent(2) }
             Tab("Family", systemImage: "person.2", value: 7) { familyTab }.badge(familyStore.unreadCount)
             Tab("More", systemImage: "ellipsis", value: 5) { moreTab }
-            Tab(value: 6, role: .search) { Color.clear } label: {
-                Label("Voice", systemImage: bot.isGeneratingNudge ? "sparkles" : "waveform")
-            }
         }.tabBarMinimizeBehavior(.automatic).scrollEdgeEffectHidden(true, for: .all)
     }
 
@@ -920,7 +922,6 @@ struct NativePrayerTabsView: View {
             tabContent(2).tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
             familyTab.tabItem { Label("Family", systemImage: "person.2") }.tag(7).badge(familyStore.unreadCount)
             moreTab.tabItem { Label("More", systemImage: "ellipsis") }.tag(5)
-            Color.clear.tabItem { Label("Voice", systemImage: bot.isGeneratingNudge ? "sparkles" : "waveform") }.tag(6)
         }
     }
 
@@ -962,7 +963,7 @@ private struct VoiceNudgeBarsGlyph: View {
     var color: Color = .accentColor
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !generating)) { timeline in
             let cycle = timeline.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: 2.6) / 2.6
             ZStack {
