@@ -5,10 +5,8 @@ import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-import com.starception.submission.core.hadithdatabase.BukhariLocalTranslationRepository
-import com.starception.submission.core.hadithdatabase.HadithRepository
+import com.starception.submission.core.model.deenly.PrayerHadithCandidate
 import com.starception.submission.core.qurandatabase.readLocalQuranPassage
-import com.starception.submission.core.translation.TranslationService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -31,45 +29,20 @@ internal fun rememberHomeTranslationLanguage(context: Context): String {
     return language
 }
 
-private val bukhariTranslationLock = Mutex()
+private val hadithTranslationLock = Mutex()
 
 @Composable
 internal fun rememberHomePassageTranslation(
     target: NowNudgeKnowledgeTarget?,
     language: String,
     visible: Boolean,
-): State<String?> = key(target, language) {
+): State<HomeReadingText?> = key(target, language) {
     val context = LocalContext.current.applicationContext
     val latestVisible by rememberUpdatedState(visible)
-    produceState<String?>(null, context) {
+    produceState<HomeReadingText?>(null, context) {
         if (target == null || language == "en") return@produceState
-        value = withContext(Dispatchers.IO) { readHomePassageTranslation(context, target, language) }
-        if (value == null && language == "bn" && target is NowNudgeKnowledgeTarget.Hadith &&
-            target.databaseFile.equals("sahih_bukhari.db", ignoreCase = true)
-        ) {
-            // Match Hadith Detail's source and provider, including its translation cache.
+        value = loadHomePassageTranslation(context, target, language) {
             snapshotFlow { latestVisible }.first { it }
-            value = withContext(Dispatchers.IO) {
-                bukhariTranslationLock.withLock {
-                    val repository = BukhariLocalTranslationRepository.getInstance(context)
-                    val service = TranslationService.getInstance(context)
-                    repository.loadTranslations()
-                    val english = repository.getEnglishText(target.hadithNumber)
-                    try {
-                        val translated = if (english != null) {
-                            service.translateFromEnglish(english, language)
-                        } else {
-                            HadithRepository.getInstance(context).getHadith(target.databaseFile, target.hadithNumber)
-                                ?.textPlain?.let { service.translate(it, language) }
-                        }
-                        translated?.trim()?.takeIf { text -> text.any { it in '\u0980'..'\u09ff' } }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }
         }
     }
 }
@@ -86,10 +59,40 @@ internal fun readHomePassageTranslation(context: Context, target: NowNudgeKnowle
         is NowNudgeKnowledgeTarget.Hadith -> localHadithPassage(context, target, language)
     }?.trim()?.takeIf(String::isNotBlank)
 
+/** Use the reader's translation fallback when a hadith has no local target-language text. */
+internal suspend fun loadHomePassageTranslation(
+    context: Context,
+    target: NowNudgeKnowledgeTarget,
+    language: String,
+    awaitFallback: suspend () -> Unit = {},
+): HomeReadingText? {
+    val local = withContext(Dispatchers.IO) { readHomePassageTranslation(context, target, language) }
+    if (local != null) return HomeReadingText(local, "Local translation")
+    if (target !is NowNudgeKnowledgeTarget.Hadith || language in setOf("", "ar", "en", "transliteration") ||
+        !target.databaseFile.matches(Regex("[a-z0-9_]+\\.db"))
+    ) return null
+    awaitFallback()
+    return try {
+        // Empty fallback: a missing row or failed translation must not be
+        // presented as a successful translation of the candidate's English gist.
+        hadithTranslationLock.withLock {
+            loadHomeHadithTranslation(context, PrayerHadithCandidate(
+                target.databaseFile, target.collectionName, target.hadithNumber, "",
+            ), language).takeIf { it.text.isNotBlank() }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
+
 private fun localHadithPassage(context: Context, target: NowNudgeKnowledgeTarget.Hadith, language: String): String? {
     if (!target.databaseFile.matches(Regex("[a-z0-9_]+\\.db")) || language !in setOf("ar", "bn")) return null
-    val file = listOf(File(context.filesDir, "cdn_assets/databases/hadith/${target.databaseFile}"),
-        context.getDatabasePath("hadith_${target.databaseFile}"))
+    // The candidate/reader came from Room's installed collection. A newer CDN
+    // file may use another edition; never translate an old row from that file.
+    val file = listOf(context.getDatabasePath("hadith_${target.databaseFile}"),
+        File(context.filesDir, "cdn_assets/databases/hadith/${target.databaseFile}"))
         .firstOrNull { it.isFile && it.length() > 1024 } ?: return null
     return runCatching {
         SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->

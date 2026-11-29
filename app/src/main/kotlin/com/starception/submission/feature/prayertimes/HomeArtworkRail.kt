@@ -223,7 +223,7 @@ private fun HomeReadingRecommendation(
             ) to "Quran ${target.surahNumber}:${target.ayahNumber}"
         is NowNudgeKnowledgeTarget.Hadith -> (
             candidate.topic.takeIf { it.isNotBlank() && it != target.collectionName }
-                ?: "Hadith ${target.hadithNumber}"
+                ?: "Local record ${target.hadithNumber}"
             ) to (candidate.nudge.sourceLabel ?: target.collectionName)
         is NowNudgeKnowledgeTarget.FortressDua ->
             target.dua.chapterTitle.ifBlank { "Dua" } to "Fortress of the Muslim · Dua ${target.dua.position}"
@@ -233,11 +233,12 @@ private fun HomeReadingRecommendation(
         translationLanguage != "en" && candidate.modelGenerated &&
             it.isNotBlank() && !it.equals(title, ignoreCase = true)
     }
-    val excerpt = translation?.let(::homeEvidencePreview) ?: gist
+    val excerpt = translation?.text?.let(::homeEvidencePreview) ?: gist
         ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
     val citation = when {
         translationLanguage == "en" -> source
-        translation != null -> homeTranslationReference(candidate.target, source, translationLanguage)
+        translation != null -> homeTranslationReference(candidate.target, source, translationLanguage) +
+            if (translation?.machineTranslated == true) " · Machine translation · May contain errors" else ""
         !excerpt.isNullOrBlank() -> "$source · English"
         else -> source
     }
@@ -532,7 +533,7 @@ internal fun HomeReflectionPrompt(
                         )
                         generatedCandidate?.nudge?.supportingText?.takeIf(String::isNotBlank)?.let { sourceText ->
                             val fallbackToEnglish = translationLanguage != "en" && localized == null
-                            val preview = homeEvidencePreview(localized ?: sourceText)
+                            val preview = homeEvidencePreview(localized?.text ?: sourceText)
                             Text(
                                 preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
                                 maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -542,7 +543,11 @@ internal fun HomeReflectionPrompt(
                                     generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
                                 )
                                 Text(
-                                    if (fallbackToEnglish) "$citation · English" else citation,
+                                    when {
+                                        fallbackToEnglish -> "$citation · English"
+                                        localized?.machineTranslated == true -> "$citation · Machine translation · May contain errors"
+                                        else -> citation
+                                    },
                                     style = HomeTypography.caption, color = ink.copy(alpha = .76f),
                                 )
                             }
