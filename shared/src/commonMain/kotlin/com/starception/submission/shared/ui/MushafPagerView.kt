@@ -34,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -167,9 +169,10 @@ private fun MushafPageFlow(
 ) {
     val fontFamily = QuranArabicFonts.fontFamily(arabicFont)
     val chipIdPrefix = "ayah-marker-${page.page}-"
-    val translationColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
-    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations) {
-        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations)
+    val colors = MaterialTheme.colorScheme
+    val translationColor = colors.onSurfaceVariant
+    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, colors.surface) {
+        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, colors.surface)
     }
     Box(
         modifier = Modifier
@@ -180,6 +183,7 @@ private fun MushafPageFlow(
             Text(
                 text = annotated,
                 modifier = Modifier.fillMaxWidth(),
+                color = colors.onSurface,
                 fontFamily = fontFamily,
                 fontSize = arabicFontSize.sp,
                 lineHeight = (arabicFontSize * 1.55f).sp,
@@ -212,7 +216,12 @@ internal fun buildMushafFlowText(
     showTranslation: Boolean,
     translationColor: Color,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>? = null,
+    surfaceColor: Color? = null,
 ): AnnotatedString {
+    val ruleColors = if (tajweedAnnotations.isNullOrEmpty()) emptyMap() else SharedTajweedRules.colors.mapValues { (_, argb) ->
+        val color = Color(argb)
+        if (surfaceColor == null) color else readableTajweedColor(color, surfaceColor)
+    }
     val translationStyle = SpanStyle(
         fontFamily = FontFamily.Serif,
         fontSize = (arabicFontSize * 0.65f).sp,
@@ -237,10 +246,10 @@ internal fun buildMushafFlowText(
             val arabicStart = length
             append(verse.arabicText)
             tajweedAnnotations?.get(verse.numberInSurah).orEmpty().forEach { annotation ->
-                val color = SharedTajweedRules.colors[annotation.ruleKey]
+                val color = ruleColors[annotation.ruleKey]
                 val start = (arabicStart + annotation.startIndex).coerceIn(arabicStart, length)
                 val end = (arabicStart + annotation.endIndex).coerceIn(start, length)
-                if (color != null && start < end) addStyle(SpanStyle(color = Color(color)), start, end)
+                if (color != null && start < end) addStyle(SpanStyle(color = color), start, end)
             }
             append('\u2060') // Keep the marker attached to its Arabic ayah.
             appendInlineContent("ayah-marker-${page.page}-${verse.numberInSurah}", "﴿${verse.numberInSurah}﴾")
@@ -260,6 +269,24 @@ internal fun buildMushafFlowText(
             }
         }
     }
+}
+
+/** Move low-contrast rule colors only as far toward readable ink as needed. */
+private fun readableTajweedColor(color: Color, surface: Color): Color {
+    val background = surface.luminance()
+    fun contrast(ink: Color): Float {
+        val foreground = ink.luminance()
+        return (maxOf(foreground, background) + .05f) / (minOf(foreground, background) + .05f)
+    }
+    if (contrast(color) >= 4.5f) return color
+    val readableInk = if (contrast(Color.White) >= contrast(Color.Black)) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(12) {
+        val middle = (low + high) / 2f
+        if (contrast(lerp(color, readableInk, middle)) >= 4.5f) high = middle else low = middle
+    }
+    return lerp(color, readableInk, high)
 }
 
 /** Ayahs grouped onto one Madinah mushaf page. */

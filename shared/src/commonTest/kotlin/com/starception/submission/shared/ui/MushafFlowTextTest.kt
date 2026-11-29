@@ -17,8 +17,11 @@
 package com.starception.submission.shared.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import com.starception.submission.shared.quran.QuranVerse
+import com.starception.submission.shared.quran.SharedTajweedAnnotation
+import com.starception.submission.shared.quran.SharedTajweedRules
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,5 +60,21 @@ class MushafFlowTextTest {
         val flow = buildMushafFlowText(noTranslation, 30f, true, Color.Gray)
         assertFalse(flow.text.contains('\u2028'))
         assertFalse(flow.text.contains('\u2068'))
+    }
+
+    @Test
+    fun tajweedRulesStayReadableOnDarkAndLightMushafSurfaces() {
+        val annotations = SharedTajweedRules.colors.keys.map { SharedTajweedAnnotation(it, 0, 1) }
+        for (surface in listOf(Color(0xFF321833), Color(0xFFFFF7FC))) {
+            val flow = buildMushafFlowText(page, 30f, false, Color.Gray, mapOf(1 to annotations), surface)
+            assertEquals(annotations.size, flow.spanStyles.size)
+            flow.spanStyles.forEach { span ->
+                val ink = span.item.color.luminance()
+                val background = surface.luminance()
+                assertTrue((maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f) >= 4.5f)
+                assertEquals(0, span.start)
+                assertEquals(1, span.end)
+            }
+        }
     }
 }
