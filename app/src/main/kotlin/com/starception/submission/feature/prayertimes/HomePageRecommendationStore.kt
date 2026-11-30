@@ -30,18 +30,20 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
     )
 
     fun restore(day: String, state: HomePageGenerationState, contextKey: String = "default", sessionId: String = "") {
-        (0 until 5 + 5 * KnowledgeSourceKind.entries.size).forEach { page ->
+        (0 until 5 + 5 * KnowledgeSourceKind.entries.size).forEach { slot ->
             val stored = runCatching {
-                val fields = unpackInsightFields(preferences.getString("page_$page", null) ?: return@runCatching null)
+                val fields = unpackInsightFields(preferences.getString("page_$slot", null) ?: return@runCatching null)
                 if (fields.size !in 2..3) return@runCatching null
                 Triple(fields[0], if (fields.size == 3) fields[1] else "legacy",
                     PreparedInsightReadings.decodeAiCandidate(fields.last()))
             }.getOrNull() ?: return@forEach
-            if (state.generated[page] == null) state.generated[page] = stored.third
+            val page = if (slot < 5) slot else (slot - 5) / KnowledgeSourceKind.entries.size
+            if (!canRestore(page, stored.third)) return@forEach
+            if (state.generated[slot] == null) state.generated[slot] = stored.third
             // Yesterday's recommendation stays visible while today's turn runs.
-            if (stored.first == day && stored.second == recommendationContext(page, contextKey, sessionId)) {
-                state.resolvedSlots[page] = true
-                if (stored.third.modelGenerated) state.attempted[page] = true
+            if (stored.first == day && stored.second == recommendationContext(slot, contextKey, sessionId)) {
+                state.resolvedSlots[slot] = true
+                if (stored.third.modelGenerated) state.attempted[slot] = true
             }
         }
         for (page in 0..4) {
@@ -51,10 +53,13 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             if (fields.getOrNull(0) != day || fields.getOrNull(1) != contextKey) continue
             val readings = fields.drop(2).mapNotNull {
                 runCatching { PreparedInsightReadings.decodeAiCandidate(it) }.getOrNull()
-            }.distinctBy(NowNudgeKnowledgeCandidate::sourceId)
+            }.filter { canRestore(page, it) }.distinctBy(NowNudgeKnowledgeCandidate::sourceId)
             if (readings.isNotEmpty()) state.additionalRecommendations[page] = readings
         }
     }
+
+    private fun canRestore(page: Int, candidate: NowNudgeKnowledgeCandidate): Boolean =
+        !HomeRecommendationTopic.forPage(page).excludes("${candidate.topic} ${candidate.nudge.supportingText.orEmpty()}")
 
     fun save(
         day: String,

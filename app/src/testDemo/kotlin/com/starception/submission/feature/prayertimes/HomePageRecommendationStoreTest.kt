@@ -82,6 +82,26 @@ class HomePageRecommendationStoreTest {
         assertEquals(listOf(reading), restored.additionalRecommendations[2])
     }
 
+    @Test fun prayerPagesDoNotRestoreTheCachedSalahOutpostHadith() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = HomePageRecommendationStore(context.getSharedPreferences("prayer_salah_outpost_test", Context.MODE_PRIVATE))
+        val day = "2026-11-30"
+        val seed = candidate(0, "Prayer")
+        val outpost = seed.copy(
+            nudge = seed.nudge.copy(supportingText =
+                "The Muslims will soon be besieged up to Medina, so that their most distant frontier outpost will be Salah."),
+            target = NowNudgeKnowledgeTarget.Hadith("Sunan Abu Dawud", "sunan_abu_dawud.db", 1),
+        )
+        store.save(day, prayerNowHadithSlot, outpost)
+        store.saveAdditional(day, 1, listOf(outpost), "default")
+        val restored = HomePageGenerationState()
+        store.restore(day, restored)
+
+        assertNull(restored.generated[prayerNowHadithSlot])
+        assertTrue(restored.needsSource(prayerNowHadithSlot))
+        assertNull(restored.additionalRecommendations[1])
+    }
+
     @Test fun additionalReadingsRestoreForTheSameTileDayAndContext() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("more_home_readings_test", Context.MODE_PRIVATE)

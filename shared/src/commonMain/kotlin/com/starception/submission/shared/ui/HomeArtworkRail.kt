@@ -366,15 +366,15 @@ internal fun HomeReflectionPrompt(
 }
 
 /** A short verified passage belongs on Home; the full source opens on tap. */
-internal fun homeEvidencePreview(sourceText: String): String =
+internal fun homeEvidencePreview(sourceText: String, maxCharacters: Int? = 96): String =
     sourceText.replace(Regex("\\s+"), " ").trim().let { text ->
         val quotedTeaching = Regex("(?i)\\bsaid:\\s*").findAll(text).lastOrNull()
             ?.let { text.substring(it.range.last + 1) }
             ?.trim(' ', '\'', '"', '“', '”', '‘', '’')
             ?.takeIf(String::isNotBlank)
             ?: text
-        if (quotedTeaching.length > 96) {
-            val prefix = quotedTeaching.take(96)
+        if (maxCharacters != null && quotedTeaching.length > maxCharacters) {
+            val prefix = quotedTeaching.take(maxCharacters)
             prefix.substringBeforeLast(' ', missingDelimiterValue = prefix).trimEnd() + "…"
         } else quotedTeaching
     }

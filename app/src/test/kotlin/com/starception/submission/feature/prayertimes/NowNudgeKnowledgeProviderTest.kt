@@ -72,13 +72,22 @@ class NowNudgeKnowledgeProviderTest {
             id = "bukhari-616", reference = "Local record 616", sourceText = "The call to the prayer was pronounced.",
             target = previousTarget.copy(hadithNumber = 616),
         )
+        val siege = previous.copy(
+            id = "abu-dawud-siege",
+            topic = "Sunan Abu Dawud",
+            sourceText = "The Muslims will soon be besieged up to Medina, so that their most distant frontier outpost will be Salah.",
+        )
+        assertFalse(HomeRecommendationTopic.PRAYER.matches(siege))
+        assertTrue(HomeRecommendationTopic.PRAYER.matches(previous.copy(
+            sourceText = "During the siege, the people continued to perform salah.",
+        )))
         var hasAlternative = true
         val provider = NowNudgeKnowledgeProvider(
             sourceLoader = object : GroundedKnowledgeSourceLoader {
                 override suspend fun load(date: LocalDate, variation: Int) = error("Expected a topical search")
 
                 override suspend fun search(query: String, limit: Int) = when {
-                    query == "salah prayer" -> listOf(previous)
+                    query == "salah prayer" -> listOf(siege, previous)
                     query == "adhan" && hasAlternative -> listOf(alternative)
                     else -> emptyList()
                 }

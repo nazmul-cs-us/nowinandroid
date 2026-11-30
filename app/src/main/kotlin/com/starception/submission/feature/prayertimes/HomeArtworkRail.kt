@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyRow
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -221,17 +223,20 @@ private fun HomeReadingRecommendation(
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     var readingVisible by remember { mutableStateOf(false) }
-    val (title, source) = when (val target = candidate.target) {
-        is NowNudgeKnowledgeTarget.QuranAyah -> (
+    val (title, source, reference) = when (val target = candidate.target) {
+        is NowNudgeKnowledgeTarget.QuranAyah -> Triple(
             QuranData.surahs.firstOrNull { it.number == target.surahNumber }
-                ?.let { "Surah ${it.nameEnglish}" } ?: "Surah ${target.surahNumber}"
-            ) to "Quran ${target.surahNumber}:${target.ayahNumber}"
-        is NowNudgeKnowledgeTarget.Hadith ->
-            (candidate.hadithChapter(target) ?: candidate.nudge.label.takeIf {
+                ?.let { "Surah ${it.nameEnglish}" } ?: "Surah ${target.surahNumber}",
+            "Quran", "${target.surahNumber}:${target.ayahNumber}",
+        )
+        is NowNudgeKnowledgeTarget.Hadith -> Triple(
+            candidate.hadithChapter(target) ?: candidate.nudge.label.takeIf {
                 candidate.modelGenerated && it.isNotBlank()
-            } ?: "Hadith") to target.collectionName
-        is NowNudgeKnowledgeTarget.FortressDua ->
-            target.dua.chapterTitle.ifBlank { "Dua" } to "Fortress of the Muslim · Dua ${target.dua.position}"
+            } ?: "Hadith", target.collectionName, null,
+        )
+        is NowNudgeKnowledgeTarget.FortressDua -> Triple(
+            target.dua.chapterTitle.ifBlank { "Dua" }, "Fortress of the Muslim", "Dua ${target.dua.position}",
+        )
     }
     val translation by rememberHomePassageTranslation(
         candidate.target, translationLanguage, readingVisible, isScrolling, loadWhenVisible = true,
@@ -244,37 +249,63 @@ private fun HomeReadingRecommendation(
     val excerpt = localizedExcerpt ?: if (candidate.target is NowNudgeKnowledgeTarget.Hadith) {
         candidate.homeHadithExcerpt()
     } else gist ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
-    val citation = when {
-        translationLanguage == "en" -> source
-        localizedExcerpt != null -> homeTranslationReference(candidate.target, source, translationLanguage) +
-            if (translation?.machineTranslated == true) " · Machine translated" else ""
-        !excerpt.isNullOrBlank() -> "$source · English"
-        else -> source
+    val bengaliQuran = candidate.target is NowNudgeKnowledgeTarget.QuranAyah &&
+        localizedExcerpt != null && translationLanguage == "bn"
+    val status = when {
+        localizedExcerpt != null && translation?.machineTranslated == true -> "Machine translated"
+        localizedExcerpt == null && translationLanguage != "en" && !excerpt.isNullOrBlank() -> "English"
+        else -> null
     }
+    val citation = if (bengaliQuran) "কুরআন" else source
+    val referenceText = if (bengaliQuran) reference?.toBengaliReferenceDigits() else reference
+    val details = listOfNotNull(referenceText, status).joinToString(" · ")
     val density = LocalDensity.current
-    Row(
+    val bodyStyle = HomeTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp)
+    Column(
         modifier = Modifier.fillMaxWidth()
             .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { readingVisible = it }
             .clickable(role = Role.Button) { onOpen(candidate) }
             .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(with(density) { 19.sp.toDp() }),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                citation, modifier = Modifier.height(with(density) { 19.sp.toDp() }),
+                citation, modifier = Modifier.weight(1f),
                 style = HomeTypography.caption, color = ink.copy(alpha = .70f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                Modifier.height(with(density) { headlineStyle.lineHeight.toDp() * 2 + 1.dp }),
-                contentAlignment = Alignment.TopStart,
+            if (details.isNotEmpty()) {
+                Text(
+                    details, modifier = Modifier.weight(1f),
+                    style = HomeTypography.caption, color = ink.copy(alpha = .70f),
+                    textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().height(with(density) {
+                headlineStyle.lineHeight.toDp() * 2 + bodyStyle.lineHeight.toDp() * 2 + 7.dp
+            }),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(title, style = headlineStyle, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, modifier = Modifier.weight(1f), style = headlineStyle, color = ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    modifier = Modifier.padding(top = 2.dp).size(18.dp), tint = ink.copy(alpha = .47f),
+                )
             }
             AnimatedContent(
                 targetState = excerpt,
-                modifier = Modifier.height(with(density) { 21.sp.toDp() * 2 + 3.dp }),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
                     (fadeIn(tween(170, delayMillis = 40)) togetherWith fadeOut(tween(100))).using(null)
                 },
@@ -282,16 +313,12 @@ private fun HomeReadingRecommendation(
             ) { body ->
                 if (!body.isNullOrBlank()) {
                     Text(
-                        body, style = HomeTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
-                        color = ink.copy(alpha = .88f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        body, style = bodyStyle,
+                        color = ink.copy(alpha = .88f), maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-            modifier = Modifier.width(18.dp), tint = ink.copy(alpha = .47f),
-        )
     }
 }
 
@@ -626,8 +653,7 @@ internal fun homeEvidencePreview(sourceText: String): String =
 
 internal fun homePreviewText(target: NowNudgeKnowledgeTarget, text: String, language: String): String? =
     if (target is NowNudgeKnowledgeTarget.Hadith) {
-        val excerpt = homeHadithTeachingPreview(text)
-            ?: homeHadithBody(text).takeIf { language == "bn" && it.isNotBlank() }
+        val excerpt = if (language == "bn") homeHadithBengaliPreview(text) else homeHadithTeachingPreview(text)
         excerpt?.normalizePreviewSpacing()
     } else homeEvidencePreview(text)
 

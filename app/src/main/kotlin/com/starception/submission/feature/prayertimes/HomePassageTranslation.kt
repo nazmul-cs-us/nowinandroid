@@ -132,7 +132,9 @@ internal suspend fun loadHomePassageTranslation(
     awaitFallback: suspend () -> Unit = {},
 ): HomeReadingText? {
     val local = withContext(Dispatchers.IO) { readHomePassageTranslation(context, target, language) }
-    if (local != null) return HomeReadingText(local, "Local translation")
+    if (local != null &&
+        (target !is NowNudgeKnowledgeTarget.Hadith || language != "bn" || homeHadithBengaliPreview(local) != null)
+    ) return HomeReadingText(local, "Local translation")
     if (target !is NowNudgeKnowledgeTarget.Hadith || language in setOf("", "ar", "en", "transliteration") ||
         !target.databaseFile.matches(Regex("[a-z0-9_]+\\.db"))
     ) return null
@@ -185,7 +187,9 @@ internal fun homeTranslationReference(target: NowNudgeKnowledgeTarget, reference
 
 private fun quranPreviewReference(surah: Int, ayahs: String, language: String): String {
     if (language != "bn") return "Quran $surah:$ayahs"
-    return "কুরআন $surah:$ayahs".map { char ->
-        if (char in '0'..'9') ('\u09e6'.code + (char - '0')).toChar() else char
-    }.joinToString("")
+    return "কুরআন $surah:$ayahs".toBengaliReferenceDigits()
 }
+
+internal fun String.toBengaliReferenceDigits(): String = map { char ->
+    if (char in '0'..'9') ('\u09e6'.code + (char - '0')).toChar() else char
+}.joinToString("")

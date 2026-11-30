@@ -9,7 +9,12 @@ internal enum class HomeRecommendationTopic(
     PRAYER(
         listOf("salah prayer", "adhan", "prostration", "mosque"),
         Regex("""\b(?:salah|salat|prayers?|pray(?:s|ed|ing)?|adh[ae]an|azaan|prostrat\w*|sujud|ruku|mosque|masjid)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(?:funeral|janazah|burial|pilgrimage|hajj|umrah|ihram|tawaf)\b""", RegexOption.IGNORE_CASE),
+        Regex(
+            """\b(?:funeral|janazah|burial|pilgrimage|hajj|umrah|ihram|tawaf)\b|""" +
+                // Salah is also a place name in the frontier-outpost narration.
+                """\b(?:frontier\s+post|outpost|town|village)\b[^.!?\n]{0,55}\b(?:be|of|called|named)\s+salah\b""",
+            RegexOption.IGNORE_CASE,
+        ),
     ),
     READING(
         listOf("quran recitation", "recite", "recitation", "revelation"),
@@ -26,8 +31,10 @@ internal enum class HomeRecommendationTopic(
 
     fun matches(source: GroundedKnowledgeSource): Boolean {
         val text = "${source.topic} ${source.sourceText}"
-        return evidence.containsMatchIn(text) && unrelated?.containsMatchIn(text) != true
+        return evidence.containsMatchIn(text) && !excludes(text)
     }
+
+    fun excludes(text: String): Boolean = unrelated?.containsMatchIn(text) == true
 
     companion object {
         fun forPage(page: Int): HomeRecommendationTopic = when (page) {

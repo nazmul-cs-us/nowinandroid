@@ -24,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.model.deenly.DeenlyNudge
 import com.starception.submission.core.model.deenly.DeenlyNudgeAction
@@ -211,9 +214,11 @@ class HomeScreenBugFixTest {
     }
 
     @Test fun furtherReadingRowsReserveEqualHeightForDifferentTitlesAndExcerpts() {
+        val shortTitleExcerpt = "Those who are mindful of their prayer make time for it and keep returning to it " +
+            "throughout their day. They remember what matters even when the rest of their day is busy."
         val first = NowNudgeKnowledgeCandidate(
             DeenlyNudge(id = "short-reading", action = DeenlyNudgeAction.OPEN_CONTEXTUAL_RECOMMENDATION,
-                label = "Short", supportingText = "A short excerpt."),
+                label = "Short", supportingText = shortTitleExcerpt),
             NowNudgeKnowledgeTarget.QuranAyah(107, 4), "quran-107-4", "Quran", "Reading", 1f,
         )
         val topic = "A longer heading for a hadith about the regular practice of prayer"
@@ -237,6 +242,16 @@ class HomeScreenBugFixTest {
         val shortRow = compose.onNodeWithText("Surah Al-Maun")
         val longRow = compose.onNodeWithText(topic)
         assertEquals(shortRow.fetchSemanticsNode().boundsInRoot.height, longRow.fetchSemanticsNode().boundsInRoot.height, .5f)
+        val source = compose.onNodeWithText("Quran", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val reference = compose.onNodeWithText("107:4", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(source.top, reference.top, .5f)
+        assertTrue(source.right < reference.left)
+        val title = compose.onNodeWithText("Surah Al-Maun", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val excerpt = compose.onNodeWithText(shortTitleExcerpt, useUnmergedTree = true)
+        assertEquals(title.left, excerpt.fetchSemanticsNode().boundsInRoot.left, .5f)
+        val layouts = mutableListOf<TextLayoutResult>()
+        excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(3, layouts.single().lineCount)
         longRow.performClick()
         compose.runOnIdle { assertEquals(second, opened) }
     }

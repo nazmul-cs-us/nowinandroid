@@ -13,6 +13,7 @@ private val compilerNote = Regex("(?im)^\\s*\\[?\\s*(?:abu\\s+[`'’]?e?isa|(?:s
 private val bengaliPropheticTitle = Regex("রাসূল|রাসুল|নবী")
 private val bengaliNarratorPrefix = Regex("^[^।!?\\n,]{1,100}বর্ণিত\\s*[,ঃ:]\\s*")
 private val doubleQuotedPassage = Regex("\"[^\"]+\"|“[^”]+”")
+private val bengaliCompilerOpening = Regex("^আবু\\s+(?:দা[উঊ]দ|[ঈই]সা)\\s+বল(?:েন|লেন|েছেন)\\s*[:ঃ：]")
 
 /** Keep the stored narration intact while taking the body that follows its separate attribution. */
 internal fun homeHadithBody(source: String): String {
@@ -49,6 +50,15 @@ internal fun homeHadithTeachingPreview(source: String): String? {
     val body = homeHadithBody(source).replaceFirst(bengaliNarratorPrefix, "")
     return (homeHadithSpeech(body) ?: body.takeUnless { attribution.containsMatchIn(it) })
         ?.takeIf(String::isNotBlank)
+}
+
+internal fun homeHadithBengaliPreview(source: String): String? {
+    val preview = homeHadithTeachingPreview(source) ?: homeHadithBody(source)
+    val opening = preview.take(360)
+    return preview.takeIf {
+        it.isNotBlank() && !bengaliCompilerOpening.containsMatchIn(opening) &&
+            attribution.findAll(opening).drop(1).none()
+    }
 }
 
 private fun homeHadithSpeech(body: String): String? {

@@ -89,6 +89,18 @@ class HomeHadithPassageTranslationTest {
     }
 
     @Test
+    fun abuDawudSkipsACompilerOpeningAndNarratorChainWhenAnotherBengaliVersionIsAvailable() = runBlocking {
+        val chain = "আবু দাউদ বলেন: এটি ইবনে ওয়াহব থেকে বর্ণিত হয়েছে। " +
+            "তিনি বললেনঃ জারীর ইবনু হাযিম আমাদের কাছে নাফির সূত্রে বর্ণনা করেছেন।"
+        installCollection(english, abuDawud)
+        cacheReaderTranslation(english, chain, fromEnglish = false)
+        cacheReaderTranslation("نص عربي", bengali, fromEnglish = false)
+
+        assertNull(homePreviewText(abuDawud, chain, "bn"))
+        assertEquals(bengali, loadHomePassageTranslation(context, abuDawud, "bn")?.text)
+    }
+
+    @Test
     fun bengaliPreviewRecognizesInlineAttributionBeforeTheTeaching() {
         val text = "আবু হুরায়রা বর্ণনা করেন যে, রাসুল (সাঃ) বলেছেনঃ \"$bengali\""
 
