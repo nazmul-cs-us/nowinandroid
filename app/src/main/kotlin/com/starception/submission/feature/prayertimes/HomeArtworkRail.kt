@@ -2,8 +2,6 @@ package com.starception.submission.feature.prayertimes
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -55,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -136,6 +134,12 @@ internal fun homeRecommendationKinds(page: Int): List<KnowledgeSourceKind> = whe
     else -> KnowledgeSourceKind.entries
 }
 
+internal fun homeFeaturedRecommendationKind(page: Int): KnowledgeSourceKind =
+    if (page == 2) KnowledgeSourceKind.HADITH else homeRecommendationKinds(page).first()
+
+internal fun isHomeFeaturedRecommendation(slot: Int): Boolean =
+    (0..4).any { homeRecommendationSlot(it, homeFeaturedRecommendationKind(it)) == slot }
+
 @Composable
 internal fun HomeReadingRecommendations(
     page: Int,
@@ -144,13 +148,16 @@ internal fun HomeReadingRecommendations(
     readingSurahNumber: Int,
     translationLanguage: String,
     preparing: Boolean,
+    isScrolling: () -> Boolean,
     modifier: Modifier = Modifier,
+    featuredSourceId: String? = null,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     val recommendations = (homeRecommendationKinds(page).mapNotNull { kind ->
         candidates[homeRecommendationSlot(page, kind)]
             ?.takeIf { kind != KnowledgeSourceKind.SURAH || homeReflectionMatchesReading(page, readingSurahNumber, it.target) }
     } + additionalRecommendations).distinctBy(NowNudgeKnowledgeCandidate::sourceId)
+        .filterNot { it.sourceId == featuredSourceId }
     val initialSources = remember(page) { recommendations.mapTo(mutableSetOf()) { it.sourceId } }
     val ink = MaterialTheme.colorScheme.onBackground
     val headlineFont = Font(Res.font.lora_regular)
@@ -165,8 +172,8 @@ internal fun HomeReadingRecommendations(
     AnimatedVisibility(
         visible = recommendations.isNotEmpty() || preparing,
         modifier = modifier.fillMaxWidth(),
-        enter = fadeIn(tween(180)) + expandVertically(tween(260), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(130)) + shrinkVertically(tween(200), shrinkTowards = Alignment.Top),
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(130)),
     ) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             HorizontalDivider(color = ink.copy(alpha = .16f))
@@ -176,30 +183,25 @@ internal fun HomeReadingRecommendations(
                 style = HomeTypography.eyebrow,
                 color = ink.copy(alpha = .72f),
             )
-            recommendations.forEachIndexed { index, candidate ->
+            recommendations.forEach { candidate ->
                 key(page, candidate.sourceId) {
                     val visibility = remember {
                         MutableTransitionState(candidate.sourceId in initialSources).apply { targetState = true }
                     }
                     AnimatedVisibility(
                         visibleState = visibility,
-                        enter = fadeIn(tween(200, delayMillis = 30)) +
-                            expandVertically(tween(270, easing = FastOutSlowInEasing), expandFrom = Alignment.Top),
+                        enter = fadeIn(tween(200)),
                     ) {
                         Column {
-                            if (index > 0) HorizontalDivider(color = ink.copy(alpha = .09f))
-                            HomeReadingRecommendation(candidate, translationLanguage, headlineStyle, ink, onOpen)
+                            HomeReadingRecommendation(candidate, translationLanguage, headlineStyle, ink, isScrolling, onOpen)
+                            HorizontalDivider(color = ink.copy(alpha = .12f))
                         }
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = preparing,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(200), shrinkTowards = Alignment.Top),
-            ) {
+            if (preparing && recommendations.isEmpty()) {
                 Text(
-                    if (recommendations.isEmpty()) "Preparing recommendations…" else "Preparing more readings…",
+                    "Preparing recommendations…",
                     modifier = Modifier.padding(vertical = 8.dp),
                     style = HomeTypography.caption,
                     color = ink.copy(alpha = .72f),
@@ -215,6 +217,7 @@ private fun HomeReadingRecommendation(
     translationLanguage: String,
     headlineStyle: TextStyle,
     ink: Color,
+    isScrolling: () -> Boolean,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     var readingVisible by remember { mutableStateOf(false) }
@@ -224,53 +227,71 @@ private fun HomeReadingRecommendation(
                 ?.let { "Surah ${it.nameEnglish}" } ?: "Surah ${target.surahNumber}"
             ) to "Quran ${target.surahNumber}:${target.ayahNumber}"
         is NowNudgeKnowledgeTarget.Hadith ->
-            (candidate.hadithChapter(target) ?: "Hadith") to target.collectionName
+            (candidate.hadithChapter(target) ?: candidate.nudge.label.takeIf {
+                candidate.modelGenerated && it.isNotBlank()
+            } ?: "Hadith") to target.collectionName
         is NowNudgeKnowledgeTarget.FortressDua ->
             target.dua.chapterTitle.ifBlank { "Dua" } to "Fortress of the Muslim · Dua ${target.dua.position}"
     }
-    val translation by rememberHomePassageTranslation(candidate.target, translationLanguage, readingVisible)
+    val translation by rememberHomePassageTranslation(
+        candidate.target, translationLanguage, readingVisible, isScrolling, loadWhenVisible = true,
+    )
     val gist = candidate.nudge.label.takeIf {
         translationLanguage != "en" && candidate.modelGenerated &&
             it.isNotBlank() && !it.equals(title, ignoreCase = true)
     }
-    val localizedExcerpt = translation?.text?.let { homePreviewText(candidate.target, it) }
+    val localizedExcerpt = translation?.text?.let { homePreviewText(candidate.target, it, translationLanguage) }
     val excerpt = localizedExcerpt ?: if (candidate.target is NowNudgeKnowledgeTarget.Hadith) {
         candidate.homeHadithExcerpt()
     } else gist ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
     val citation = when {
         translationLanguage == "en" -> source
         localizedExcerpt != null -> homeTranslationReference(candidate.target, source, translationLanguage) +
-            if (translation?.machineTranslated == true) " · Machine translation · May contain errors" else ""
+            if (translation?.machineTranslated == true) " · Machine translated" else ""
         !excerpt.isNullOrBlank() -> "$source · English"
         else -> source
     }
-    Column(
+    val density = LocalDensity.current
+    Row(
         modifier = Modifier.fillMaxWidth()
             .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { readingVisible = it }
             .clickable(role = Role.Button) { onOpen(candidate) }
-            .heightIn(min = 48.dp).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            citation, style = HomeTypography.caption, color = ink.copy(alpha = .68f),
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        Text(title, style = headlineStyle, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        AnimatedContent(
-            targetState = excerpt,
-            transitionSpec = {
-                (fadeIn(tween(170, delayMillis = 40)) togetherWith fadeOut(tween(100)))
-                    .using(SizeTransform { _, _ -> tween(240, easing = FastOutSlowInEasing) })
-            },
-            label = "readingExcerpt",
-        ) { body ->
-            if (!body.isNullOrBlank()) {
-                Text(
-                    body, style = HomeTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
-                    color = ink.copy(alpha = .88f), maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                citation, modifier = Modifier.height(with(density) { 19.sp.toDp() }),
+                style = HomeTypography.caption, color = ink.copy(alpha = .70f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier.height(with(density) { headlineStyle.lineHeight.toDp() * 2 + 1.dp }),
+                contentAlignment = Alignment.TopStart,
+            ) {
+                Text(title, style = headlineStyle, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            AnimatedContent(
+                targetState = excerpt,
+                modifier = Modifier.height(with(density) { 21.sp.toDp() * 2 + 3.dp }),
+                transitionSpec = {
+                    (fadeIn(tween(170, delayMillis = 40)) togetherWith fadeOut(tween(100))).using(null)
+                },
+                label = "readingExcerpt",
+            ) { body ->
+                if (!body.isNullOrBlank()) {
+                    Text(
+                        body, style = HomeTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp),
+                        color = ink.copy(alpha = .88f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+            modifier = Modifier.width(18.dp), tint = ink.copy(alpha = .47f),
+        )
     }
 }
 
@@ -424,13 +445,17 @@ internal fun HomeReflectionPrompt(
     readingSurahNumber: Int = 0,
     modifier: Modifier = Modifier,
     translationLanguage: String = "en",
+    isScrolling: () -> Boolean = { false },
     onSwipePage: (Int) -> Unit = {},
+    dailyReflectionCandidate: NowNudgeKnowledgeCandidate? = null,
+    onOpenDailyReflection: (NowNudgeKnowledgeCandidate) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
-    val dailyReadingExcerpt = rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, focusedPage == 2)
+    val dailyReadingExcerpt =
+        rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, focusedPage == 2, isScrolling)
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val dragThreshold = with(density) { 32.dp.toPx() }
@@ -504,12 +529,13 @@ internal fun HomeReflectionPrompt(
                 key(page) {
                     val offset = homeSwipePageOffset(position, page)
                     val feed = homeFeedPage(page)
-                    val generatedCandidate = generatedInsights[page]?.takeIf {
+                    val featuredDailyReflection = dailyReflectionCandidate.takeIf { page == 2 }
+                    val generatedCandidate = featuredDailyReflection ?: generatedInsights[page]?.takeIf {
                         homeReflectionMatchesReading(page, readingSurahNumber, it.target)
                     }
                     var reflectionVisible by remember { mutableStateOf(false) }
                     val localized by rememberHomePassageTranslation(
-                        generatedCandidate?.target, translationLanguage, reflectionVisible && page == focusedPage,
+                        generatedCandidate?.target, translationLanguage, reflectionVisible && page == focusedPage, isScrolling,
                     )
                     Column(
                         Modifier.fillMaxWidth()
@@ -528,7 +554,7 @@ internal fun HomeReflectionPrompt(
                         Text(feed.eyebrow, style = HomeTypography.eyebrow,
                             color = ink.copy(alpha = .72f))
                         Text(
-                            homeReflectionHeading(feed.prompt, generatedCandidate),
+                            homeReflectionHeading(feed.prompt, generatedCandidate.takeUnless { page == 2 && dailyReadingExcerpt != null }),
                             style = HomeTypography.reflection,
                             color = ink,
                             maxLines = 2,
@@ -540,30 +566,44 @@ internal fun HomeReflectionPrompt(
                                 maxLines = 7, overflow = TextOverflow.Ellipsis,
                             )
                             Text(dailyReadingExcerpt.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
-                        } else generatedCandidate?.nudge?.supportingText?.takeIf(String::isNotBlank)?.let { sourceText ->
-                            val localizedExcerpt = localized?.text?.let { homePreviewText(generatedCandidate.target, it) }
+                        }
+                        generatedCandidate?.nudge?.supportingText?.takeIf {
+                            it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null || featuredDailyReflection != null)
+                        }?.let { sourceText ->
+                            val localizedExcerpt = localized?.text?.let {
+                                homePreviewText(generatedCandidate.target, it, translationLanguage)
+                            }
                             val fallbackToEnglish = translationLanguage != "en" && localizedExcerpt == null
                             val preview = localizedExcerpt ?: if (generatedCandidate.target is NowNudgeKnowledgeTarget.Hadith) {
                                 generatedCandidate.homeHadithExcerpt()
                             } else homeEvidencePreview(sourceText)
-                            if (preview != null) {
-                                Text(
-                                    preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            homeReflectionSourceLabel(generatedCandidate)?.let { reference ->
-                                val citation = homeTranslationReference(
-                                    generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
-                                )
-                                Text(
-                                    when {
-                                        fallbackToEnglish && preview != null -> "$citation · English"
-                                        localized?.machineTranslated == true -> "$citation · Machine translation · May contain errors"
-                                        else -> citation
-                                    },
-                                    style = HomeTypography.caption, color = ink.copy(alpha = .76f),
-                                )
+                            Column(
+                                modifier = if (featuredDailyReflection != null && page == focusedPage) {
+                                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                        onOpenDailyReflection(featuredDailyReflection)
+                                    }.padding(vertical = 4.dp)
+                                } else Modifier,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (preview != null) {
+                                    Text(
+                                        preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                        maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                homeReflectionSourceLabel(generatedCandidate)?.let { reference ->
+                                    val citation = homeTranslationReference(
+                                        generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
+                                    )
+                                    Text(
+                                        when {
+                                            fallbackToEnglish && preview != null -> "$citation · English"
+                                            localized?.machineTranslated == true -> "$citation · Machine translation · May contain errors"
+                                            else -> citation
+                                        },
+                                        style = HomeTypography.caption, color = ink.copy(alpha = .76f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -584,9 +624,12 @@ internal fun homeEvidencePreview(sourceText: String): String =
         quotedTeaching
     }
 
-private fun homePreviewText(target: NowNudgeKnowledgeTarget, text: String): String? =
-    if (target is NowNudgeKnowledgeTarget.Hadith) homeHadithTeachingPreview(text)?.normalizePreviewSpacing()
-    else homeEvidencePreview(text)
+internal fun homePreviewText(target: NowNudgeKnowledgeTarget, text: String, language: String): String? =
+    if (target is NowNudgeKnowledgeTarget.Hadith) {
+        val excerpt = homeHadithTeachingPreview(text)
+            ?: homeHadithBody(text).takeIf { language == "bn" && it.isNotBlank() }
+        excerpt?.normalizePreviewSpacing()
+    } else homeEvidencePreview(text)
 
 private fun NowNudgeKnowledgeCandidate.homeHadithExcerpt(): String? =
     (hadithExcerpt ?: nudge.supportingText?.let(::homeHadithTeachingPreview))?.normalizePreviewSpacing()

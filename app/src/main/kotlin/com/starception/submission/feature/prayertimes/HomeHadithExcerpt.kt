@@ -7,10 +7,11 @@ private val attribution = Regex(
 )
 private val propheticSpeech = Regex(
     "(?i)(?:the prophet|messenger of allah|allah['’]s messenger|রাসূল|রাসুল|নবী|رسول الله|النبي)" +
-        "[^.!?।\"“”\\n]{0,100}?(?:\\b(?:said|saying|replied|observed)\\b|বলেছেন|বললেন|বলেন|قال)\\s*[:,：]\\s*",
+        "[^.!?।\"“”\\n]{0,100}?(?:\\b(?:said|saying|replied|observed)\\b|বলেছেন|বললেন|বলেন|قال)\\s*[:,：ঃ]\\s*",
 )
 private val compilerNote = Regex("(?im)^\\s*\\[?\\s*(?:abu\\s+[`'’]?e?isa|(?:shaikh\\s+)?ibn\\s+as-sunni)\\s+said\\s*:")
 private val bengaliPropheticTitle = Regex("রাসূল|রাসুল|নবী")
+private val bengaliNarratorPrefix = Regex("^[^।!?\\n,]{1,100}বর্ণিত\\s*[,ঃ:]\\s*")
 private val doubleQuotedPassage = Regex("\"[^\"]+\"|“[^”]+”")
 
 /** Keep the stored narration intact while taking the body that follows its separate attribution. */
@@ -18,7 +19,9 @@ internal fun homeHadithBody(source: String): String {
     val text = source.trim()
     val separator = paragraphBreak.find(text)
     val intro = separator?.let { text.substring(0, it.range.first) }
-    val body = if (separator != null && intro != null && (intro.endsWith(":") || attribution.containsMatchIn(intro))) {
+    val body = if (separator != null && intro != null && (intro.endsWith(":") || intro.endsWith("ঃ") ||
+            attribution.containsMatchIn(intro))
+    ) {
         text.substring(separator.range.last + 1)
     } else text
     val note = compilerNote.find(body)
@@ -43,7 +46,7 @@ private fun Char?.isWordCharacterWith(other: Char): Boolean =
     this?.isLetterOrDigit() == true && other.isLetterOrDigit()
 
 internal fun homeHadithTeachingPreview(source: String): String? {
-    val body = homeHadithBody(source)
+    val body = homeHadithBody(source).replaceFirst(bengaliNarratorPrefix, "")
     return (homeHadithSpeech(body) ?: body.takeUnless { attribution.containsMatchIn(it) })
         ?.takeIf(String::isNotBlank)
 }

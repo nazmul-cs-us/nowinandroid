@@ -2,8 +2,26 @@ package com.starception.submission.feature.prayertimes
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.starception.submission.core.model.deenly.packInsightFields
 import com.starception.submission.core.model.deenly.unpackInsightFields
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+internal object HomeRecommendationSession : DefaultLifecycleObserver {
+    private val current = MutableStateFlow(UUID.randomUUID().toString())
+    val id: StateFlow<String> by lazy {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        current
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        current.value = UUID.randomUUID().toString()
+    }
+}
 
 /** Last grounded recommendation for each Home cover page, retained across app launches. */
 internal class HomePageRecommendationStore(private val preferences: SharedPreferences) {
@@ -11,7 +29,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         context.applicationContext.getSharedPreferences("home_page_recommendations_local_record_v2", Context.MODE_PRIVATE),
     )
 
-    fun restore(day: String, state: HomePageGenerationState, contextKey: String = "default") {
+    fun restore(day: String, state: HomePageGenerationState, contextKey: String = "default", sessionId: String = "") {
         (0 until 5 + 5 * KnowledgeSourceKind.entries.size).forEach { page ->
             val stored = runCatching {
                 val fields = unpackInsightFields(preferences.getString("page_$page", null) ?: return@runCatching null)
@@ -21,7 +39,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             }.getOrNull() ?: return@forEach
             if (state.generated[page] == null) state.generated[page] = stored.third
             // Yesterday's recommendation stays visible while today's turn runs.
-            if (stored.first == day && stored.second == recommendationContext(page, contextKey)) {
+            if (stored.first == day && stored.second == recommendationContext(page, contextKey, sessionId)) {
                 state.resolvedSlots[page] = true
                 if (stored.third.modelGenerated) state.attempted[page] = true
             }
@@ -38,11 +56,26 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         }
     }
 
-    fun save(day: String, page: Int, candidate: NowNudgeKnowledgeCandidate, contextKey: String = "default") {
+    fun save(
+        day: String,
+        page: Int,
+        candidate: NowNudgeKnowledgeCandidate,
+        contextKey: String = "default",
+        sessionId: String = "",
+    ) {
         require(page in 0 until 5 + 5 * KnowledgeSourceKind.entries.size)
-        val value = packInsightFields(listOf(day, recommendationContext(page, contextKey), PreparedInsightReadings.encodeAiCandidate(candidate)))
-        preferences.edit().putString("page_$page", value).apply()
+        val value = packInsightFields(listOf(day, recommendationContext(page, contextKey, sessionId), PreparedInsightReadings.encodeAiCandidate(candidate)))
+        val editor = preferences.edit().putString("page_$page", value)
+        if (isHomeFeaturedRecommendation(page)) {
+            val recent = (listOf(candidate.sourceId) + recentSourceIds(page)).distinct().take(4)
+            editor.putString("recent_$page", packInsightFields(recent))
+        }
+        editor.apply()
     }
+
+    fun recentSourceIds(slot: Int): List<String> = runCatching {
+        unpackInsightFields(preferences.getString("recent_$slot", "").orEmpty())
+    }.getOrDefault(emptyList())
 
     fun saveAdditional(day: String, page: Int, readings: List<NowNudgeKnowledgeCandidate>, contextKey: String) {
         require(page in 0..4)
@@ -50,6 +83,6 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         preferences.edit().putString("more_$page", value).apply()
     }
 
-    private fun recommendationContext(slot: Int, contextKey: String): String =
-        if (slot == prayerNowHadithSlot) "prayer-now-daily-v1" else contextKey
+    private fun recommendationContext(slot: Int, contextKey: String, sessionId: String): String =
+        if (isHomeFeaturedRecommendation(slot)) "$contextKey|home-session:$sessionId" else contextKey
 }

@@ -187,7 +187,7 @@ internal class NowNudgeKnowledgeProvider(
         excludedSourceIds: Set<String> = emptySet(),
         generateHeading: Boolean = true,
         requiredTopic: HomeRecommendationTopic? = null,
-        previousHomeSourceId: String? = null,
+        recentHomeSourceIds: List<String> = emptyList(),
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
         val sources = withContext(Dispatchers.IO) {
@@ -196,17 +196,22 @@ internal class NowNudgeKnowledgeProvider(
                     (it.target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == requiredSurahNumber
                 }
             } else if (requiredTopic != null && sourceKind != null) {
-                suspend fun searchTopic(skipSourceId: String?): List<GroundedKnowledgeSource> {
+                suspend fun searchTopic(skippedSources: Set<String>): List<GroundedKnowledgeSource> {
                     for (topicQuery in requiredTopic.queries) {
                         val matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
-                            it.id != skipSourceId && it.id !in excludedSourceIds && requiredTopic.matches(it)
+                            it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matches(it)
                         }
                         if (matches.isNotEmpty()) return matches
                     }
                     return emptyList()
                 }
-                previousHomeSourceId?.let { searchTopic(it).takeIf { matches -> matches.isNotEmpty() } }
-                    ?: searchTopic(null)
+                val exclusions = listOf(recentHomeSourceIds.toSet(), recentHomeSourceIds.take(1).toSet(), emptySet())
+                var matches = emptyList<GroundedKnowledgeSource>()
+                for (excluded in exclusions.distinct()) {
+                    matches = searchTopic(excluded)
+                    if (matches.isNotEmpty()) break
+                }
+                matches
             } else buildList {
                 query?.takeIf(String::isNotBlank)?.let { searchQuery ->
                     if (sourceKind == null) addAll(sourceLoader.search(searchQuery, QUERY_SEARCH_LIMIT))
@@ -253,14 +258,17 @@ internal class NowNudgeKnowledgeProvider(
             } else matches
         }
         val rankedSources = rank(rankingContext)
-        val rankedSource = rankedSources.firstOrNull()
+        fun select(ranked: List<RankedKnowledgeSource>) =
+            ranked.firstOrNull { it.source.id !in recentHomeSourceIds }
+                ?: ranked.maxByOrNull { recentHomeSourceIds.indexOf(it.source.id) }
+        val rankedSource = select(rankedSources)
             // Dismissals are honored until the current candidate window is
             // exhausted. At that point prefer a fresh ranking over returning
             // no model turn and leaving the bot with nothing to present.
             ?: rankingContext.dismissedNudgeIds
                 .takeIf(Set<String>::isNotEmpty)
                 ?.let {
-                    rank(rankingContext.copy(dismissedNudgeIds = emptySet())).firstOrNull()
+                    select(rank(rankingContext.copy(dismissedNudgeIds = emptySet())))
                 }
             ?: return null
         val source = rankedSource.source

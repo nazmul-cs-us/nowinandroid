@@ -3029,6 +3029,7 @@ fun PrayerTimesScreen(
                 var insightReaderChromeHidden by remember { mutableStateOf(false) }
                 var immersiveScrollArmed by remember { mutableStateOf(false) }
                 val portraitScrollState = rememberScrollState()
+                val homeIsScrolling = remember(portraitScrollState) { { portraitScrollState.isScrollInProgress } }
                 val immersiveScrollThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
                 val insightTileImmersive = insightTileExpanded && shouldHideHomeNavigationForInsight(
                     readerOpen = insightTileExpanded,
@@ -3067,11 +3068,19 @@ fun PrayerTimesScreen(
                 }
                 var measuredHomeViewport by remember { mutableStateOf(IntSize.Zero) }
                 var homeViewportTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
-                var insightTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
+                var restingInsightTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
                 var insightHeightPx by remember { mutableIntStateOf(0) }
                 var prayerHeaderHeightPx by remember { mutableIntStateOf(0) }
                 var homeFooterHeightPx by remember { mutableIntStateOf(0) }
                 var homeReflectionHeightPx by remember { mutableIntStateOf(0) }
+                var coverReflectionHeightPx by remember { mutableIntStateOf(0) }
+                LaunchedEffect(portraitScrollState) {
+                    snapshotFlow {
+                        homeReflectionHeightPx.takeIf {
+                            portraitScrollState.value == 0 && !homeIsScrolling()
+                        }
+                    }.collect { height -> if (height != null) coverReflectionHeightPx = height }
+                }
                 val homeTranslationLanguage = rememberHomeTranslationLanguage(screenContext.applicationContext)
                 // Content scrolls naturally after the insight reaches its resize limit.
                 val pullGestureScrollState = rememberScrollableState { 0f }
@@ -3103,9 +3112,10 @@ fun PrayerTimesScreen(
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
                     HomePageRecommendationStore(screenContext.applicationContext)
                 }
-                val homePageGeneration = remember(nudgeDay, suggestionContextKey) {
-                    HomePageGenerationCache.forDay(nudgeDay, suggestionContextKey).also {
-                        homeRecommendationStore.restore(nudgeDay, it, suggestionContextKey)
+                val homeSessionId by HomeRecommendationSession.id.collectAsStateWithLifecycle()
+                val homePageGeneration = remember(nudgeDay, suggestionContextKey, homeSessionId) {
+                    HomePageGenerationCache.forDay(nudgeDay, "$suggestionContextKey|$homeSessionId").also {
+                        homeRecommendationStore.restore(nudgeDay, it, suggestionContextKey, homeSessionId)
                     }
                 }
                 val generatedHomePages = homePageGeneration.generated
@@ -3130,21 +3140,21 @@ fun PrayerTimesScreen(
                     }
                 }
                 val homeScrollThreshold = with(LocalDensity.current) { 96.dp.toPx() }
-                val homeScrollEngaged by remember(portraitScrollState, homeScrollThreshold) {
-                    derivedStateOf { portraitScrollState.value > homeScrollThreshold }
+                var homeScrollEngaged by remember(coverPage, portraitScrollState) { mutableStateOf(false) }
+                LaunchedEffect(coverPage, portraitScrollState, homeScrollThreshold) {
+                    awaitHomeLayoutIdle(homeIsScrolling) { portraitScrollState.value > homeScrollThreshold }
+                    homeScrollEngaged = true
                 }
-                var recommendationBottom by remember(coverPage) { mutableFloatStateOf(Float.NaN) }
-                var loadingMoreRecommendations by remember(coverPage, homePageGeneration) { mutableStateOf(false) }
+                // Measure in the unscrolled feed so each pixel of a fling does not write layout state.
+                var restingRecommendationBottom by remember { mutableFloatStateOf(Float.NaN) }
                 val recommendationScrollStep = with(LocalDensity.current) { 48.dp.roundToPx() }
                 val latestRecommendationViewportTop by rememberUpdatedState(homeViewportTopInWindowPx)
                 val latestRecommendationViewportBottom by rememberUpdatedState(homeViewportBottomInWindowPx)
 
                 suspend fun awaitReadingLayoutIdle() {
-                    snapshotFlow {
-                        !portraitScrollState.isScrollInProgress &&
-                            recommendationBottom.isFinite() &&
-                            recommendationBottom >= latestRecommendationViewportTop
-                    }.first { it }
+                    awaitHomeLayoutIdle(homeIsScrolling) {
+                        restingRecommendationBottom - portraitScrollState.value >= latestRecommendationViewportTop
+                    }
                 }
 
                 fun homeRecommendationSituation(page: Int): String = listOfNotNull(
@@ -3158,7 +3168,7 @@ fun PrayerTimesScreen(
                     variation: Int,
                     readingSurah: Int? = null,
                     excludedSources: Set<String> = emptySet(),
-                    previousHomeSourceId: String? = null,
+                    recentHomeSourceIds: List<String> = emptyList(),
                 ): NowNudgeKnowledgeCandidate? {
                     val topic = HomeRecommendationTopic.forPage(page)
                     return nowNudgeKnowledgeProvider.load(
@@ -3172,18 +3182,17 @@ fun PrayerTimesScreen(
                         excludedSourceIds = excludedSources,
                         generateHeading = false,
                         requiredTopic = topic,
-                        previousHomeSourceId = previousHomeSourceId,
+                        recentHomeSourceIds = recentHomeSourceIds,
                     )
                 }
 
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
                     if (insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val recommendationKinds = when {
-                        homeScrollEngaged && homeModelAvailable -> homeRecommendationKinds(page)
-                        page == 0 -> listOf(KnowledgeSourceKind.HADITH)
-                        else -> return@LaunchedEffect
-                    }
+                    val featuredKind = homeFeaturedRecommendationKind(page)
+                    val recommendationKinds = if (homeScrollEngaged && homeModelAvailable) {
+                        listOf(featuredKind) + homeRecommendationKinds(page).filterNot { it == featuredKind }
+                    } else listOf(featuredKind)
                     val readingSurah = com.starception.submission.feature.quran.dailyReading(
                         kotlinx.datetime.LocalDate.parse(nudgeDay),
                     ).number
@@ -3213,20 +3222,25 @@ fun PrayerTimesScreen(
                         for (kind in ready) {
                             val slot = homeRecommendationSlot(page, kind)
                             try {
+                                val recent = if (kind == featuredKind) {
+                                    val last = (generatedHomePages[slot] ?: generatedHomePages[page])?.sourceId
+                                    val otherPrayer = if (page in 0..1) {
+                                        generatedHomePages[homeRecommendationSlot(1 - page, kind)]?.sourceId
+                                    } else null
+                                    (listOfNotNull(last, otherPrayer) + homeRecommendationStore.recentSourceIds(slot)).distinct()
+                                } else emptyList()
                                 val candidate = loadHomeRecommendation(
                                     page, kind, 128 + page * 16,
                                     readingSurah = readingSurah.takeIf { page == 2 && kind == KnowledgeSourceKind.SURAH },
-                                    previousHomeSourceId = if (slot == prayerNowHadithSlot) {
-                                        (generatedHomePages[slot] ?: generatedHomePages[page])?.sourceId
-                                    } else null,
+                                    recentHomeSourceIds = recent,
                                 )
                                 if (candidate != null) {
-                                    if (slot == prayerNowHadithSlot) {
-                                        snapshotFlow { portraitScrollState.isScrollInProgress }.first { !it }
+                                    if (kind == featuredKind) {
+                                        awaitHomeLayoutIdle(homeIsScrolling)
                                     } else awaitReadingLayoutIdle()
                                     generatedHomePages[slot] = candidate
                                     homePageGeneration.resolvedSlots[slot] = true
-                                    homeRecommendationStore.save(nudgeDay, slot, candidate, suggestionContextKey)
+                                    homeRecommendationStore.save(nudgeDay, slot, candidate, suggestionContextKey, homeSessionId)
                                 } else {
                                     // The tile has no eligible source of this kind in the local corpus.
                                     homePageGeneration.resolvedSlots[slot] = true
@@ -3254,11 +3268,10 @@ fun PrayerTimesScreen(
                     var variation = 256 + page * 32 + attempted.size
                     while (true) {
                         val scroll = snapshotFlow {
-                            portraitScrollState.value.takeIf {
-                                it >= nextScroll && !portraitScrollState.isScrollInProgress &&
-                                    recommendationBottom.isFinite() &&
-                                    recommendationBottom >= latestRecommendationViewportTop &&
-                                    recommendationBottom <= latestRecommendationViewportBottom &&
+                            if (homeIsScrolling()) null else portraitScrollState.value.takeIf {
+                                val bottom = restingRecommendationBottom - it
+                                it >= nextScroll &&
+                                    bottom in latestRecommendationViewportTop..latestRecommendationViewportBottom &&
                                     firstSlots.any { slot -> generatedHomePages[slot] != null } &&
                                     firstSlots.none { slot ->
                                         homePageGeneration.needsSource(slot) && (homePageGeneration.attempts[slot] ?: 0) == 0
@@ -3266,41 +3279,34 @@ fun PrayerTimesScreen(
                             }
                         }.first { it != null } ?: break
                         nextScroll = scroll + recommendationScrollStep
-                        loadingMoreRecommendations = true
-                        try {
-                            val batch = mutableListOf<NowNudgeKnowledgeCandidate>()
-                            for (kind in kinds) {
-                                try {
-                                    val excluded = attempted + firstSlots.mapNotNull { generatedHomePages[it]?.sourceId } +
-                                        batch.map { it.sourceId }
-                                    loadHomeRecommendation(page, kind, variation++, excludedSources = excluded)?.let(batch::add)
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    android.util.Log.w("HomeReflection", "Could not prepare more ${kind.label} for page $page", error)
-                                }
+                        val batch = mutableListOf<NowNudgeKnowledgeCandidate>()
+                        for (kind in kinds) {
+                            try {
+                                val excluded = attempted + firstSlots.mapNotNull { generatedHomePages[it]?.sourceId } +
+                                    batch.map { it.sourceId }
+                                loadHomeRecommendation(page, kind, variation++, excludedSources = excluded)?.let(batch::add)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                android.util.Log.w("HomeReflection", "Could not prepare more ${kind.label} for page $page", error)
                             }
-                            // Keep fetched rows out of the layout until the drag or fling ends.
+                        }
+                        if (batch.isNotEmpty()) {
                             awaitReadingLayoutIdle()
-                            if (batch.isNotEmpty()) {
-                                attempted += batch.map { it.sourceId }
-                                val updated = homePageGeneration.additionalRecommendations[page].orEmpty() + batch
-                                homePageGeneration.additionalRecommendations[page] = updated
-                                homeRecommendationStore.saveAdditional(nudgeDay, page, updated, suggestionContextKey)
-                            }
-                        } finally {
-                            loadingMoreRecommendations = false
+                            attempted += batch.map { it.sourceId }
+                            val updated = homePageGeneration.additionalRecommendations[page].orEmpty() + batch
+                            homePageGeneration.additionalRecommendations[page] = updated
+                            homeRecommendationStore.saveAdditional(nudgeDay, page, updated, suggestionContextKey)
                         }
                     }
                 }
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
                     if (!homeModelAvailable || insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val slots = when {
-                        homeScrollEngaged -> homeRecommendationKinds(page).map { homeRecommendationSlot(page, it) }
-                        page == 0 -> listOf(prayerNowHadithSlot)
-                        else -> return@LaunchedEffect
-                    }
+                    val featuredSlot = homeRecommendationSlot(page, homeFeaturedRecommendationKind(page))
+                    val slots = if (homeScrollEngaged) {
+                        homeRecommendationKinds(page).map { homeRecommendationSlot(page, it) }
+                    } else listOf(featuredSlot)
                     val attempted = homePageGeneration.attemptedHeadings.getOrPut(page) { mutableSetOf() }
                     while (true) {
                         val candidate = snapshotFlow {
@@ -3316,13 +3322,14 @@ fun PrayerTimesScreen(
                         try {
                             val enriched = nowNudgeKnowledgeProvider.addHeading(candidate, homeRecommendationSituation(page))
                             if (enriched != candidate) {
-                                if (homeScrollEngaged) awaitReadingLayoutIdle()
-                                else snapshotFlow { portraitScrollState.isScrollInProgress }.first { !it }
                                 val slot = slots.firstOrNull { generatedHomePages[it]?.sourceId == candidate.sourceId }
+                                if (slot == featuredSlot || !homeScrollEngaged) {
+                                    awaitHomeLayoutIdle(homeIsScrolling)
+                                } else awaitReadingLayoutIdle()
                                 if (slot != null) {
                                     generatedHomePages[slot] = enriched
                                     homePageGeneration.attempted[slot] = true
-                                    homeRecommendationStore.save(nudgeDay, slot, enriched, suggestionContextKey)
+                                    homeRecommendationStore.save(nudgeDay, slot, enriched, suggestionContextKey, homeSessionId)
                                 } else {
                                     val updated = homePageGeneration.additionalRecommendations[page].orEmpty().map {
                                         if (it.sourceId == candidate.sourceId) enriched else it
@@ -3603,12 +3610,12 @@ fun PrayerTimesScreen(
                                 ) {
                                     derivedStateOf {
                                         with(viewportDensity) {
-                                            if (homeViewportBottomInWindowPx.isFinite() && insightTopInWindowPx.isFinite()) {
+                                            if (homeViewportBottomInWindowPx.isFinite() && restingInsightTopInWindowPx.isFinite()) {
                                                 availableImmersiveInsightHeightPx(
                                                     viewportBottomInWindowPx = homeViewportBottomInWindowPx,
                                                     windowBottomInWindowPx = windowBottomPx,
-                                                    tileTopInWindowPx = insightTopInWindowPx,
-                                                    scrollOffsetPx = portraitScrollState.value,
+                                                    tileTopInWindowPx = restingInsightTopInWindowPx,
+                                                    scrollOffsetPx = 0,
                                                     includeSystemBarArea = insightTileExpanded,
                                                 ).toDp()
                                             } else {
@@ -4073,8 +4080,8 @@ fun PrayerTimesScreen(
                                                 homeRestingCoverHeight(
                                                     viewport = homeViewport.height.toDp().value,
                                                     preferred = preferredHomeReaderHeight.value,
-                                                    reflection = if (homeReflectionHeightPx > 0)
-                                                        homeReflectionHeightPx.toDp().value else 148f,
+                                                    reflection = if (coverReflectionHeightPx > 0)
+                                                        coverReflectionHeightPx.toDp().value else 148f,
                                                     // Reflection already owns 16dp bottom padding;
                                                     // add just 8dp, not another large empty band.
                                                     spacing = feedTopPadding.value + 8f,
@@ -4087,7 +4094,7 @@ fun PrayerTimesScreen(
                                             // so the resting artwork actually reaches both screen edges.
                                             modifier = Modifier.requiredWidth(configuration.screenWidthDp.dp)
                                                 .onGloballyPositioned {
-                                                    insightTopInWindowPx = it.positionInWindow().y
+                                                    restingInsightTopInWindowPx = it.positionInWindow().y + portraitScrollState.value
                                                 }
                                                 .onSizeChanged { insightHeightPx = it.height },
                                         ) {
@@ -4242,6 +4249,9 @@ fun PrayerTimesScreen(
                                                     ?: generatedHomePages[page]
                                                 recommendation?.let { page to it }
                                             }.toMap()
+                                            val dailyReflectionCandidate = generatedHomePages[
+                                                homeRecommendationSlot(2, homeFeaturedRecommendationKind(2))
+                                            ]
                                              HomeReflectionPrompt(
                                                  focusedPage = coverPage,
                                                  scrollPosition = coverScrollPosition.floatValue,
@@ -4249,9 +4259,12 @@ fun PrayerTimesScreen(
                                                 exploreExpanded = exploreExpanded,
                                                 onExploreToggle = { exploreExpanded = !exploreExpanded },
                                                 generatedInsights = reflectionInsights,
+                                                dailyReflectionCandidate = dailyReflectionCandidate,
+                                                onOpenDailyReflection = openExpandedAiCandidate,
                                                 readingSurahNumber = coverReading.number,
                                                 modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height },
                                                 translationLanguage = homeTranslationLanguage,
+                                                isScrolling = homeIsScrolling,
                                                 onSwipePage = { coverPage = it },
                                                 exploreContent = {
                                                     HomeArtworkRail(
@@ -4262,8 +4275,8 @@ fun PrayerTimesScreen(
                                                         onExpandedChange = { exploreExpanded = it },
                                                     ) { card, source ->
                                                         if (morphRequest != null || insightTileExpanded) return@HomeArtworkRail
-                                                        if (source.width > 0f && insightTopInWindowPx.isFinite()) {
-                                                            val top = (insightTopInWindowPx + portraitScrollState.value)
+                                                        if (source.width > 0f && restingInsightTopInWindowPx.isFinite()) {
+                                                            val top = restingInsightTopInWindowPx
                                                                 .coerceAtLeast(0f)
                                                             val left = 0f
                                                             val width = with(morphDensity) { configuration.screenWidthDp.dp.toPx() }
@@ -4293,7 +4306,8 @@ fun PrayerTimesScreen(
                                             }
                                             Box(
                                                 Modifier.fillMaxWidth().onGloballyPositioned {
-                                                    recommendationBottom = it.positionInWindow().y + it.size.height
+                                                    restingRecommendationBottom =
+                                                        it.positionInWindow().y + it.size.height + portraitScrollState.value
                                                 },
                                             ) {
                                                 HomeReadingRecommendations(
@@ -4302,10 +4316,12 @@ fun PrayerTimesScreen(
                                                     additionalRecommendations = homePageGeneration.additionalRecommendations[coverPage].orEmpty(),
                                                     readingSurahNumber = coverReading.number,
                                                     translationLanguage = homeTranslationLanguage,
-                                                    preparing = loadingMoreRecommendations || (homeScrollEngaged && homeModelAvailable &&
+                                                    preparing = homeScrollEngaged && homeModelAvailable &&
                                                         homeRecommendationKinds(coverPage).any { kind ->
                                                             homePageGeneration.needsSource(homeRecommendationSlot(coverPage, kind))
-                                                        }),
+                                                        },
+                                                    isScrolling = homeIsScrolling,
+                                                    featuredSourceId = dailyReflectionCandidate?.sourceId.takeIf { coverPage == 2 },
                                                     onOpen = openExpandedAiCandidate,
                                                 )
                                             }

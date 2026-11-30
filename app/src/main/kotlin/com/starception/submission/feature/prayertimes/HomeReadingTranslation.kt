@@ -106,6 +106,7 @@ internal suspend fun loadHomeHadithTranslation(
     context: Context,
     source: PrayerHadithCandidate,
     language: String,
+    preferReaderTranslation: Boolean = false,
 ): HomeReadingText {
     val hadith = HadithRepository(context).getHadith(source.databaseFile, source.hadithNumber)
         ?: return HomeReadingText(source.text, "Selected translation unavailable · Showing source text")
@@ -121,20 +122,42 @@ internal suspend fun loadHomeHadithTranslation(
     if (language in listOf("", "ar", "transliteration")) {
         return HomeReadingText(source.text, "Selected translation unavailable · Showing source text")
     }
-    // Match the reader's Bukhari source and cache key, rather than translating
-    // a cached excerpt or a different (Arabic) rendering of the same record.
+    val service = TranslationService.getInstance(context)
+    val isBukhari = source.databaseFile.contains("bukhari", ignoreCase = true)
+    if (preferReaderTranslation && language == "bn" && !isBukhari) {
+        // Hadith Detail translates the same record's translation section and Arabic separately.
+        val originals = listOfNotNull(hadith.textPlain, hadith.textArabic).filter(String::isNotBlank).distinct()
+        val uncached = mutableListOf<String>()
+        for (original in originals) {
+            val cached = service.getCachedTranslation(original, language)
+            if (cached == null) uncached.add(original)
+            else if (cached != original && cached.any { it in '\u0980'..'\u09ff' }) {
+                return HomeReadingText(cached, "Machine translation · May contain errors", machineTranslated = true)
+            }
+        }
+        for (original in uncached) {
+            val translated = service.translate(original, language)
+            if (translated != original && translated.any { it in '\u0980'..'\u09ff' }) {
+                return HomeReadingText(translated, "Machine translation · May contain errors", machineTranslated = true)
+            }
+        }
+        return HomeReadingText(source.text, "Selected translation unavailable · Showing source text")
+    }
+
+    // Match the reader's source and cache key for Bukhari.
     val english = hadith.englishText?.takeIf(String::isNotBlank)
         ?: hadith.textPlain?.takeIf { text ->
             text.isNotBlank() && text.any { it in 'a'..'z' || it in 'A'..'Z' } &&
                 text.none { it in '\u0980'..'\u09ff' }
         }
-    val fromEnglish = source.databaseFile.contains("bukhari", ignoreCase = true) && english != null
+    val fromEnglish = isBukhari && english != null
     val original = if (fromEnglish) english!! else hadith.textArabic?.takeIf(String::isNotBlank)
         ?: english ?: return HomeReadingText(source.text, "Selected translation unavailable · Showing source text")
-    val service = TranslationService.getInstance(context)
     val translated = if (fromEnglish) service.translateFromEnglish(original, language)
         else service.translate(original, language)
-    return if (translated.isNotBlank() && translated != original) {
+    return if (translated.isNotBlank() && translated != original &&
+        (language != "bn" || translated.any { it in '\u0980'..'\u09ff' })
+    ) {
         HomeReadingText(translated, "Machine translation · May contain errors", machineTranslated = true)
     } else {
         HomeReadingText(source.text, "Selected translation unavailable · Showing source text")

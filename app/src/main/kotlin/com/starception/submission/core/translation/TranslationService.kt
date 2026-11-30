@@ -397,9 +397,10 @@ class TranslationService private constructor(private val context: Context) {
         }
     }
 
-    /**
-     * Generate a cache key for the translation
-     */
+    /** Look up a translation cached by [translate] without contacting the provider. */
+    internal fun getCachedTranslation(text: String, targetLang: String): String? =
+        getCachedTranslation(generateCacheKey(text, targetLang))
+
     private fun generateCacheKey(text: String, targetLang: String): String {
         return "${text.hashCode()}_$targetLang"
     }

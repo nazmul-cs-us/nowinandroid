@@ -10,6 +10,7 @@ import com.starception.submission.core.qurandatabase.readLocalQuranPassage
 import com.starception.submission.core.qurandatabase.readLocalQuranVerses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,18 +33,36 @@ internal fun rememberHomeTranslationLanguage(context: Context): String {
 
 private val hadithTranslationLock = Mutex()
 
+internal suspend fun awaitHomeLayoutIdle(
+    isScrolling: () -> Boolean,
+    canUpdate: () -> Boolean = { true },
+) {
+    // Leave time for a fling or a fresh drag to start before changing measured content.
+    do {
+        snapshotFlow { !isScrolling() && canUpdate() }.first { it }
+        delay(100)
+    } while (isScrolling() || !canUpdate())
+}
+
 internal data class HomeDailyReadingExcerpt(val text: String, val citation: String)
 
 private const val DAILY_READING_PREVIEW_LENGTH = 280
 private val dailyReadingPreviewAyahs = 1..4
 
 @Composable
-internal fun rememberHomeDailyReadingExcerpt(surah: Int, language: String, isFocused: Boolean): HomeDailyReadingExcerpt? =
+internal fun rememberHomeDailyReadingExcerpt(
+    surah: Int, language: String, isFocused: Boolean, isScrolling: () -> Boolean,
+): HomeDailyReadingExcerpt? =
     key(surah, language) {
         val context = LocalContext.current.applicationContext
+        val latestIsScrolling by rememberUpdatedState(isScrolling)
         produceState<HomeDailyReadingExcerpt?>(null, context, isFocused) {
             if (isFocused && value == null) {
-                value = withContext(Dispatchers.IO) { loadHomeDailyReadingExcerpt(context, surah, language) }
+                val excerpt = withContext(Dispatchers.IO) { loadHomeDailyReadingExcerpt(context, surah, language) }
+                if (excerpt != null) {
+                    awaitHomeLayoutIdle(latestIsScrolling)
+                    value = excerpt
+                }
             }
         }.value
     }
@@ -74,13 +93,21 @@ internal fun rememberHomePassageTranslation(
     target: NowNudgeKnowledgeTarget?,
     language: String,
     visible: Boolean,
+    isScrolling: () -> Boolean,
+    loadWhenVisible: Boolean = false,
 ): State<HomeReadingText?> = key(target, language) {
     val context = LocalContext.current.applicationContext
     val latestVisible by rememberUpdatedState(visible)
+    val latestIsScrolling by rememberUpdatedState(isScrolling)
     produceState<HomeReadingText?>(null, context) {
         if (target == null || language == "en") return@produceState
-        value = loadHomePassageTranslation(context, target, language) {
+        if (loadWhenVisible) snapshotFlow { latestVisible }.first { it }
+        val translation = loadHomePassageTranslation(context, target, language) {
             snapshotFlow { latestVisible }.first { it }
+        }
+        if (translation != null) {
+            awaitHomeLayoutIdle(latestIsScrolling)
+            value = translation
         }
     }
 }
@@ -116,7 +143,7 @@ internal suspend fun loadHomePassageTranslation(
         hadithTranslationLock.withLock {
             loadHomeHadithTranslation(context, PrayerHadithCandidate(
                 target.databaseFile, target.collectionName, target.hadithNumber, "",
-            ), language).takeIf { it.text.isNotBlank() }
+            ), language, preferReaderTranslation = true).takeIf { it.text.isNotBlank() }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

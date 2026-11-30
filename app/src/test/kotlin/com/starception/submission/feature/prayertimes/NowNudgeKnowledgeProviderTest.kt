@@ -85,15 +85,16 @@ class NowNudgeKnowledgeProviderTest {
             },
             decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Selecting a hadith must not invoke the model") },
         )
-        suspend fun reflection() = provider.load(
+        suspend fun reflection(recent: List<String> = listOf(previous.id)) = provider.load(
             date, query = "salah prayer", sourceKind = KnowledgeSourceKind.HADITH,
-            requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false, previousHomeSourceId = previous.id,
+            requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false, recentHomeSourceIds = recent,
         )
 
         val rotated = requireNotNull(reflection())
         assertEquals(alternative.id, rotated.sourceId)
         assertEquals("Sahih al-Bukhari · Call to Prayers", homeReflectionSourceLabel(rotated))
         assertEquals(alternative.target, rotated.target)
+        assertEquals(alternative.id, reflection(listOf(previous.id, alternative.id))?.sourceId)
         hasAlternative = false
         assertEquals(previous.id, reflection()?.sourceId)
     }

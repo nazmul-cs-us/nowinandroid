@@ -13,6 +13,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.model.deenly.DeenlyNudge
 import com.starception.submission.core.model.deenly.DeenlyNudgeAction
@@ -30,6 +33,10 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import java.io.File
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -201,6 +208,98 @@ class HomeScreenBugFixTest {
         val candidate = provider.load(LocalDate.of(2026, 11, 23), requiredSurahNumber = 99)
         assertEquals(exact.target, candidate?.target)
         assertEquals(exact.sourceText, candidate?.nudge?.supportingText)
+    }
+
+    @Test fun furtherReadingRowsReserveEqualHeightForDifferentTitlesAndExcerpts() {
+        val first = NowNudgeKnowledgeCandidate(
+            DeenlyNudge(id = "short-reading", action = DeenlyNudgeAction.OPEN_CONTEXTUAL_RECOMMENDATION,
+                label = "Short", supportingText = "A short excerpt."),
+            NowNudgeKnowledgeTarget.QuranAyah(107, 4), "quran-107-4", "Quran", "Reading", 1f,
+        )
+        val topic = "A longer heading for a hadith about the regular practice of prayer"
+        val second = first.copy(
+            nudge = first.nudge.copy(id = "long-reading", supportingText =
+                "A more detailed excerpt that takes two lines on Home before the source opens. ".repeat(3)),
+            target = NowNudgeKnowledgeTarget.Hadith("Sunan Abu Dawud", "sunan_abu_dawud.db", 100),
+            sourceId = "hadith-100",
+            topic = topic,
+        )
+        var opened: NowNudgeKnowledgeCandidate? = null
+        compose.setContent {
+            MaterialTheme {
+                HomeReadingRecommendations(
+                    page = 0, candidates = emptyMap(), additionalRecommendations = listOf(first, second),
+                    readingSurahNumber = 107, translationLanguage = "en", preparing = false, isScrolling = { false },
+                    onOpen = { opened = it },
+                )
+            }
+        }
+        val shortRow = compose.onNodeWithText("Surah Al-Maun")
+        val longRow = compose.onNodeWithText(topic)
+        assertEquals(shortRow.fetchSemanticsNode().boundsInRoot.height, longRow.fetchSemanticsNode().boundsInRoot.height, .5f)
+        longRow.performClick()
+        compose.runOnIdle { assertEquals(second, opened) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun homeLayoutWaitsThroughTheDragToFlingHandoff() = runTest {
+        val scrolling = mutableStateOf(true)
+        var applied = false
+        launch {
+            awaitHomeLayoutIdle(isScrolling = { scrolling.value })
+            applied = true
+        }
+        runCurrent()
+        scrolling.value = false
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        advanceTimeBy(40)
+        scrolling.value = true
+        Snapshot.sendApplyNotifications()
+        advanceTimeBy(200)
+        assertFalse(applied)
+        scrolling.value = false
+        Snapshot.sendApplyNotifications()
+        advanceTimeBy(101)
+        assertTrue(applied)
+    }
+
+    @Test fun dailyReflectionShowsASeparateRecommendationAlongsideTheAssignedQuranReading() {
+        val directory = temporary.newFolder("daily-reflection-home")
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir() = directory
+        }
+        val file = File(directory, "cdn_assets/databases/quran/quran_bn.db")
+        file.parentFile!!.mkdirs()
+        val ayah = "নির্ধারিত কুরআন পাঠ"
+        SQLiteDatabase.openOrCreateDatabase(file, null).use {
+            it.execSQL("CREATE TABLE surahs (id INTEGER, number INTEGER)")
+            it.execSQL("CREATE TABLE ayahs (surah_id INTEGER, number_in_surah INTEGER, text TEXT)")
+            it.execSQL("INSERT INTO surahs VALUES (1,99)")
+            it.execSQL("INSERT INTO ayahs VALUES (1,1,?)", arrayOf(ayah))
+        }
+        val source = NowNudgeKnowledgeTarget.Hadith("Sunan Abu Dawud", "sunan_abu_dawud.db", 100)
+        val excerpt = "Recite the Quran with care."
+        val candidate = NowNudgeKnowledgeCandidate(
+            DeenlyNudge(id = "reflection-source", action = DeenlyNudgeAction.OPEN_CONTEXTUAL_RECOMMENDATION,
+                label = "Recitation", supportingText = excerpt),
+            source, "hadith-100", "Sunan Abu Dawud", "Recitation", 1f,
+        )
+        var opened: NowNudgeKnowledgeCandidate? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides context) {
+                MaterialTheme {
+                    HomeReflectionPrompt(
+                        focusedPage = 2, readingSurahNumber = 99, translationLanguage = "bn",
+                        dailyReflectionCandidate = candidate, onOpenDailyReflection = { opened = it }, onClick = {},
+                    )
+                }
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText(ayah).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(excerpt).performClick()
+        compose.runOnIdle { assertEquals(candidate, opened) }
     }
 
     @Test fun bengaliSelectionReplacesCachedEnglishSourceTextOnHome() {

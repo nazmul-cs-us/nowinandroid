@@ -27,7 +27,7 @@ class HomePageRecommendationStoreTest {
         assertEquals(original, PreparedInsightReadings.decodeAiCandidate(PreparedInsightReadings.encodeAiCandidate(original)))
     }
 
-    @Test fun prayerNowHadithStaysSettledWithinTheDayAndRefreshesAfterIt() {
+    @Test fun featuredRecommendationsRefreshAcrossForegroundSessions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("prayer_now_daily_hadith_test", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
@@ -45,15 +45,23 @@ class HomePageRecommendationStoreTest {
         assertTrue(legacy.needsSource(prayerNowHadithSlot))
         assertEquals(reading.sourceId, legacy.generated[prayerNowHadithSlot]?.sourceId)
 
-        store.save(day, prayerNowHadithSlot, reading, "Fajr")
-        val sameDay = HomePageGenerationState()
-        store.restore(day, sameDay, "Isha")
-        assertFalse(sameDay.needsSource(prayerNowHadithSlot))
+        val slots = listOf(0, 1, 2, 4).map { homeRecommendationSlot(it, homeFeaturedRecommendationKind(it)) }
+        slots.forEach { store.save(day, it, reading, "Fajr", "first") }
+        val sameSession = HomePageGenerationState()
+        store.restore(day, sameSession, "Fajr", "first")
+        slots.forEach { assertFalse(sameSession.needsSource(it)) }
 
-        val nextDay = HomePageGenerationState()
-        store.restore("2026-11-30", nextDay, "Fajr")
-        assertTrue(nextDay.needsSource(prayerNowHadithSlot))
-        assertEquals(reading.sourceId, nextDay.generated[prayerNowHadithSlot]?.sourceId)
+        val reopened = HomePageGenerationState()
+        store.restore(day, reopened, "Fajr", "second")
+        slots.forEach {
+            assertTrue(reopened.needsSource(it))
+            assertEquals(reading.sourceId, reopened.generated[it]?.sourceId)
+            assertEquals(listOf(reading.sourceId), store.recentSourceIds(it))
+        }
+        val secondPick = reading.copy(sourceId = "different-source")
+        store.save(day, prayerNowHadithSlot, secondPick, "Fajr", "second")
+        store.save(day, prayerNowHadithSlot, secondPick.copy(modelGenerated = true), "Fajr", "second")
+        assertEquals(listOf(secondPick.sourceId, reading.sourceId), store.recentSourceIds(prayerNowHadithSlot))
     }
 
     @Test fun sourceOnlyReadingsRestoreWithoutWaitingForAnotherLookup() {
