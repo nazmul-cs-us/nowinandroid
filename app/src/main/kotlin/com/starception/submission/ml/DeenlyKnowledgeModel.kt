@@ -110,6 +110,34 @@ class DeenlyKnowledgeModel(context: Context) {
         return heading?.let { DeenlyKnowledgeDecision.Knowledge(it, answer?.evidence) }
     }
 
+    internal suspend fun extractBengaliHadithTeaching(collection: String, text: String): String? =
+        bengaliExcerptMutex.withLock {
+            val digest = sha256(text.toByteArray())
+            bengaliExcerpts[digest]?.let { return@withLock it }
+            val source = DeenlySourceEnvelope(
+                collection = collection,
+                reference = "Selected hadith translation",
+                topic = "Bengali hadith teaching",
+                sourceText = text,
+                sourceTextSha256 = digest,
+            )
+            val prompt = """Task: answer the user's question.
+                |Collection: $collection
+                |User question: হাদিসের মূল বক্তব্য বা বর্ণিত কাজটি কোন বাক্যে আছে? বর্ণনাকারীদের সূত্র ও সংকলকের মন্তব্য বাদ দিয়ে উৎস থেকে হুবহু একটি পূর্ণ বক্তব্য উদ্ধৃত করুন।
+                |Source text:
+                |$text
+            """.trimMargin()
+            val decision = generateCompletion(
+                DeenlyKnowledgeTask.ANSWER, source, ANSWER_SYSTEM_PROMPT +
+                    "\nKeep the quote in Bengali. Copy the main statement or reported action verbatim. Do not quote the narrator chain or compiler notes.",
+                prompt,
+            ) as? DeenlyKnowledgeDecision.GroundedAnswer
+            decision?.evidence?.also {
+                if (bengaliExcerpts.size >= 64) bengaliExcerpts.remove(bengaliExcerpts.keys.first())
+                bengaliExcerpts[digest] = it
+            }
+        }
+
     suspend fun selectPrayerHadith(
         context: String,
         candidates: List<PrayerHadithCandidate>,
@@ -384,6 +412,8 @@ citations, rulings, or claims unsupported by the source."""
         private const val QUESTION_JSON_SCHEMA = """{"type":"object","properties":{"contentType":{"const":"question"},"questionKind":{"enum":["person","place","food","color","action","number","description","teaching","outcome","object","time"]},"question":{"type":"string","minLength":8,"maxLength":180},"answer":{"type":"string","minLength":1,"maxLength":96},"evidence":{"type":"string","minLength":1,"maxLength":420},"options":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"string","minLength":1,"maxLength":96}}},"required":["contentType","questionKind","question","answer","evidence","options"],"additionalProperties":false}"""
         private const val ANSWER_JSON_SCHEMA = """{"type":"object","properties":{"contentType":{"enum":["answer","unanswered"]},"answer":{"type":"string","maxLength":96},"evidence":{"type":"string","maxLength":420}},"required":["contentType","answer","evidence"],"additionalProperties":false}"""
         private val inferenceMutex = Mutex()
+        private val bengaliExcerptMutex = Mutex()
+        private val bengaliExcerpts = linkedMapOf<String, String>()
         private val verifiedModels = ModelVerificationCache()
         private val inferenceThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
         private val prayerSelectionMutex = Mutex()

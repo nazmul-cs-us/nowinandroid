@@ -153,6 +153,7 @@ internal fun HomeReadingRecommendations(
     isScrolling: () -> Boolean,
     modifier: Modifier = Modifier,
     featuredSourceId: String? = null,
+    modelAvailable: Boolean = false,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     val recommendations = (homeRecommendationKinds(page).mapNotNull { kind ->
@@ -195,7 +196,7 @@ internal fun HomeReadingRecommendations(
                         enter = fadeIn(tween(200)),
                     ) {
                         Column {
-                            HomeReadingRecommendation(candidate, translationLanguage, headlineStyle, ink, isScrolling, onOpen)
+                            HomeReadingRecommendation(candidate, translationLanguage, headlineStyle, ink, isScrolling, modelAvailable, onOpen)
                             HorizontalDivider(color = ink.copy(alpha = .12f))
                         }
                     }
@@ -220,6 +221,7 @@ private fun HomeReadingRecommendation(
     headlineStyle: TextStyle,
     ink: Color,
     isScrolling: () -> Boolean,
+    modelAvailable: Boolean,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     var readingVisible by remember { mutableStateOf(false) }
@@ -240,12 +242,14 @@ private fun HomeReadingRecommendation(
     }
     val translation by rememberHomePassageTranslation(
         candidate.target, translationLanguage, readingVisible, isScrolling, loadWhenVisible = true,
+        modelAvailable = modelAvailable,
     )
     val gist = candidate.nudge.label.takeIf {
         translationLanguage != "en" && candidate.modelGenerated &&
             it.isNotBlank() && !it.equals(title, ignoreCase = true)
     }
-    val localizedExcerpt = translation?.text?.let { homePreviewText(candidate.target, it, translationLanguage) }
+    val localizedExcerpt = translation?.let { it.verifiedExcerpt?.normalizePreviewSpacing()
+        ?: homePreviewText(candidate.target, it.text, translationLanguage) }
     val excerpt = localizedExcerpt ?: if (candidate.target is NowNudgeKnowledgeTarget.Hadith) {
         candidate.homeHadithExcerpt()
     } else gist ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
@@ -473,6 +477,7 @@ internal fun HomeReflectionPrompt(
     modifier: Modifier = Modifier,
     translationLanguage: String = "en",
     isScrolling: () -> Boolean = { false },
+    modelAvailable: Boolean = false,
     onSwipePage: (Int) -> Unit = {},
     dailyReflectionCandidate: NowNudgeKnowledgeCandidate? = null,
     onOpenDailyReflection: (NowNudgeKnowledgeCandidate) -> Unit = {},
@@ -563,6 +568,7 @@ internal fun HomeReflectionPrompt(
                     var reflectionVisible by remember { mutableStateOf(false) }
                     val localized by rememberHomePassageTranslation(
                         generatedCandidate?.target, translationLanguage, reflectionVisible && page == focusedPage, isScrolling,
+                        modelAvailable = modelAvailable,
                     )
                     Column(
                         Modifier.fillMaxWidth()
@@ -597,8 +603,9 @@ internal fun HomeReflectionPrompt(
                         generatedCandidate?.nudge?.supportingText?.takeIf {
                             it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null || featuredDailyReflection != null)
                         }?.let { sourceText ->
-                            val localizedExcerpt = localized?.text?.let {
-                                homePreviewText(generatedCandidate.target, it, translationLanguage)
+                            val localizedExcerpt = localized?.let {
+                                it.verifiedExcerpt?.normalizePreviewSpacing()
+                                    ?: homePreviewText(generatedCandidate.target, it.text, translationLanguage)
                             }
                             val fallbackToEnglish = translationLanguage != "en" && localizedExcerpt == null
                             val preview = localizedExcerpt ?: if (generatedCandidate.target is NowNudgeKnowledgeTarget.Hadith) {

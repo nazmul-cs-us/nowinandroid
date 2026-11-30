@@ -8,12 +8,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.starception.submission.core.model.deenly.PrayerHadithCandidate
 import com.starception.submission.core.qurandatabase.readLocalQuranPassage
 import com.starception.submission.core.qurandatabase.readLocalQuranVerses
+import com.starception.submission.ml.DeenlyKnowledgeModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -30,8 +29,6 @@ internal fun rememberHomeTranslationLanguage(context: Context): String {
     }
     return language
 }
-
-private val hadithTranslationLock = Mutex()
 
 internal suspend fun awaitHomeLayoutIdle(
     isScrolling: () -> Boolean,
@@ -95,14 +92,22 @@ internal fun rememberHomePassageTranslation(
     visible: Boolean,
     isScrolling: () -> Boolean,
     loadWhenVisible: Boolean = false,
+    modelAvailable: Boolean = false,
 ): State<HomeReadingText?> = key(target, language) {
     val context = LocalContext.current.applicationContext
     val latestVisible by rememberUpdatedState(visible)
     val latestIsScrolling by rememberUpdatedState(isScrolling)
-    produceState<HomeReadingText?>(null, context) {
+    produceState<HomeReadingText?>(null, context, modelAvailable) {
         if (target == null || language == "en") return@produceState
         if (loadWhenVisible) snapshotFlow { latestVisible }.first { it }
-        val translation = loadHomePassageTranslation(context, target, language) {
+        val extract: (suspend (String) -> String?)? =
+            if (modelAvailable && language == "bn" && target is NowNudgeKnowledgeTarget.Hadith) {
+                { text ->
+                    awaitHomeLayoutIdle(latestIsScrolling) { latestVisible }
+                    DeenlyKnowledgeModel(context).extractBengaliHadithTeaching(target.collectionName, text)
+                }
+            } else null
+        val translation = loadHomePassageTranslation(context, target, language, extractBengaliTeaching = extract) {
             snapshotFlow { latestVisible }.first { it }
         }
         if (translation != null) {
@@ -129,6 +134,7 @@ internal suspend fun loadHomePassageTranslation(
     context: Context,
     target: NowNudgeKnowledgeTarget,
     language: String,
+    extractBengaliTeaching: (suspend (String) -> String?)? = null,
     awaitFallback: suspend () -> Unit = {},
 ): HomeReadingText? {
     val local = withContext(Dispatchers.IO) { readHomePassageTranslation(context, target, language) }
@@ -140,13 +146,14 @@ internal suspend fun loadHomePassageTranslation(
     ) return null
     awaitFallback()
     return try {
-        // Empty fallback: a missing row or failed translation must not be
-        // presented as a successful translation of the candidate's English gist.
-        hadithTranslationLock.withLock {
-            loadHomeHadithTranslation(context, PrayerHadithCandidate(
-                target.databaseFile, target.collectionName, target.hadithNumber, "",
-            ), language, preferReaderTranslation = true).takeIf { it.text.isNotBlank() }
+        if (local != null && extractBengaliTeaching != null) {
+            val excerpt = extractBengaliHomeHadithTeaching(local, extractBengaliTeaching)
+            if (excerpt != null) return HomeReadingText(local, "Local translation", verifiedExcerpt = excerpt)
         }
+        loadHomeHadithTranslation(context, PrayerHadithCandidate(
+            target.databaseFile, target.collectionName, target.hadithNumber, "",
+        ), language, preferReaderTranslation = true, extractBengaliTeaching = extractBengaliTeaching)
+            .takeIf { it.text.isNotBlank() }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

@@ -61,6 +61,21 @@ internal fun homeHadithBengaliPreview(source: String): String? {
     }
 }
 
+internal suspend fun extractBengaliHomeHadithTeaching(
+    translation: String,
+    generate: suspend (String) -> String?,
+): String? {
+    val input = homeHadithBody(translation).replace(Regex("\\s+"), " ").take(1_800).trimEnd()
+    if (input.isBlank()) return null
+    val proposal = generate(input) ?: return null
+    if (verifiedHomeHadithExcerpt(input, proposal) == null) return null
+    return verifiedHomeHadithExcerpt(translation, proposal)?.takeIf { excerpt ->
+        excerpt.any { it in '\u0980'..'\u09ff' && it.isLetter() } &&
+            !bengaliCompilerOpening.containsMatchIn(excerpt) &&
+            excerpt.trimEnd('"', '”', '’').lastOrNull() in listOf('।', '.', '!', '?')
+    }
+}
+
 private fun homeHadithSpeech(body: String): String? {
     val marker = propheticSpeech.find(body)
     if (marker == null) {

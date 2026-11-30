@@ -4265,6 +4265,7 @@ fun PrayerTimesScreen(
                                                 modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height },
                                                 translationLanguage = homeTranslationLanguage,
                                                 isScrolling = homeIsScrolling,
+                                                modelAvailable = homeModelAvailable,
                                                 onSwipePage = { coverPage = it },
                                                 exploreContent = {
                                                     HomeArtworkRail(
@@ -4321,6 +4322,7 @@ fun PrayerTimesScreen(
                                                             homePageGeneration.needsSource(homeRecommendationSlot(coverPage, kind))
                                                         },
                                                     isScrolling = homeIsScrolling,
+                                                    modelAvailable = homeModelAvailable,
                                                     featuredSourceId = dailyReflectionCandidate?.sourceId.takeIf { coverPage == 2 },
                                                     onOpen = openExpandedAiCandidate,
                                                 )

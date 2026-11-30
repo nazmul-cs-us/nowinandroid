@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.starception.submission.core.hadithdatabase.HadithDatabase
 import com.starception.submission.core.translation.TranslationService
+import com.starception.submission.ml.DeenlyKnowledgeDecision
+import com.starception.submission.ml.DeenlyKnowledgeModel
+import com.starception.submission.ml.DeenlyKnowledgeTask
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -98,6 +101,35 @@ class HomeHadithPassageTranslationTest {
 
         assertNull(homePreviewText(abuDawud, chain, "bn"))
         assertEquals(bengali, loadHomePassageTranslation(context, abuDawud, "bn")?.text)
+    }
+
+    @Test
+    fun homeUsesTheModelToRecoverAnExactBengaliTeachingFromAnAmbiguousTranslation() = runBlocking {
+        val chain = "আবু দাউদ বলেন: এটি ইবনে ওয়াহব থেকে বর্ণিত হয়েছে। নাফির সূত্রে বর্ণনা করেছেন।"
+        val teaching = "নামাজের সময় হলে তোমাদের একজন আজান দেবে।"
+        val translation = "$chain $teaching"
+        installCollection(english, abuDawud)
+        cacheReaderTranslation(english, translation, fromEnglish = false)
+        cacheReaderTranslation("نص عربي", "Untranslated response", fromEnglish = false)
+
+        val reading = loadHomePassageTranslation(context, abuDawud, "bn", extractBengaliTeaching = { text ->
+            assertEquals(translation, text)
+            val response = """{"contentType":"answer","answer":"আজান দেবে","evidence":"$teaching"}"""
+            (DeenlyKnowledgeModel.parseDecision(response, DeenlyKnowledgeTask.ANSWER, text)
+                as? DeenlyKnowledgeDecision.GroundedAnswer)?.evidence
+        })!!
+
+        assertEquals(teaching, reading.verifiedExcerpt)
+        assertEquals(translation, reading.text)
+        assertTrue(reading.machineTranslated)
+    }
+
+    @Test
+    fun homeRejectsTheModelsNarratorChainOrParaphrase() = runBlocking {
+        val chain = "আবু দাউদ বলেন: এটি ইবনে ওয়াহব থেকে বর্ণিত হয়েছে।"
+        val translation = "$chain নামাজের সময় হলে তোমাদের একজন আজান দেবে।"
+        assertNull(extractBengaliHomeHadithTeaching(translation) { chain })
+        assertNull(extractBengaliHomeHadithTeaching(translation) { "নামাজের সময় সবাই আজান দেবে।" })
     }
 
     @Test
