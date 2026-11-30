@@ -61,6 +61,94 @@ class NowNudgeKnowledgeProviderTest {
     }
 
     @Test
+    fun prayerNowPrefersARelevantAlternativeAndCanReuseTheOnlyAvailableHadith() = runBlocking {
+        val previousTarget = NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 615)
+        val previous = source.copy(
+            id = "bukhari-615", collection = "bukhari", reference = "Local record 615",
+            topic = "Call to Prayers", sourceText = "When the time for prayer comes, call the adhan.",
+            target = previousTarget,
+        )
+        val alternative = previous.copy(
+            id = "bukhari-616", reference = "Local record 616", sourceText = "The call to the prayer was pronounced.",
+            target = previousTarget.copy(hadithNumber = 616),
+        )
+        var hasAlternative = true
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int) = error("Expected a topical search")
+
+                override suspend fun search(query: String, limit: Int) = when {
+                    query == "salah prayer" -> listOf(previous)
+                    query == "adhan" && hasAlternative -> listOf(alternative)
+                    else -> emptyList()
+                }
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Selecting a hadith must not invoke the model") },
+        )
+        suspend fun reflection() = provider.load(
+            date, query = "salah prayer", sourceKind = KnowledgeSourceKind.HADITH,
+            requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false, previousHomeSourceId = previous.id,
+        )
+
+        val rotated = requireNotNull(reflection())
+        assertEquals(alternative.id, rotated.sourceId)
+        assertEquals("Sahih al-Bukhari · Call to Prayers", homeReflectionSourceLabel(rotated))
+        assertEquals(alternative.target, rotated.target)
+        hasAlternative = false
+        assertEquals(previous.id, reflection()?.sourceId)
+    }
+
+    @Test
+    fun homeHadithModelSelectsAnExactExcerptWithoutReplacingTheFullNarration() = runBlocking {
+        val hadith = source.copy(
+            target = NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 615),
+            sourceText = "Narrated Malik bin Huwairith:\n\nThe Prophet (ﷺ) said, \"When you\nset out, pronounce Adhan.\"",
+        )
+        val original = NowNudgeKnowledgeProvider.buildCandidate(date, hadith, decision = null)
+        var proposal = "When you set out, pronounce Adhan."
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = GroundedKnowledgeSourceLoader { _, _ -> error("The stored source should be reused") },
+            decisionGenerator = KnowledgeDecisionGenerator { task, envelope ->
+                assertEquals(DeenlyKnowledgeTask.KNOWLEDGE, task)
+                assertEquals("When you set out, pronounce Adhan.", envelope.sourceText)
+                assertTrue(envelope.userQuestion.orEmpty().contains("narrator chain"))
+                DeenlyKnowledgeDecision.Knowledge("Pronounce Adhan", proposal)
+            },
+        )
+        val enriched = provider.addHeading(original, "Prayer Now")
+        assertEquals("When you\nset out, pronounce Adhan.", enriched.hadithExcerpt)
+        assertEquals(original.target, enriched.target)
+        assertEquals(original.nudge.supportingText, enriched.nudge.supportingText)
+        proposal = "Say something different."
+        assertNull(provider.addHeading(original, "Prayer Now").hadithExcerpt)
+    }
+
+    @Test
+    fun homeHadithFallbackHandlesDifferentCollectionFormats() {
+        val reportedAction = "When the Prophet (ﷺ) felt the need of relieving himself, he went far off where no one could see him."
+        assertEquals(reportedAction, homeHadithTeachingPreview("Narrated Jabir ibn Abdullah:\n\n$reportedAction"))
+        assertEquals("Salat will not be accepted without purification.", homeHadithTeachingPreview(
+            "Ibn Umar narrated that:\n\nthe Prophet said: \"Salat will not be accepted without purification.\"\n\n[Abu Eisa said: A comment.]",
+        ))
+        assertEquals("He would wash his hands three times.", homeHadithTeachingPreview(
+            "It is narrated on the authority of a companion that the Messenger of Allah observed:\n\nHe would wash his hands three times.",
+        ))
+        assertEquals("Whoever forgets a prayer, let him pray it when he remembers it.", homeHadithTeachingPreview(
+            "It was narrated that Anas said:\n\nThe Messenger of Allah (ﷺ) said: \"Whoever forgets a prayer, let him pray it when he remembers it.\"",
+        ))
+        assertNull(homeHadithTeachingPreview("Narrated one companion, who reported that a second companion heard it."))
+        assertNull(verifiedHomeHadithExcerpt("He would forgive others.", "give others."))
+    }
+
+    @Test
+    fun homeHadithUsesTheBengaliTeachingBetweenTheChainAndCommentary() {
+        val teaching = "নামাজের সময় হাই তোলা শয়তানের পক্ষ থেকে, তোমাদের কেউ যদি হাই তোলে, সে যেন যতটা পারে তা দমন করে।"
+        val fullText = "আলী ইবনে হাজার আমাদেরকে বলেছেন, আবু হুরায়রার সূত্রে যে, নবী দোয়া করেছিলেন। " +
+            "\"$teaching\" আবু ঈসা বলেন, হাদীসটি হাসান। ইব্রাহীম বললেন, \"আমি দীর্ঘশ্বাস দিয়ে উত্তর দিই।\""
+        assertEquals(teaching, homeHadithTeachingPreview(fullText))
+    }
+
+    @Test
     fun qiblaTileRequiresDirectionOrSacredSiteEvidence() = runBlocking {
         val ordinaryMosque = source.copy(topic = "Invocations for entering the mosque", sourceText = "I ask for Your mercy.")
         assertFalse(HomeRecommendationTopic.QIBLA.matches(ordinaryMosque))

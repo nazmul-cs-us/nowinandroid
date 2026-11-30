@@ -48,7 +48,7 @@ data class DeenlySourceEnvelope(
 )
 
 sealed interface DeenlyKnowledgeDecision {
-    data class Knowledge(val title: String) : DeenlyKnowledgeDecision
+    data class Knowledge(val title: String, val evidence: String? = null) : DeenlyKnowledgeDecision
 
     /** A self-contained quiz item whose answer and evidence are exact source-text spans. */
     data class GroundedQuestion(
@@ -97,13 +97,17 @@ class DeenlyKnowledgeModel(context: Context) {
         }
         // The knowledge-v3 artifact is trained for grounded answers, not the
         // question-v5 title schema. Derive a heading from its verified answer span.
-        val request = source.copy(userQuestion = "Which brief phrase from this passage expresses its central teaching?")
+        val request = source.copy(userQuestion = source.userQuestion
+            ?: "Which brief phrase from this passage expresses its central teaching?")
         val answer = generateCompletion(DeenlyKnowledgeTask.ANSWER, request, ANSWER_SYSTEM_PROMPT,
             request.toPrompt(DeenlyKnowledgeTask.ANSWER)) as? DeenlyKnowledgeDecision.GroundedAnswer
-        val heading = answer?.let { knowledgeHeading(source.sourceText, it.answer) }
+        val heading = answer?.let {
+            knowledgeHeading(source.sourceText, it.answer)
+                ?: if (source.userQuestion != null) knowledgeHeading(source.sourceText, it.evidence) else null
+        }
         if (heading == null) Log.w(TAG, "Knowledge-v3 produced no validated heading; retaining the verified source fallback")
         else Log.i(TAG, "Validated knowledge-v3 heading generated")
-        return heading?.let(DeenlyKnowledgeDecision::Knowledge)
+        return heading?.let { DeenlyKnowledgeDecision.Knowledge(it, answer?.evidence) }
     }
 
     suspend fun selectPrayerHadith(

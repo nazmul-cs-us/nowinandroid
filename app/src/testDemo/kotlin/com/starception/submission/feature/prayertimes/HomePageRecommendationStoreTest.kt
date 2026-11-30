@@ -15,6 +15,47 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HomePageRecommendationStoreTest {
+    @Test fun hadithExcerptSurvivesCachingAlongsideTheOriginalSource() {
+        val excerpt = "When you\nset out, pronounce Adhan."
+        val original = candidate(0, "Prayer").let {
+            it.copy(
+                target = NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 615),
+                nudge = it.nudge.copy(supportingText = "Narrated Malik bin Huwairith:\n\n$excerpt"),
+                hadithExcerpt = excerpt,
+            )
+        }
+        assertEquals(original, PreparedInsightReadings.decodeAiCandidate(PreparedInsightReadings.encodeAiCandidate(original)))
+    }
+
+    @Test fun prayerNowHadithStaysSettledWithinTheDayAndRefreshesAfterIt() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("prayer_now_daily_hadith_test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = HomePageRecommendationStore(prefs)
+        val day = "2026-11-29"
+        val reading = candidate(0, "Prayer hadith").copy(
+            target = NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 615),
+            modelGenerated = false,
+        )
+        prefs.edit().putString("page_$prayerNowHadithSlot", packInsightFields(listOf(
+            day, "Fajr", PreparedInsightReadings.encodeAiCandidate(reading),
+        ))).commit()
+        val legacy = HomePageGenerationState()
+        store.restore(day, legacy, "Fajr")
+        assertTrue(legacy.needsSource(prayerNowHadithSlot))
+        assertEquals(reading.sourceId, legacy.generated[prayerNowHadithSlot]?.sourceId)
+
+        store.save(day, prayerNowHadithSlot, reading, "Fajr")
+        val sameDay = HomePageGenerationState()
+        store.restore(day, sameDay, "Isha")
+        assertFalse(sameDay.needsSource(prayerNowHadithSlot))
+
+        val nextDay = HomePageGenerationState()
+        store.restore("2026-11-30", nextDay, "Fajr")
+        assertTrue(nextDay.needsSource(prayerNowHadithSlot))
+        assertEquals(reading.sourceId, nextDay.generated[prayerNowHadithSlot]?.sourceId)
+    }
+
     @Test fun sourceOnlyReadingsRestoreWithoutWaitingForAnotherLookup() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("home_source_only_readings_test", Context.MODE_PRIVATE)

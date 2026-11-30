@@ -21,7 +21,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             }.getOrNull() ?: return@forEach
             if (state.generated[page] == null) state.generated[page] = stored.third
             // Yesterday's recommendation stays visible while today's turn runs.
-            if (stored.first == day && stored.second == contextKey) {
+            if (stored.first == day && stored.second == recommendationContext(page, contextKey)) {
                 state.resolvedSlots[page] = true
                 if (stored.third.modelGenerated) state.attempted[page] = true
             }
@@ -40,7 +40,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
 
     fun save(day: String, page: Int, candidate: NowNudgeKnowledgeCandidate, contextKey: String = "default") {
         require(page in 0 until 5 + 5 * KnowledgeSourceKind.entries.size)
-        val value = packInsightFields(listOf(day, contextKey, PreparedInsightReadings.encodeAiCandidate(candidate)))
+        val value = packInsightFields(listOf(day, recommendationContext(page, contextKey), PreparedInsightReadings.encodeAiCandidate(candidate)))
         preferences.edit().putString("page_$page", value).apply()
     }
 
@@ -49,4 +49,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         val value = packInsightFields(listOf(day, contextKey) + readings.map(PreparedInsightReadings::encodeAiCandidate))
         preferences.edit().putString("more_$page", value).apply()
     }
+
+    private fun recommendationContext(slot: Int, contextKey: String): String =
+        if (slot == prayerNowHadithSlot) "prayer-now-daily-v1" else contextKey
 }

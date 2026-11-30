@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.starception.submission.core.model.deenly.PrayerHadithCandidate
 import com.starception.submission.core.qurandatabase.readLocalQuranPassage
+import com.starception.submission.core.qurandatabase.readLocalQuranVerses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -30,6 +31,43 @@ internal fun rememberHomeTranslationLanguage(context: Context): String {
 }
 
 private val hadithTranslationLock = Mutex()
+
+internal data class HomeDailyReadingExcerpt(val text: String, val citation: String)
+
+private const val DAILY_READING_PREVIEW_LENGTH = 280
+private val dailyReadingPreviewAyahs = 1..4
+
+@Composable
+internal fun rememberHomeDailyReadingExcerpt(surah: Int, language: String, isFocused: Boolean): HomeDailyReadingExcerpt? =
+    key(surah, language) {
+        val context = LocalContext.current.applicationContext
+        produceState<HomeDailyReadingExcerpt?>(null, context, isFocused) {
+            if (isFocused && value == null) {
+                value = withContext(Dispatchers.IO) { loadHomeDailyReadingExcerpt(context, surah, language) }
+            }
+        }.value
+    }
+
+internal fun loadHomeDailyReadingExcerpt(context: Context, surah: Int, language: String): HomeDailyReadingExcerpt? {
+    for (code in listOf(language, "en").distinct()) {
+        val verses = readLocalQuranVerses(context, code, surah, dailyReadingPreviewAyahs)
+        val passage = StringBuilder()
+        var lastAyah = 0
+        for (ayah in dailyReadingPreviewAyahs) {
+            val verse = verses[ayah] ?: break
+            if (passage.isNotEmpty() && passage.length + 1 + verse.length > DAILY_READING_PREVIEW_LENGTH) break
+            if (passage.isNotEmpty()) passage.append(' ')
+            passage.append(verse)
+            lastAyah = ayah
+        }
+        if (passage.isNotEmpty()) {
+            val range = if (lastAyah == 1) "1" else "1–$lastAyah"
+            val reference = quranPreviewReference(surah, range, code)
+            return HomeDailyReadingExcerpt(passage.toString(), if (code == language) reference else "$reference · English")
+        }
+    }
+    return null
+}
 
 @Composable
 internal fun rememberHomePassageTranslation(
@@ -115,7 +153,12 @@ private fun String.hasBengaliSourceText() = any { it in '\u0980'..'\u09ff' } && 
 
 internal fun homeTranslationReference(target: NowNudgeKnowledgeTarget, reference: String, language: String): String {
     if (language != "bn" || target !is NowNudgeKnowledgeTarget.QuranAyah) return reference
-    return "কুরআন ${target.surahNumber}:${target.ayahNumber}".map { char ->
+    return quranPreviewReference(target.surahNumber, target.ayahNumber.toString(), language)
+}
+
+private fun quranPreviewReference(surah: Int, ayahs: String, language: String): String {
+    if (language != "bn") return "Quran $surah:$ayahs"
+    return "কুরআন $surah:$ayahs".map { char ->
         if (char in '0'..'9') ('\u09e6'.code + (char - '0')).toChar() else char
     }.joinToString("")
 }

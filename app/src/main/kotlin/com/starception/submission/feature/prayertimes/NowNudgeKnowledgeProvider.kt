@@ -85,6 +85,7 @@ internal data class NowNudgeKnowledgeCandidate(
     val rankingScore: Float,
     val quizQuestion: IslamicQuizQuestion? = null,
     val modelGenerated: Boolean = false,
+    val hadithExcerpt: String? = null,
 )
 
 internal data class NowNudgeKnowledgeRankingContext(
@@ -186,6 +187,7 @@ internal class NowNudgeKnowledgeProvider(
         excludedSourceIds: Set<String> = emptySet(),
         generateHeading: Boolean = true,
         requiredTopic: HomeRecommendationTopic? = null,
+        previousHomeSourceId: String? = null,
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
         val sources = withContext(Dispatchers.IO) {
@@ -194,14 +196,17 @@ internal class NowNudgeKnowledgeProvider(
                     (it.target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == requiredSurahNumber
                 }
             } else if (requiredTopic != null && sourceKind != null) {
-                var matches = emptyList<GroundedKnowledgeSource>()
-                for (topicQuery in requiredTopic.queries) {
-                    matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
-                        it.id !in excludedSourceIds && requiredTopic.matches(it)
+                suspend fun searchTopic(skipSourceId: String?): List<GroundedKnowledgeSource> {
+                    for (topicQuery in requiredTopic.queries) {
+                        val matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
+                            it.id != skipSourceId && it.id !in excludedSourceIds && requiredTopic.matches(it)
+                        }
+                        if (matches.isNotEmpty()) return matches
                     }
-                    if (matches.isNotEmpty()) break
+                    return emptyList()
                 }
-                matches
+                previousHomeSourceId?.let { searchTopic(it).takeIf { matches -> matches.isNotEmpty() } }
+                    ?: searchTopic(null)
             } else buildList {
                 query?.takeIf(String::isNotBlank)?.let { searchQuery ->
                     if (sourceKind == null) addAll(sourceLoader.search(searchQuery, QUERY_SEARCH_LIMIT))
@@ -387,9 +392,13 @@ internal class NowNudgeKnowledgeProvider(
 
     /** Add presentation text to an already-ranked reading without retrieving its source again. */
     suspend fun addHeading(candidate: NowNudgeKnowledgeCandidate, appSituation: String?): NowNudgeKnowledgeCandidate {
-        if (candidate.modelGenerated) return candidate
+        val isHadith = candidate.target is NowNudgeKnowledgeTarget.Hadith
+        if (candidate.modelGenerated && (!isHadith || candidate.hadithExcerpt != null)) return candidate
         val text = candidate.nudge.supportingText?.takeIf(String::isNotBlank) ?: return candidate
         val reference = candidate.nudge.sourceLabel ?: return candidate
+        val modelText = if (isHadith) (homeHadithTeachingPreview(text) ?: homeHadithBody(text))
+            .replace(Regex("\\s+"), " ") else text
+        if (modelText.isBlank()) return candidate
         val decision = decisionGenerator.generate(
             DeenlyKnowledgeTask.KNOWLEDGE,
             DeenlySourceEnvelope(
@@ -397,13 +406,19 @@ internal class NowNudgeKnowledgeProvider(
                 reference = reference,
                 topic = candidate.topic,
                 appSituation = appSituation,
-                sourceText = text,
-                sourceTextSha256 = text.sha256(),
+                userQuestion = if (isHadith) "Which exact words express the main teaching or reported action? Use a complete thought. Omit the narrator chain, introduction, and compiler commentary." else null,
+                sourceText = modelText,
+                sourceTextSha256 = modelText.sha256(),
             ),
         ) as? DeenlyKnowledgeDecision.Knowledge ?: return candidate
         val heading = decision.title.replace(Regex("\\s+"), " ").trim().take(MAX_TITLE_CHARS).trim()
         if (heading.isEmpty()) return candidate
-        return candidate.copy(nudge = candidate.nudge.copy(label = heading), modelGenerated = true)
+        val excerpt = if (isHadith) decision.evidence?.let { verifiedHomeHadithExcerpt(text, it) } else null
+        return candidate.copy(
+            nudge = if (candidate.modelGenerated) candidate.nudge else candidate.nudge.copy(label = heading),
+            modelGenerated = true,
+            hadithExcerpt = excerpt,
+        )
     }
 
     /**

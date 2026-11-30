@@ -3158,6 +3158,7 @@ fun PrayerTimesScreen(
                     variation: Int,
                     readingSurah: Int? = null,
                     excludedSources: Set<String> = emptySet(),
+                    previousHomeSourceId: String? = null,
                 ): NowNudgeKnowledgeCandidate? {
                     val topic = HomeRecommendationTopic.forPage(page)
                     return nowNudgeKnowledgeProvider.load(
@@ -3171,13 +3172,18 @@ fun PrayerTimesScreen(
                         excludedSourceIds = excludedSources,
                         generateHeading = false,
                         requiredTopic = topic,
+                        previousHomeSourceId = previousHomeSourceId,
                     )
                 }
 
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
-                    if (!homeModelAvailable || !homeScrollEngaged || insightTileExpanded) return@LaunchedEffect
+                    if (insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val recommendationKinds = homeRecommendationKinds(page)
+                    val recommendationKinds = when {
+                        homeScrollEngaged && homeModelAvailable -> homeRecommendationKinds(page)
+                        page == 0 -> listOf(KnowledgeSourceKind.HADITH)
+                        else -> return@LaunchedEffect
+                    }
                     val readingSurah = com.starception.submission.feature.quran.dailyReading(
                         kotlinx.datetime.LocalDate.parse(nudgeDay),
                     ).number
@@ -3210,9 +3216,14 @@ fun PrayerTimesScreen(
                                 val candidate = loadHomeRecommendation(
                                     page, kind, 128 + page * 16,
                                     readingSurah = readingSurah.takeIf { page == 2 && kind == KnowledgeSourceKind.SURAH },
+                                    previousHomeSourceId = if (slot == prayerNowHadithSlot) {
+                                        (generatedHomePages[slot] ?: generatedHomePages[page])?.sourceId
+                                    } else null,
                                 )
                                 if (candidate != null) {
-                                    awaitReadingLayoutIdle()
+                                    if (slot == prayerNowHadithSlot) {
+                                        snapshotFlow { portraitScrollState.isScrollInProgress }.first { !it }
+                                    } else awaitReadingLayoutIdle()
                                     generatedHomePages[slot] = candidate
                                     homePageGeneration.resolvedSlots[slot] = true
                                     homeRecommendationStore.save(nudgeDay, slot, candidate, suggestionContextKey)
@@ -3283,23 +3294,30 @@ fun PrayerTimesScreen(
                     }
                 }
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
-                    if (!homeModelAvailable || !homeScrollEngaged || insightTileExpanded) return@LaunchedEffect
+                    if (!homeModelAvailable || insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val slots = homeRecommendationKinds(page).map { homeRecommendationSlot(page, it) }
+                    val slots = when {
+                        homeScrollEngaged -> homeRecommendationKinds(page).map { homeRecommendationSlot(page, it) }
+                        page == 0 -> listOf(prayerNowHadithSlot)
+                        else -> return@LaunchedEffect
+                    }
                     val attempted = homePageGeneration.attemptedHeadings.getOrPut(page) { mutableSetOf() }
                     while (true) {
                         val candidate = snapshotFlow {
                             val primary = slots.mapNotNull { slot ->
                                 generatedHomePages[slot]?.takeIf { homePageGeneration.resolvedSlots[slot] == true }
                             }
-                            (primary + homePageGeneration.additionalRecommendations[page].orEmpty()).firstOrNull {
-                                !it.modelGenerated && it.sourceId !in attempted
+                            val additional = if (homeScrollEngaged) homePageGeneration.additionalRecommendations[page].orEmpty() else emptyList()
+                            (primary + additional).firstOrNull {
+                                (!it.modelGenerated || (it.target is NowNudgeKnowledgeTarget.Hadith && it.hadithExcerpt == null)) &&
+                                    it.sourceId !in attempted
                             }
                         }.first { it != null } ?: break
                         try {
                             val enriched = nowNudgeKnowledgeProvider.addHeading(candidate, homeRecommendationSituation(page))
-                            if (enriched.modelGenerated) {
-                                awaitReadingLayoutIdle()
+                            if (enriched != candidate) {
+                                if (homeScrollEngaged) awaitReadingLayoutIdle()
+                                else snapshotFlow { portraitScrollState.isScrollInProgress }.first { !it }
                                 val slot = slots.firstOrNull { generatedHomePages[it]?.sourceId == candidate.sourceId }
                                 if (slot != null) {
                                     generatedHomePages[slot] = enriched
@@ -4270,7 +4288,7 @@ fun PrayerTimesScreen(
                                                 val generated = reflectionInsights[coverPage]?.takeIf {
                                                     homeReflectionMatchesReading(coverPage, coverReading.number, it.target)
                                                 }
-                                                if (generated != null) openExpandedAiCandidate(generated)
+                                                if (coverPage != 2 && generated != null) openExpandedAiCandidate(generated)
                                                 else feedPageRequest = coverPage to ((feedPageRequest?.second ?: 0) + 1)
                                             }
                                             Box(

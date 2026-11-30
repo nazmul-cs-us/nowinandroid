@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config
 import com.starception.submission.feature.prayertimes.NowNudgeKnowledgeTarget
 import com.starception.submission.feature.prayertimes.readHomePassageTranslation
 import com.starception.submission.feature.prayertimes.homeTranslationReference
+import com.starception.submission.feature.prayertimes.loadHomeDailyReadingExcerpt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
@@ -65,6 +66,28 @@ class SplashReminderTranslationTest {
         assertEquals("বাংলা অনুবাদ এক", readHomePassageTranslation(context, target, "bn"))
         assertNull(readHomePassageTranslation(context, target, "fr"))
         assertEquals("কুরআন ৯৪:৫", homeTranslationReference(target, "Quran 94:5", "bn"))
+    }
+
+    @Test fun todaysReadingShowsConsecutiveVersesFromTheSelectedSurahWithALocalizedRange() {
+        val context = context()
+        addBengaliFixture(context)
+        val file = File(context.filesDir, "cdn_assets/databases/quran/quran_bn.db")
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
+            database.execSQL("INSERT INTO surahs VALUES (3,106)")
+            database.execSQL("INSERT INTO ayahs VALUES (3,4,?),(3,2,?),(3,1,?),(3,3,?)",
+                arrayOf("চতুর্থ আয়াত।", "দ্বিতীয় আয়াত।", "প্রথম আয়াত।", "তৃতীয় আয়াত।"))
+        }
+
+        val excerpt = requireNotNull(loadHomeDailyReadingExcerpt(context, 106, "bn"))
+        assertEquals("প্রথম আয়াত। দ্বিতীয় আয়াত। তৃতীয় আয়াত। চতুর্থ আয়াত।", excerpt.text)
+        assertEquals("কুরআন ১০৬:১–৪", excerpt.citation)
+
+        SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
+            database.execSQL("DELETE FROM ayahs WHERE surah_id = 3 AND number_in_surah = 2")
+        }
+        val partial = requireNotNull(loadHomeDailyReadingExcerpt(context, 106, "bn"))
+        assertEquals("প্রথম আয়াত।", partial.text)
+        assertEquals("কুরআন ১০৬:১", partial.citation)
     }
 
     @Test fun homeUsesDownloadedBukhariBengaliEvenWhenThePassageContainsLatinText() {

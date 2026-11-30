@@ -128,6 +128,8 @@ internal fun homeFeedPage(page: Int): HomeFeedPage = when (page) {
 internal fun homeRecommendationSlot(page: Int, kind: KnowledgeSourceKind): Int =
     5 + page * KnowledgeSourceKind.entries.size + kind.ordinal
 
+internal val prayerNowHadithSlot = homeRecommendationSlot(0, KnowledgeSourceKind.HADITH)
+
 internal fun homeRecommendationKinds(page: Int): List<KnowledgeSourceKind> = when (page) {
     0, 1 -> listOf(KnowledgeSourceKind.HADITH, KnowledgeSourceKind.SURAH, KnowledgeSourceKind.DUA)
     3 -> listOf(KnowledgeSourceKind.DUA, KnowledgeSourceKind.SURAH, KnowledgeSourceKind.HADITH)
@@ -221,10 +223,8 @@ private fun HomeReadingRecommendation(
             QuranData.surahs.firstOrNull { it.number == target.surahNumber }
                 ?.let { "Surah ${it.nameEnglish}" } ?: "Surah ${target.surahNumber}"
             ) to "Quran ${target.surahNumber}:${target.ayahNumber}"
-        is NowNudgeKnowledgeTarget.Hadith -> (
-            candidate.topic.takeIf { it.isNotBlank() && it != target.collectionName }
-                ?: "Local record ${target.hadithNumber}"
-            ) to (candidate.nudge.sourceLabel ?: target.collectionName)
+        is NowNudgeKnowledgeTarget.Hadith ->
+            (candidate.hadithChapter(target) ?: "Hadith") to target.collectionName
         is NowNudgeKnowledgeTarget.FortressDua ->
             target.dua.chapterTitle.ifBlank { "Dua" } to "Fortress of the Muslim · Dua ${target.dua.position}"
     }
@@ -233,11 +233,13 @@ private fun HomeReadingRecommendation(
         translationLanguage != "en" && candidate.modelGenerated &&
             it.isNotBlank() && !it.equals(title, ignoreCase = true)
     }
-    val excerpt = translation?.text?.let(::homeEvidencePreview) ?: gist
-        ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
+    val localizedExcerpt = translation?.text?.let { homePreviewText(candidate.target, it) }
+    val excerpt = localizedExcerpt ?: if (candidate.target is NowNudgeKnowledgeTarget.Hadith) {
+        candidate.homeHadithExcerpt()
+    } else gist ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
     val citation = when {
         translationLanguage == "en" -> source
-        translation != null -> homeTranslationReference(candidate.target, source, translationLanguage) +
+        localizedExcerpt != null -> homeTranslationReference(candidate.target, source, translationLanguage) +
             if (translation?.machineTranslated == true) " · Machine translation · May contain errors" else ""
         !excerpt.isNullOrBlank() -> "$source · English"
         else -> source
@@ -428,6 +430,7 @@ internal fun HomeReflectionPrompt(
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
+    val dailyReadingExcerpt = rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, focusedPage == 2)
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val dragThreshold = with(density) { 32.dp.toPx() }
@@ -531,20 +534,31 @@ internal fun HomeReflectionPrompt(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        generatedCandidate?.nudge?.supportingText?.takeIf(String::isNotBlank)?.let { sourceText ->
-                            val fallbackToEnglish = translationLanguage != "en" && localized == null
-                            val preview = homeEvidencePreview(localized?.text ?: sourceText)
+                        if (page == 2 && dailyReadingExcerpt != null) {
                             Text(
-                                preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                dailyReadingExcerpt.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                maxLines = 7, overflow = TextOverflow.Ellipsis,
                             )
-                            generatedCandidate.nudge.sourceLabel?.let { reference ->
+                            Text(dailyReadingExcerpt.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                        } else generatedCandidate?.nudge?.supportingText?.takeIf(String::isNotBlank)?.let { sourceText ->
+                            val localizedExcerpt = localized?.text?.let { homePreviewText(generatedCandidate.target, it) }
+                            val fallbackToEnglish = translationLanguage != "en" && localizedExcerpt == null
+                            val preview = localizedExcerpt ?: if (generatedCandidate.target is NowNudgeKnowledgeTarget.Hadith) {
+                                generatedCandidate.homeHadithExcerpt()
+                            } else homeEvidencePreview(sourceText)
+                            if (preview != null) {
+                                Text(
+                                    preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            homeReflectionSourceLabel(generatedCandidate)?.let { reference ->
                                 val citation = homeTranslationReference(
                                     generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
                                 )
                                 Text(
                                     when {
-                                        fallbackToEnglish -> "$citation · English"
+                                        fallbackToEnglish && preview != null -> "$citation · English"
                                         localized?.machineTranslated == true -> "$citation · Machine translation · May contain errors"
                                         else -> citation
                                     },
@@ -570,11 +584,28 @@ internal fun homeEvidencePreview(sourceText: String): String =
         quotedTeaching
     }
 
+private fun homePreviewText(target: NowNudgeKnowledgeTarget, text: String): String? =
+    if (target is NowNudgeKnowledgeTarget.Hadith) homeHadithTeachingPreview(text)?.normalizePreviewSpacing()
+    else homeEvidencePreview(text)
+
+private fun NowNudgeKnowledgeCandidate.homeHadithExcerpt(): String? =
+    (hadithExcerpt ?: nudge.supportingText?.let(::homeHadithTeachingPreview))?.normalizePreviewSpacing()
+
+private fun String.normalizePreviewSpacing(): String = replace(Regex("\\s+"), " ").trim()
+
 internal fun homeReflectionMatchesReading(page: Int, surahNumber: Int, target: NowNudgeKnowledgeTarget): Boolean =
     page != 2 || (target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == surahNumber
 
 internal fun homeReflectionHeading(fallback: String, candidate: NowNudgeKnowledgeCandidate?): String =
     candidate?.takeIf { it.modelGenerated }?.nudge?.label?.takeIf(String::isNotBlank) ?: fallback
+
+private fun NowNudgeKnowledgeCandidate.hadithChapter(target: NowNudgeKnowledgeTarget.Hadith): String? =
+    topic.trim().takeIf { it.isNotEmpty() && !it.equals(target.collectionName, ignoreCase = true) }
+
+internal fun homeReflectionSourceLabel(candidate: NowNudgeKnowledgeCandidate): String? {
+    val hadith = candidate.target as? NowNudgeKnowledgeTarget.Hadith ?: return candidate.nudge.sourceLabel
+    return listOfNotNull(hadith.collectionName, candidate.hadithChapter(hadith)).joinToString(" · ")
+}
 
 internal fun homeReflectionSwipeTarget(page: Int, distance: Float, threshold: Float, rtl: Boolean,
     velocity: Float = 0f, velocityThreshold: Float = Float.POSITIVE_INFINITY, minimumFlickDistance: Float = 0f): Int? {

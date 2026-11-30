@@ -75,7 +75,9 @@ internal object PreparedInsightReadings {
                         transliteration.orEmpty(), translation.orEmpty(), this.context.orEmpty(), instruction.orEmpty(), note.orEmpty(),
                         postContext.orEmpty(), description.orEmpty(), audioUrl.orEmpty())
                 }
-            } + listOf("model-generated-v1", item.modelGenerated.toString(), com.starception.submission.core.model.data.HadithSourceIdentity.CACHE_REVISION)
+            } + listOf("model-generated-v1", item.modelGenerated.toString()) +
+            listOfNotNull(item.hadithExcerpt?.let { "hadith-excerpt:$it" }) +
+            com.starception.submission.core.model.data.HadithSourceIdentity.CACHE_REVISION
     }
 
     private fun decodeAiFields(fields: List<String>): NowNudgeKnowledgeCandidate {
@@ -89,9 +91,18 @@ internal object PreparedInsightReadings {
                 fields[16], fields[17], fields[18], fields[19], fields[20], fields[21], fields[22], fields[23], fields[24].ifEmpty { null }))
             else -> error("Unknown insight destination")
         }
+        val metadataIndex = when (target) {
+            is NowNudgeKnowledgeTarget.QuranAyah -> 14
+            is NowNudgeKnowledgeTarget.Hadith -> 15
+            is NowNudgeKnowledgeTarget.FortressDua -> 25
+        }
+        val excerpt = fields.getOrNull(metadataIndex + 2)?.takeIf { it.startsWith("hadith-excerpt:") }
+            ?.removePrefix("hadith-excerpt:")?.takeIf { it.isNotBlank() && it in fields[5] }
         return NowNudgeKnowledgeCandidate(DeenlyNudge(fields[0], DeenlyNudgeAction.valueOf(fields[1]), fields[2],
             fields[3].ifEmpty { null }, fields[4], fields[5].ifEmpty { null }, fields[6].ifEmpty { null }),
             target, fields[7], fields[8], fields[9], fields[10].toFloat(),
-            modelGenerated = fields.getOrNull(fields.lastIndex - 2) == "model-generated-v1" && fields.getOrNull(fields.lastIndex - 1) == "true")
+            modelGenerated = fields.getOrNull(metadataIndex) == "model-generated-v1" && fields.getOrNull(metadataIndex + 1) == "true",
+            hadithExcerpt = excerpt,
+        )
     }
 }
