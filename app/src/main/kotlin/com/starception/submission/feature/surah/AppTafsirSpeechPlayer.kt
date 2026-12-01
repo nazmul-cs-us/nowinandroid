@@ -9,6 +9,7 @@ import com.starception.submission.feature.quran.SurahTafsirPlayback
 import com.starception.submission.feature.quran.TafsirSpeechPlayer
 import com.starception.submission.feature.quran.TafsirSpeechState
 import com.starception.submission.feature.quran.TafsirSpeechStatus
+import com.starception.submission.feature.quran.normalizeTafsirSpeechText
 import com.starception.submission.services.ChapterRecitationService
 import com.starception.submission.services.ChapterRecitationState
 import com.starception.submission.settings.components.TtsVoice
@@ -45,6 +46,11 @@ internal class AppVoiceTafsirSpeechPlayer(
         if (released) return
         stop()
         if (text.isBlank()) return
+        val speechText = normalizeTafsirSpeechText(text, language)
+        if (speechText.isBlank()) {
+            mutableState.value = TafsirSpeechState(finished = true)
+            return
+        }
         if (!language.substringBefore('-').equals(selection().voice.languageCode, ignoreCase = true)) {
             mutableState.value = TafsirSpeechState(TafsirSpeechStatus.ERROR, "The selected app voice does not support this language.")
             return
@@ -60,7 +66,7 @@ internal class AppVoiceTafsirSpeechPlayer(
         job = scope.launch {
             try {
                 val voice = selection()
-                val completed = engine.speak(text, voice.voice, voice.speakerId) {
+                val completed = engine.speak(speechText, voice.voice, voice.speakerId) {
                     scope.launch {
                         if (token == generation && state.value.status == TafsirSpeechStatus.PREPARING)
                             mutableState.value = TafsirSpeechState(TafsirSpeechStatus.PLAYING)

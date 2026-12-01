@@ -127,15 +127,20 @@ class AppTafsirSpeechPlayerTest {
         val player = AppVoiceTafsirSpeechPlayer(engine, { SurahTtsSelection(TtsVoice.MMS_BENGALI, 0) },
             dispatcher = StandardTestDispatcher(testScheduler))
         try {
-            player.play("বাংলা তাফসীর", "bn-BD")
+            player.play("----------", "bn-BD")
+            assertTrue(player.state.value.finished)
+            assertTrue(engine.voices.isEmpty())
+            player.play("বাংলা [১] --- তাফসীর।\n[১] এটি ব্যাখ্যা।", "bn-BD")
             runCurrent()
             assertEquals(TtsVoice.MMS_BENGALI, engine.voices.single().voice)
+            assertEquals("বাংলা তাফসীর।\nএটি ব্যাখ্যা।", engine.texts.single())
             assertEquals(TafsirSpeechStatus.PLAYING, player.state.value.status)
         } finally { player.release() }
     }
 
     private class Engine(private val startImmediately: Boolean = true) : AppTafsirSpeechEngine {
         val voices = mutableListOf<SurahTtsSelection>()
+        val texts = mutableListOf<String>()
         var complete = CompletableDeferred<Boolean>()
         var onStart: (() -> Unit)? = null
         var pauses = 0
@@ -143,6 +148,7 @@ class AppTafsirSpeechPlayerTest {
         var stops = 0
         override suspend fun speak(text: String, voice: TtsVoice, speakerId: Int, onStart: () -> Unit): Boolean {
             voices += SurahTtsSelection(voice, speakerId)
+            texts += text
             this.onStart = onStart
             if (startImmediately) onStart()
             return complete.await()

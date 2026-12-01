@@ -75,8 +75,10 @@ class AndroidTafsirSpeechPlayerTest {
     }
     @Test fun bengaliHonorificsAreExpandedBeforeTheEngineReceivesTheText() {
         ShadowTextToSpeech.addLanguageAvailability(Locale.forLanguageTag("bn"))
-        val source = "আবু হুরাইরা (রাঃ), নবী (সঃ), মূসা (আঃ), ইবনে কাসীর (রঃ)।"
+        val source = "আবু হুরাইরা (রাঃ), নবী (সঃ), মূসা (আঃ), ইবনে কাসীর (রঃ)।\n-----------------------"
         val player = AndroidTafsirSpeechPlayer(ApplicationProvider.getApplicationContext<Context>())
+        player.play("--------", "bn")
+        assertTrue(player.state.value.finished)
         player.play(source, "bn")
         val shadow = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
         shadow.onInitListener.onInit(TextToSpeech.SUCCESS)
@@ -87,6 +89,7 @@ class AndroidTafsirSpeechPlayerTest {
         assertTrue(spoken.contains("আলাইহিস সালাম"))
         assertTrue(spoken.contains("রহমাতুল্লাহি আলাইহি"))
         assertFalse(spoken.contains("(রাঃ)"))
+        assertFalse(spoken.contains("---"))
         assertEquals("bn", shadow.currentLanguage.language)
         player.release()
     }

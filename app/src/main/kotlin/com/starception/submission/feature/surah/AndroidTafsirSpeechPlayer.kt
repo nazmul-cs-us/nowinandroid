@@ -43,7 +43,10 @@ internal class AndroidTafsirSpeechPlayer(context: Context, private val fullSurah
         if (released) return
         stop()
         chunks = tafsirSpeechChunks(normalizeTafsirSpeechText(text, language), minOf(3000, TextToSpeech.getMaxSpeechInputLength()))
-        if (chunks.isEmpty()) return
+        if (chunks.isEmpty()) {
+            if (text.isNotBlank()) mutableState.value = TafsirSpeechState(finished = true)
+            return
+        }
         this.language = language
         chunk = 0; offset = 0
         mutableState.value = TafsirSpeechState(TafsirSpeechStatus.PREPARING)

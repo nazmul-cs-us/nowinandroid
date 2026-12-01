@@ -37,7 +37,7 @@ class BengaliTafsirSpeechTextTest {
         val text = "তারা। রাগ। ধারা: আলোচনা। র. ক. নাম। (২:২৫৫) (আরবি) (আরবী)"
         assertEquals(text, normalizeTafsirSpeechText(text, "bn"))
     }
-    @Test fun nonBengaliTextIsNeverChanged() {
+    @Test fun bengaliHonorificsAreNotExpandedInOtherLanguages() {
         val text = "A quotation (রাঃ), ﷺ, رضي الله عنه."
         assertEquals(text, normalizeTafsirSpeechText(text, "en"))
         assertEquals(text, normalizeTafsirSpeechText(text, "ar"))
@@ -51,6 +51,28 @@ class BengaliTafsirSpeechTextTest {
     @Test fun alreadyWrittenFullHonorificsAndTheirPronounsArePreserved() {
         val text = "আয়েশা (রাদিয়াল্লাহু আনহা), সাহাবিগণ (রাদিয়াল্লাহু আনহুম), নবী (সাল্লাল্লাহু আলাইহি ওয়া সাল্লাম)।"
         assertEquals(text, normalizeTafsirSpeechText(text, "bn"))
+    }
+
+    @Test fun decorativeDividersAreRemovedWithoutChangingWordsOrReferences() {
+        val source = "সূরাটি নাযিল হয়েছে।\n\n-----------------------\n\nতিনি অবগত---যখন তিনি সৃষ্টি করেন।\n\n____________________\n\n[সূরা ত্বা-হা: ১০৫-১০৭]"
+        val spoken = normalizeTafsirSpeechText(source, "bn")
+        assertEquals("সূরাটি নাযিল হয়েছে।\n\nতিনি অবগত যখন তিনি সৃষ্টি করেন।\n\n[সূরা ত্বা-হা: ১০৫-১০৭]", spoken)
+        assertEquals(spoken, normalizeTafsirSpeechText(spoken, "bn"))
+        assertEquals("﴾قۤ﴿ «Къаф» — это одна буква.", normalizeTafsirSpeechText(
+            "--------------\n﴾قۤ﴿ «Къаф» — это одна буква.", "ru",
+        ))
+        assertEquals("«مَنْ صَدَقَ»\n«نَجَا»", normalizeTafsirSpeechText("«مَنْ صَدَقَ» *** «نَجَا»", "ur"))
+        assertEquals("", normalizeTafsirSpeechText("----\n_______\n* * *", "en"))
+    }
+
+    @Test fun pairedFootnoteNumbersAreSilentAndNotesAndQuotationsAreRetained() {
+        val source = "রাতে সালাতে দাঁড়ান [১] , কিছু অংশ ছাড়া। [২:২৫৫]\n\n" +
+            "[১] এখানে বলা হয়েছে: مَـــنْ مَـــاتَ। [আবু দাউদ: ১৩০৪]"
+        assertEquals(
+            "রাতে সালাতে দাঁড়ান, কিছু অংশ ছাড়া। [২:২৫৫]\n\nএখানে বলা হয়েছে: مَـــنْ مَـــاتَ। [আবু দাউদ: ১৩০৪]",
+            normalizeTafsirSpeechText(source, "bn"),
+        )
+        assertEquals("[9] An unmatched note.", normalizeTafsirSpeechText("[9] An unmatched note.", "en"))
     }
 
 }

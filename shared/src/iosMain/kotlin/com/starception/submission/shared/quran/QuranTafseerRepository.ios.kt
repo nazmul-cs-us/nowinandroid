@@ -73,7 +73,7 @@ private class IosQuranTafseerRepository : QuranTafseerRepository {
                 val statement = alloc<CPointerVar<sqlite3_stmt>>()
                 // Column layout matches Android's QuranEnhancedDao.getTafseerForAyah.
                 val sql = """
-                SELECT aya_text, tafseer_saadi, tafseer_moyassar, tafseer_bughiu, maany_aya
+                SELECT aya_text, tafseer_saadi, tafseer_moysar, tafseer_bughiu, maany_aya
                 FROM quran
                 WHERE sora = ? AND aya_no = ?
                 """.trimIndent()

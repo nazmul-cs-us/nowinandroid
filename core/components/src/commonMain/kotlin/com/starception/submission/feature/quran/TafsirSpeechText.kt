@@ -1,10 +1,44 @@
 package com.starception.submission.feature.quran
 
-/** Speech-only expansion; the published text and ayah mapping remain untouched. */
+private const val DIVIDER_DASHES = "‐‑‒–—―−-"
+private val dividerLine = Regex("(?m)^[ \\t\\u00a0]*(?:[_=─━*ـ$DIVIDER_DASHES][ \\t\\u00a0]*){3,}(?=\\r?$)")
+private val inlineDashRun = Regex("[$DIVIDER_DASHES]{3,}")
+private val inlineAsteriskRun = Regex("\\*(?:[ \\t]*\\*){2,}")
+private const val NOTE_NUMBER = "[0-9০-৯٠-٩۰-۹]{1,3}"
+private val noteMarker = Regex("\\[($NOTE_NUMBER)\\]")
+private val noteDefinition = Regex("(?m)^[ \\t\\u00a0]*\\[($NOTE_NUMBER)\\](?=[ \\t\\u00a0]*\\S)")
+private val horizontalWhitespace = Regex("[ \\t\\u00a0]+")
+private val spaceBeforePunctuation = Regex(" +([,;!?।،；，])")
+private val spaceAroundLineBreak = Regex(" *\\r?\\n *")
+private val emptyLines = Regex("\\n{3,}")
+
+/** Prepare only the text sent to the speech engine. */
 fun normalizeTafsirSpeechText(text: String, language: String): String {
-    if (!language.substringBefore('-').substringBefore('_').equals("bn", ignoreCase = true)) return text
-    return BengaliHonorificSpeech.expand(text)
+    var spoken = text.replace(dividerLine, "")
+        .replace(inlineDashRun, " ")
+        .replace(inlineAsteriskRun, "\n")
+    val definitions = noteDefinition.findAll(spoken).groupingBy { it.groupValues[1] }.eachCount()
+    if (definitions.isNotEmpty()) {
+        // Remove a number only when it links a reference to an actual note in this passage.
+        val markers = noteMarker.findAll(spoken).groupingBy { it.groupValues[1] }.eachCount()
+        spoken = spoken.replace(noteMarker) {
+            val number = it.groupValues[1]
+            val definitionCount = definitions[number] ?: return@replace it.value
+            if (markers.getValue(number) > definitionCount) "" else it.value
+        }
+    }
+    if (spoken != text) {
+        spoken = spoken.replace(horizontalWhitespace, " ")
+            .replace(spaceBeforePunctuation, "$1")
+            .replace(spaceAroundLineBreak, "\n")
+            .replace(emptyLines, "\n\n")
+            .trim()
+    }
+    return if (language.substringBefore('-').substringBefore('_').equals("bn", ignoreCase = true))
+        expandBengaliSpeechHonorifics(spoken) else spoken
 }
+
+fun expandBengaliSpeechHonorifics(text: String): String = BengaliHonorificSpeech.expand(text)
 
 private object BengaliHonorificSpeech {
     // Use the requested Arabic pronunciation in Bengali script for the companion honorific.

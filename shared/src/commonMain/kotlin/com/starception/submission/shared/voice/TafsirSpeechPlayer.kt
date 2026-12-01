@@ -11,9 +11,14 @@ internal class SystemTafsirSpeechPlayer(private val onStart: () -> Unit) : Tafsi
     override val state = mutableState.asStateFlow()
     override fun play(text: String, language: String) {
         stop()
+        val speechText = normalizeTafsirSpeechText(text, language)
+        if (speechText.isBlank()) {
+            mutableState.value = TafsirSpeechState(finished = true)
+            return
+        }
         onStart()
         mutableState.value = TafsirSpeechState(TafsirSpeechStatus.PLAYING)
-        val started = synthesizer.speak(normalizeTafsirSpeechText(text, language), language = language, onComplete = { error ->
+        val started = synthesizer.speak(speechText, language = language, onComplete = { error ->
             mutableState.value = if (error == null) TafsirSpeechState(finished = true)
                 else TafsirSpeechState(TafsirSpeechStatus.ERROR, error)
         })
