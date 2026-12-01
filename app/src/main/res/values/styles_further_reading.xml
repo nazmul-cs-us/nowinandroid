@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match NewsResourceCard and SharedNewsResourceCard on every corner. -->
+    <style name="ShapeAppearance.Starception.FurtherReading" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+</resources>

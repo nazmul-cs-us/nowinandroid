@@ -18,9 +18,8 @@ package com.starception.submission.ui
 
 import com.starception.submission.feature.prayertimes.HomeHeaderDetail
 import com.starception.submission.feature.prayertimes.HomeHeaderTypography
-import com.starception.submission.feature.prayertimes.HomeRotatingHeaderText
+import com.starception.submission.core.designsystem.animation.gentleEntrance
 
-import androidx.compose.foundation.layout.Column
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -63,7 +62,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +77,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +92,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -200,6 +198,7 @@ fun AppTopSearchBar(
     guideHomeActions: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    var homeHeaderEntrancePlayed by rememberSaveable { mutableStateOf(false) }
     // All non-verse search tap callbacks (topic, news, fortress dua, quranic dua,
     // ayah) flow through this CompositionLocal — set once at NavHost level so
     // direct callers like PrayerTimesScreen also get them without per-screen
@@ -889,7 +888,7 @@ fun AppTopSearchBar(
                 animationSpec = tween(220),
                 label = "homeGreetingArtworkContrast",
             )
-            Row(
+            HomeArtworkHeader(
                 modifier = Modifier.fillMaxWidth()
                     // The wallpaper reaches into the status area, while the actions
                     // sit below it even when an OEM reports no safe-drawing inset.
@@ -899,82 +898,22 @@ fun AppTopSearchBar(
                         alpha = visibility
                         translationY = -(1f - visibility) * 24.dp.toPx()
                     },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val profileSignedIn = LocalProfileSignedIn.current
-                val greetingLabel = if (profileSignedIn) {
-                    LocalProfileDisplayName.current?.trim().orEmpty()
-                } else {
-                    "Sign In"
-                }
-                val headerShadow = Shadow(
-                    color = ComposeColor.Black.copy(alpha = if (homeHeaderLightText) .24f else .03f),
-                    offset = Offset(0f, 1f),
-                    blurRadius = 3f,
-                )
-                Column(
-                    modifier = Modifier.weight(1f)
-                        .clickable(onClickLabel = if (profileSignedIn) "Open profile" else "Sign in") {
-                            currentOnProfileClick()
-                        },
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val greetingStyle = HomeHeaderTypography.greeting.copy(
-                            fontWeight = FontWeight.Normal,
-                            letterSpacing = .2.sp,
-                            shadow = headerShadow,
-                        )
-                        Text(
-                            text = if (greetingLabel.isBlank()) "Salam" else "Salam,",
-                            modifier = Modifier.alignByBaseline(),
-                            style = greetingStyle,
-                            color = greetingColor,
-                            maxLines = 1,
-                        )
-                        if (greetingLabel.isNotBlank()) {
-                            Text(
-                                text = greetingLabel,
-                                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                                style = greetingStyle.copy(fontWeight = FontWeight.Bold),
-                                color = greetingColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = greetingColor,
-                        )
-                    }
-                    HomeRotatingHeaderText(
-                        texts = homeSupportingTexts,
-                        style = HomeHeaderTypography.detail.copy(
-                            letterSpacing = .45.sp,
-                            shadow = headerShadow,
-                        ),
-                        color = greetingColor.copy(alpha = .92f),
-                    )
-                }
-                AppHeaderActions(
-                    onDarkArtwork = homeHeaderLightText,
-                    onSearchClick = { searchViewHolder.value?.show() },
-                    guideHomeActions = guideHomeActions,
-                    onSettingsClick = onSettingsClick,
-                    compact = true,
-                    artworkInk = greetingColor,
-                )
-            }
+                signedIn = LocalProfileSignedIn.current,
+                displayName = LocalProfileDisplayName.current,
+                supportingTexts = homeSupportingTexts,
+                ink = greetingColor,
+                onDarkArtwork = homeHeaderLightText,
+                entranceAlreadyPlayed = homeHeaderEntrancePlayed,
+                onEntranceStarted = { homeHeaderEntrancePlayed = true },
+                onProfileClick = { currentOnProfileClick() },
+                onSearchClick = { searchViewHolder.value?.show() },
+                onSettingsClick = onSettingsClick,
+                guideHomeActions = guideHomeActions,
+            )
         }
         if (!isSearchViewOpen && !homeImmersiveHeader) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().gentleEntrance()
                     .padding(start = 64.dp, end = 24.dp, top = topInset + 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

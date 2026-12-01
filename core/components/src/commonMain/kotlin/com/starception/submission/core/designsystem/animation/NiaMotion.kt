@@ -109,6 +109,12 @@ object NiaMotion {
     fun <T> effectsSlow(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
         spring(dampingRatio = 1f, stiffness = 800f, visibilityThreshold = visibilityThreshold)
 
+    /** Calm, reversible morphs for reading rows, disclosures, and page chrome. */
+    val Gentle: Easing = CubicBezierEasing(0.22f, 0f, 0.18f, 1f)
+
+    fun <T> gentleTween(durationMillis: Int = Duration.LONG_4): FiniteAnimationSpec<T> =
+        tween(durationMillis = durationMillis, easing = Gentle)
+
     // ---- Canonical tweens ----
 
     /** Standard-speed tween for in-screen utility motion. */

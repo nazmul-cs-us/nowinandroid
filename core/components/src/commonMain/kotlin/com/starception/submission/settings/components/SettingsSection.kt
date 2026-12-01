@@ -17,9 +17,7 @@
 package com.starception.submission.settings.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,17 +50,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starception.submission.core.designsystem.animation.NiaMotion
+import com.starception.submission.core.designsystem.component.MorphingDisclosureIcon
 import com.starception.submission.core.ui.FlaticonIcon
-import com.starception.submission.core.ui.FlaticonIcons
 import io.github.alexzhirkevich.cupertino.CupertinoSurface
 import io.github.alexzhirkevich.cupertino.adaptive.AdaptiveWidget
 import io.github.alexzhirkevich.cupertino.adaptive.ExperimentalAdaptiveApi
@@ -82,32 +83,30 @@ fun SettingsSection(
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val rotationAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "chevronRotation",
+    val expansion by animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = NiaMotion.gentleTween(),
+        label = "settingsSectionMorph",
     )
 
     AdaptiveSettingsCard(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = if (isExpanded) 4.dp else 0.dp,
-                shape = RoundedCornerShape(20.dp),
+                elevation = (2f * expansion).dp,
+                shape = RoundedCornerShape((16f + 4f * expansion).dp),
                 ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                 spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
             ),
-        isExpanded = isExpanded,
+        expansion = expansion,
     ) {
         Column {
             // Header - clickable to expand/collapse
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggleExpanded)
+                    .semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }
+                    .clickable(role = Role.Button, onClickLabel = if (isExpanded) "Collapse $title" else "Expand $title", onClick = onToggleExpanded)
                     .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -116,7 +115,7 @@ fun SettingsSection(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape((14f + 8f * expansion).dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -164,24 +163,15 @@ fun SettingsSection(
                 // Expand/collapse chevron with circular background
                 Surface(
                     modifier = Modifier.size(30.dp),
-                    shape = CircleShape,
-                    color = if (isExpanded) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
+                    shape = RoundedCornerShape((10f + 5f * expansion).dp),
+                    color = lerp(MaterialTheme.colorScheme.surfaceContainerHighest,
+                        MaterialTheme.colorScheme.primaryContainer, expansion),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        FlaticonIcon(
-                            glyph = FlaticonIcons.ANGLE_DOWN,
-                            contentDescription = if (isExpanded) "Collapse" else "Expand",
-                            tint = if (isExpanded) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.rotate(rotationAngle),
-                            fontSize = 18.sp,
+                        MorphingDisclosureIcon(
+                            expanded = isExpanded,
+                            color = lerp(MaterialTheme.colorScheme.onSurfaceVariant,
+                                MaterialTheme.colorScheme.primary, expansion),
                         )
                     }
                 }
@@ -191,17 +181,17 @@ fun SettingsSection(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(
-                    animationSpec = NiaMotion.spatialDefault(),
+                    animationSpec = NiaMotion.gentleTween(),
                 ) + fadeIn(
-                    animationSpec = NiaMotion.standardTween(NiaMotion.Duration.SHORT_4),
+                    animationSpec = NiaMotion.gentleTween(NiaMotion.Duration.MEDIUM_2),
                 ),
                 exit = shrinkVertically(
-                    animationSpec = NiaMotion.standardTween(NiaMotion.Duration.MEDIUM_1),
+                    animationSpec = NiaMotion.gentleTween(NiaMotion.Duration.MEDIUM_4),
                 ) + fadeOut(
-                    animationSpec = NiaMotion.standardTween(NiaMotion.Duration.SHORT_3),
+                    animationSpec = NiaMotion.gentleTween(NiaMotion.Duration.SHORT_4),
                 ),
             ) {
-                Column {
+                Column(Modifier.then(if (isExpanded) Modifier else Modifier.clearAndSetSemantics {})) {
                     // Modern divider with gradient
                     Box(
                         modifier = Modifier
@@ -244,28 +234,22 @@ fun SettingsSection(
 @Composable
 private fun AdaptiveSettingsCard(
     modifier: Modifier,
-    isExpanded: Boolean,
+    expansion: Float,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AdaptiveWidget(
         material = {
             Card(
                 modifier = modifier,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape((16f + 4f * expansion).dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isExpanded) {
-                        MaterialTheme.colorScheme.surface
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
+                    containerColor = lerp(MaterialTheme.colorScheme.surfaceContainerLow,
+                        MaterialTheme.colorScheme.surface, expansion),
                 ),
                 border = BorderStroke(
                     1.dp,
-                    if (isExpanded) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
-                    },
+                    lerp(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), expansion),
                 ),
                 content = content,
             )
@@ -273,12 +257,9 @@ private fun AdaptiveSettingsCard(
         cupertino = {
             CupertinoSurface(
                 modifier = modifier,
-                shape = RoundedCornerShape(20.dp),
-                color = if (isExpanded) {
-                    CupertinoTheme.colorScheme.secondarySystemGroupedBackground
-                } else {
-                    CupertinoTheme.colorScheme.tertiarySystemGroupedBackground
-                },
+                shape = RoundedCornerShape((16f + 4f * expansion).dp),
+                color = lerp(CupertinoTheme.colorScheme.tertiarySystemGroupedBackground,
+                    CupertinoTheme.colorScheme.secondarySystemGroupedBackground, expansion),
             ) {
                 Column(Modifier.fillMaxWidth(), content = content)
             }

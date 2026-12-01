@@ -15,6 +15,7 @@ import com.starception.submission.shared.quran.QuranTranslationLanguage
 import com.starception.submission.shared.quran.createQuranVerseRepository
 import com.starception.submission.shared.translation.SharedTranslationService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 internal data class HomeReadingText(val text: String, val notice: String)
 
@@ -88,4 +89,46 @@ internal fun rememberHomeSuggestionTranslation(card: DeenlyKnowledgeCard?): Home
         }
     }
     return reading
+}
+
+
+@Composable
+internal fun rememberFurtherReadingQuranPassage(
+    card: DeenlyKnowledgeCard,
+    language: String,
+    visible: Boolean,
+    isScrolling: () -> Boolean,
+): com.starception.submission.feature.prayertimes.QuranReadingPassage? {
+    val target = card.target as? DeenlyKnowledgeTarget.Surah ?: return null
+    return androidx.compose.runtime.key(target, language) {
+        val latestVisible by androidx.compose.runtime.rememberUpdatedState(visible)
+        val latestScrolling by androidx.compose.runtime.rememberUpdatedState(isScrolling)
+        androidx.compose.runtime.produceState<com.starception.submission.feature.prayertimes.QuranReadingPassage?>(null) {
+            androidx.compose.runtime.snapshotFlow { latestVisible }.first { it }
+            val passage = try {
+                val preferred = if (language == "ar" || language.isBlank()) QuranTranslationLanguage.None
+                    else QuranTranslationLanguage.fromCode(language)
+                val repository = createQuranVerseRepository()
+                var result: com.starception.submission.feature.prayertimes.QuranReadingPassage? = null
+                for (selection in listOf(preferred, QuranTranslationLanguage.English).distinct()) {
+                    val verses = repository.getVersesBySurah(target.number, selection)
+                        .filter { it.surahNumber == target.number }
+                        .associate { it.numberInSurah to if (selection == QuranTranslationLanguage.None) it.arabicText else it.translation }
+                    result = com.starception.submission.feature.prayertimes.selectQuranReadingPassage(
+                        verses, 1, if (selection == QuranTranslationLanguage.None) "ar" else selection.code,
+                    )
+                    if (result != null) break
+                }
+                result
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+            if (passage != null) {
+                do {
+                    androidx.compose.runtime.snapshotFlow { !latestScrolling() }.first { it }
+                    kotlinx.coroutines.delay(100)
+                } while (latestScrolling())
+                value = passage
+            }
+        }.value
+    }
 }

@@ -1,6 +1,7 @@
 package com.starception.submission.shared.ui
 
 import com.starception.submission.settings.components.GuideSection
+import com.starception.submission.settings.components.recordAppGuideAction
 import com.starception.submission.settings.components.appGuideAnchor
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -54,7 +55,7 @@ internal fun AppHeaderActions(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(if (compact) (-4).dp else 0.dp)) {
             AppActionButton(
-                onClick = onSearchClick,
+                onClick = { recordAppGuideAction(GuideSection.HOME); onSearchClick() },
                 modifier = Modifier.appGuideAnchor(GuideSection.HOME.takeIf { guideHomeActions }),
                 showSurround = false,
             ) {
@@ -64,7 +65,7 @@ internal fun AppHeaderActions(
                 )
             }
             AppActionButton(
-                onClick = onSettingsClick,
+                onClick = { recordAppGuideAction(GuideSection.SETTINGS); onSettingsClick() },
                 modifier = Modifier.appGuideAnchor(GuideSection.SETTINGS.takeIf { guideHomeActions }),
                 showSurround = false,
             ) {

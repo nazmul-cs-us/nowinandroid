@@ -35,6 +35,7 @@ class AppGuideTest {
         override fun visit(section: GuideSection) { visits += section }
         override fun tipSeen(section: GuideSection) = section in seenTips
         override fun markTipSeen(section: GuideSection) { seenTips += section }
+        override fun resetTips() { seenTips.clear() }
         override fun tipsEnabled() = tips
         override fun setTipsEnabled(enabled: Boolean) { tips = enabled }
     }

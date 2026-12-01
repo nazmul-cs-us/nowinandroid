@@ -17,6 +17,7 @@
 package com.starception.submission.shared.ui
 
 import com.starception.submission.settings.components.GuideSection
+import com.starception.submission.core.designsystem.animation.gentleEntrance
 import com.starception.submission.settings.components.appGuideAnchor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.basicMarquee
@@ -97,7 +98,7 @@ internal fun DetailToolbar(
     var showOptionsSheet by remember { mutableStateOf(false) }
     val allActions = inlineActions + sheetActions
 
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().gentleEntrance()) {
     val hasTafsir = inlineActions.any { it.id == "tafsir" }
     val visibleInline = if (hasTafsir && maxWidth < 360.dp) inlineActions.filterNot { it.id == "reciter" } else inlineActions
     val collapsedActions = inlineActions.filterNot { it in visibleInline }

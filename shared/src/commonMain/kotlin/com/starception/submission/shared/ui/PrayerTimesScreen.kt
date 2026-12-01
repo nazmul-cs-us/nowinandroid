@@ -903,9 +903,11 @@ fun PrayerTimesScreen(
                                               },
                                           )
                                           HomeReadingRecommendations(
+                                              page = coverPage,
+                                              isScrolling = { homePortraitScroll.isScrollInProgress },
                                               cards = HomePageReflections.readings[coverPage].orEmpty(),
                                               preparing = HomePageReflections.loadingReadings[coverPage] == true,
-                                              modifier = Modifier.width(minOf(windowLayout.contentWidth, 720f).dp),
+                                              modifier = Modifier.requiredWidth(phoneViewportWidth + windowLayout.gutter.dp * 2),
                                           ) { card ->
                                               when (val target = card.target) {
                                                   is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)

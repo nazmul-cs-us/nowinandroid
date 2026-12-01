@@ -260,6 +260,7 @@ fun NiaApp(
     val familyState = familyClient?.state?.collectAsStateWithLifecycle()?.value
     val familySignedIn = familyState?.let { it.connected || it.reconnecting } == true
     val familyAccount = familyState?.me?.takeIf { familySignedIn && it.isNotBlank() }
+    val guideNativeSearchOpen by com.starception.submission.ui.search.SearchPrefillBus.isSearchOpen.collectAsStateWithLifecycle()
     val guideCallActive = familyState?.call != null
     LaunchedEffect(familyOwnsAudio) {
         if (familyOwnsAudio && mainViewModel?.globalMedia?.controllerState?.value?.playback?.isPlaying == true) {
@@ -317,7 +318,7 @@ fun NiaApp(
             // NiaMainContent) rather than as a bottom snackbar.
 
             CompositionLocalProvider(
-                com.starception.submission.settings.components.LocalAppGuideEnabled provides (!guideCallActive && !familyOwnsAudio && !showProfileSheet && pendingCountrySwitch == null),
+                com.starception.submission.settings.components.LocalAppGuideEnabled provides (!guideNativeSearchOpen && !guideCallActive && !familyOwnsAudio && !showProfileSheet && pendingCountrySwitch == null),
                 LocalProfileSignedIn provides (signedInProfile != null || familyAccount != null),
                 LocalProfileDisplayName provides (greetingName ?: accountDisplayName),
                 LocalProfileClick provides { showProfileSheet = true },
@@ -347,7 +348,7 @@ fun NiaApp(
                 else -> null
             }
             com.starception.submission.settings.components.AppGuideHost(guideSection,
-                enabled = !showProfileSheet && pendingCountrySwitch == null && !familyOwnsAudio && !guideCallActive)
+                enabled = !guideNativeSearchOpen && !showProfileSheet && pendingCountrySwitch == null && !familyOwnsAudio && !guideCallActive)
 
             if (showProfileSheet) {
                 ProfileSheet(

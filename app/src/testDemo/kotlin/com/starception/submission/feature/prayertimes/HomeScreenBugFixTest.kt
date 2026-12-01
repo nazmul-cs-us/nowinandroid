@@ -213,7 +213,7 @@ class HomeScreenBugFixTest {
         assertEquals(exact.sourceText, candidate?.nudge?.supportingText)
     }
 
-    @Test fun furtherReadingRowsReserveEqualHeightForDifferentTitlesAndExcerpts() {
+    @Test fun furtherReadingRowsUseAvailableWidthAndShowLongerExcerpts() {
         val shortTitleExcerpt = "Those who are mindful of their prayer make time for it and keep returning to it " +
             "throughout their day. They remember what matters even when the rest of their day is busy."
         val first = NowNudgeKnowledgeCandidate(
@@ -239,20 +239,42 @@ class HomeScreenBugFixTest {
                 )
             }
         }
-        val shortRow = compose.onNodeWithText("Surah Al-Maun")
-        val longRow = compose.onNodeWithText(topic)
-        assertEquals(shortRow.fetchSemanticsNode().boundsInRoot.height, longRow.fetchSemanticsNode().boundsInRoot.height, .5f)
-        val source = compose.onNodeWithText("Quran", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val reference = compose.onNodeWithText("107:4", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(source.top, reference.top, .5f)
-        assertTrue(source.right < reference.left)
-        val title = compose.onNodeWithText("Surah Al-Maun", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val excerpt = compose.onNodeWithText(shortTitleExcerpt, useUnmergedTree = true)
-        assertEquals(title.left, excerpt.fetchSemanticsNode().boundsInRoot.left, .5f)
-        val layouts = mutableListOf<TextLayoutResult>()
-        excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(3, layouts.single().lineCount)
-        longRow.performClick()
+        fun nativeText(text: String): android.widget.TextView {
+            var result: android.widget.TextView? = null
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(text))
+                .check { view, error ->
+                    if (error != null) throw error
+                    result = view as android.widget.TextView
+                }
+            return requireNotNull(result)
+        }
+        fun row(view: android.view.View): com.google.android.material.listitem.ListItemLayout {
+            var parent = view.parent
+            while (parent !is com.google.android.material.listitem.ListItemLayout) parent = parent.parent
+            return parent
+        }
+        val firstTitle = nativeText("Surah Al-Maun")
+        val secondTitle = nativeText(topic)
+        assertTrue(row(secondTitle).height >= row(firstTitle).height)
+        assertEquals(3, firstTitle.maxLines)
+        val source = nativeText("Quran")
+        val reference = nativeText("107:4")
+        val sourcePosition = IntArray(2).also(source::getLocationOnScreen)
+        val referencePosition = IntArray(2).also(reference::getLocationOnScreen)
+        assertEquals(sourcePosition[1], referencePosition[1])
+        assertTrue(sourcePosition[0] + source.width <= referencePosition[0])
+        val card = row(firstTitle)
+        val cardPosition = IntArray(2).also(card::getLocationOnScreen)
+        assertEquals(sourcePosition[0] - cardPosition[0],
+            cardPosition[0] + card.width - referencePosition[0] - reference.width)
+        val excerpt = nativeText(shortTitleExcerpt)
+        val titlePosition = IntArray(2).also(firstTitle::getLocationOnScreen)
+        val excerptPosition = IntArray(2).also(excerpt::getLocationOnScreen)
+        assertEquals(titlePosition[0], excerptPosition[0])
+        assertTrue(excerpt.lineCount in 3..6)
+        assertEquals(6, excerpt.maxLines)
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(topic))
+            .perform(androidx.test.espresso.action.ViewActions.click())
         compose.runOnIdle { assertEquals(second, opened) }
     }
 

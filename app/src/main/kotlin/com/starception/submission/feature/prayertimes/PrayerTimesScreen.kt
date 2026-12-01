@@ -1259,14 +1259,24 @@ fun PrayerTimesScreen(
     var expandedInsightPage by rememberSaveable { mutableStateOf<Int?>(0) }
     val preparedAiReadings = remember(screenContext.applicationContext) { PreparedInsightReadings.ai(screenContext) }
     val suggestionContextKey = "$nudgeDay|${prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }?.name ?: (currentTime.hour / 3)}|grounded-heading-v1|${com.starception.submission.ml.DeenlyKnowledgeModel.ANSWER_MODEL_SHA256}"
-    val expandedAiKey = "$suggestionContextKey|${com.starception.submission.ml.DeenlyKnowledgeModel(screenContext).isKnowledgeModelAvailable()}"
+    var aiModelDownloadTick by remember { mutableStateOf(0) }
+    // File metadata can take multiple frames on device storage. Never stat the
+    // model from composition, which also reruns during scrolling and clock updates.
+    val screenKnowledgeModelAvailable by produceState(
+        false, screenContext.applicationContext, aiModelDownloadTick, nudgeDay,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            com.starception.submission.ml.DeenlyKnowledgeModel(screenContext.applicationContext)
+                .isKnowledgeModelAvailable()
+        }
+    }
+    val expandedAiKey = "$suggestionContextKey|$screenKnowledgeModelAvailable"
     var expandedAiCandidate by remember(expandedAiKey) {
         mutableStateOf(preparedAiReadings.peek(expandedAiKey)?.takeIf { it.modelGenerated })
     }
     var expandedAiProgress by remember(nudgeDay) { mutableStateOf(InsightSearchProgress()) }
     var expandedAiSearchFailed by remember(nudgeDay) { mutableStateOf(false) }
     var expandedAiLoading by remember(expandedAiKey) { mutableStateOf(false) }
-    var aiModelDownloadTick by remember { mutableStateOf(0) }
     var botSourceVariation by rememberSaveable(nudgeDay) { mutableIntStateOf(0) }
     val nudgePreferences = remember(screenContext) {
         screenContext.getSharedPreferences("deenly_nudge", Context.MODE_PRIVATE)
@@ -3119,10 +3129,7 @@ fun PrayerTimesScreen(
                     }
                 }
                 val generatedHomePages = homePageGeneration.generated
-                val homeModelAvailable = remember(nudgeDay, aiModelDownloadTick) {
-                    com.starception.submission.ml.DeenlyKnowledgeModel(screenContext)
-                        .isKnowledgeModelAvailable()
-                }
+                val homeModelAvailable = screenKnowledgeModelAvailable
                 LaunchedEffect(homeModelAvailable) {
                     if (!homeModelAvailable) {
                         // Downloads may finish in the app-shell sheet while Home
@@ -3130,9 +3137,11 @@ fun PrayerTimesScreen(
                         // appears; never invoke inference on this timer.
                         while (true) {
                             delay(15_000)
-                            if (com.starception.submission.ml.DeenlyKnowledgeModel(screenContext)
+                            val available = withContext(Dispatchers.IO) {
+                                com.starception.submission.ml.DeenlyKnowledgeModel(screenContext.applicationContext)
                                     .isKnowledgeModelAvailable()
-                            ) {
+                            }
+                            if (available) {
                                 aiModelDownloadTick++
                                 break
                             }
@@ -4306,7 +4315,10 @@ fun PrayerTimesScreen(
                                                 else feedPageRequest = coverPage to ((feedPageRequest?.second ?: 0) + 1)
                                             }
                                             Box(
-                                                Modifier.fillMaxWidth().onGloballyPositioned {
+                                                Modifier.requiredWidth(
+                                                    with(morphDensity) { homeViewport.width.toDp() }
+                                                        .takeIf { it > 0.dp } ?: configuration.screenWidthDp.dp,
+                                                ).align(Alignment.CenterHorizontally).onGloballyPositioned {
                                                     restingRecommendationBottom =
                                                         it.positionInWindow().y + it.size.height + portraitScrollState.value
                                                 },

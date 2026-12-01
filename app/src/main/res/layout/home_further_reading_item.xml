@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material swipe containers with the app's news-card shape. -->
+<com.starception.submission.feature.prayertimes.ReadingSwipeListLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <com.google.android.material.listitem.ListItemCardView
+        android:id="@+id/reading_card"
+        style="?attr/listItemCardViewSegmentedStyle"
+        app:shapeAppearance="@style/ShapeAppearance.Starception.FurtherReading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/reading_source"
+                    style="@style/Widget.Material3.TextView.ListItem.Overline"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/reading_reference"
+                    style="@style/Widget.Material3.TextView.ListItem.Overline"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/reading_start"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:visibility="gone"
+                    app:icon="@drawable/ic_reading_arrow_back" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/reading_title"
+                        style="@style/Widget.Material3.TextView.ListItem.LabelText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:maxLines="3"
+                        android:ellipsize="end" />
+                    <TextView
+                        android:id="@+id/reading_excerpt"
+                        style="@style/Widget.Material3.TextView.ListItem.SupportingText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minLines="2"
+                        android:maxLines="6"
+                        android:ellipsize="end" />
+                </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/reading_end"
+                    style="?attr/materialIconButtonStyle"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    app:icon="@drawable/ic_reading_arrow_forward" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.listitem.ListItemCardView>
+
+    <com.google.android.material.listitem.ListItemRevealLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        app:primaryActionSwipeMode="indirect">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reading_copy"
+            style="?attr/materialIconButtonFilledTonalStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp"
+            app:icon="@drawable/ic_reading_copy" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reading_open"
+            style="?attr/materialIconButtonFilledStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="2dp"
+            app:icon="@drawable/ic_reading_book" />
+    </com.google.android.material.listitem.ListItemRevealLayout>
+    <com.google.android.material.listitem.ListItemRevealLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        app:primaryActionSwipeMode="direct">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reading_primary"
+            style="?attr/materialIconButtonFilledStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp"
+            app:icon="@drawable/ic_reading_book" />
+    </com.google.android.material.listitem.ListItemRevealLayout>
+</com.starception.submission.feature.prayertimes.ReadingSwipeListLayout>

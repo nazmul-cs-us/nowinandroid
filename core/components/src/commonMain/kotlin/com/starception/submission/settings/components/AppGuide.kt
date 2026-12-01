@@ -1,41 +1,21 @@
 package com.starception.submission.settings.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.geometry.Offset
-import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
@@ -53,6 +33,7 @@ enum class GuideSection(val label: String, val tip: String, val icon: ImageVecto
     SETTINGS("Settings", "Tap Settings to change your theme, prayer preferences, or downloads.", Icons.Outlined.Settings, tipKey = "HOME_SETTINGS"),
 }
 
+
 interface AppGuideStore {
     fun visited(section: GuideSection): Boolean
     fun visit(section: GuideSection)
@@ -60,14 +41,34 @@ interface AppGuideStore {
     fun markTipSeen(section: GuideSection)
     fun tipsEnabled(): Boolean
     fun setTipsEnabled(enabled: Boolean)
+    fun resetTips()
 }
 
 @Composable expect fun rememberAppGuideStore(): AppGuideStore
+@Composable internal expect fun AppGuideBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 val LocalAppGuideEnabled = staticCompositionLocalOf { true }
+internal const val APP_GUIDE_TIP_PREFIX = "walkthrough_v2_seen_"
 
 private object GuidePresentation {
-    var activeTip by mutableStateOf<GuideSection?>(null)
+    var owner by mutableStateOf<Any?>(null)
+    var revision by mutableIntStateOf(0)
+    var onControlActivated: ((GuideSection) -> Unit)? = null
+}
+
+fun recordAppGuideAction(section: GuideSection) {
+    GuidePresentation.onControlActivated?.invoke(section)
+}
+
+internal fun restartAppGuide(store: AppGuideStore) {
+    store.resetTips()
+    store.setTipsEnabled(true)
+    GuidePresentation.revision++
+}
+
+internal fun setAppGuideEnabled(store: AppGuideStore, enabled: Boolean) {
+    store.setTipsEnabled(enabled)
+    GuidePresentation.revision++
 }
 
 private val guideAnchors = mutableStateMapOf<Any, Pair<GuideSection, Rect>>()
@@ -76,143 +77,157 @@ fun Modifier.appGuideAnchor(section: GuideSection?): Modifier = if (section == n
     val key = remember(section) { Any() }
     DisposableEffect(key) { onDispose { guideAnchors.remove(key) } }
     Modifier.onGloballyPositioned { guideAnchors[key] = section to it.boundsInWindow() }
-}
-
-private class GuideTipPosition(val target: Rect, val gap: Int, val bottomInset: Int, val topInset: Int) {
-    fun calculatePosition(windowSize: IntSize,
-        popupContentSize: IntSize): IntOffset {
-        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
-        val maxY = (windowSize.height - popupContentSize.height - bottomInset).coerceAtLeast(0)
-        val x = (target.center.x - popupContentSize.width / 2f).roundToInt()
-        val y = with(target) {
-            val above = top.roundToInt() - gap - popupContentSize.height
-            val below = bottom.roundToInt() + gap
-            when {
-                above >= topInset -> above
-                below <= maxY -> below
-                topInset - above <= below - maxY -> topInset
-                else -> maxY
+        .pointerInput(section) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var moved = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                    if (change.changedToUpIgnoreConsumed()) {
+                        if (!moved) recordAppGuideAction(section)
+                        break
+                    }
+                    if (!change.pressed) break
+                }
             }
         }
-        return IntOffset(x.coerceIn(0, maxX), y.coerceIn(topInset.coerceAtMost(maxY), maxY))
-    }
 }
 
-/** Embedded readers record real use without adding a tip over the reading surface. */
+internal val GuideSection.guideTitle: String get() = when (this) {
+    GuideSection.HOME -> "Find a reading"
+    GuideSection.PRAYER_SCHEDULE -> "Prayer times"
+    GuideSection.BOOKMARK -> "Save a surah"
+    GuideSection.READING -> "Explore Tafsir"
+    GuideSection.SEARCH -> "Search the app"
+    GuideSection.FAMILY -> "Connect with family"
+    GuideSection.SAVED -> "Your saved readings"
+    GuideSection.RECITERS -> "Choose a reciter"
+    GuideSection.SETTINGS -> "Your settings"
+}
+
+private fun guideSections(section: GuideSection?): List<GuideSection> = when (section) {
+    GuideSection.HOME -> listOf(GuideSection.HOME, GuideSection.SETTINGS, GuideSection.PRAYER_SCHEDULE)
+    GuideSection.READING -> listOf(GuideSection.READING, GuideSection.BOOKMARK)
+    else -> listOfNotNull(section)
+}
+
+private class GuideSession {
+    var steps by mutableStateOf<List<GuideSection>>(emptyList())
+    var index by mutableIntStateOf(0)
+    var refresh by mutableIntStateOf(0)
+    val current: GuideSection? get() = steps.getOrNull(index)
+}
+
+/** Embedded readers record real use without covering the reading surface. */
 @Composable
 fun AppGuideRecordVisit(section: GuideSection, active: Boolean, store: AppGuideStore = rememberAppGuideStore()) {
     LaunchedEffect(section, active) { if (active) store.visit(section) }
 }
 
-/** A nonmodal first-visit tip. Navigation remains usable; moving away dismisses it. */
+/** Contextual, replayable walkthroughs. The highlighted control remains usable. */
 @Composable
-fun AppGuideHost(section: GuideSection?, enabled: Boolean = true, store: AppGuideStore = rememberAppGuideStore(), modifier: Modifier = Modifier.fillMaxSize()) {
+fun AppGuideHost(
+    section: GuideSection?,
+    enabled: Boolean = true,
+    store: AppGuideStore = rememberAppGuideStore(),
+    modifier: Modifier = Modifier.fillMaxSize(),
+) {
     val allowed = enabled && LocalAppGuideEnabled.current
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val remainingTips = remember(section, allowed, resumed, store) {
-        when (section) {
-            GuideSection.HOME -> listOf(GuideSection.HOME, GuideSection.SETTINGS, GuideSection.PRAYER_SCHEDULE)
-            GuideSection.READING -> listOf(GuideSection.READING, GuideSection.BOOKMARK)
-            else -> listOfNotNull(section)
-        }.filterNot(store::tipSeen)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val revision = GuidePresentation.revision
+    val session = remember(section, store, revision) { GuideSession() }
+    val owner = remember { Any() }
+    val candidates = remember(section) { guideSections(section) }
+    // The refresh counter invalidates plain preference reads after an explicit guide action.
+    val unseen = remember(section, store, revision, session.refresh) { candidates.filterNot(store::tipSeen) }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val window = Rect(0f, 0f, windowSize.width.toFloat(), windowSize.height.toFloat())
+    val visibleAnchors = guideAnchors.values.filter { !it.second.isEmpty && it.second.overlaps(window) }
+        .associate { it.first to it.second.intersect(window) }
+    val pending = unseen.filter { it in visibleAnchors }
+    val current = session.current
+    val anchor = visibleAnchors[current]
+    val tipsEnabled = store.tipsEnabled()
+
+    fun claimPresentation() {
+        GuidePresentation.owner = owner
+        GuidePresentation.onControlActivated = { activated ->
+            if (session.current == activated) {
+                store.markTipSeen(activated)
+                session.steps = emptyList()
+                session.index = 0
+                session.refresh++
+                if (GuidePresentation.owner === owner) {
+                    GuidePresentation.owner = null
+                    GuidePresentation.onControlActivated = null
+                }
+            }
+        }
     }
-    var presented by remember(section, allowed, resumed) { mutableStateOf<GuideSection?>(null) }
-    val tipSection = presented ?: remainingTips.firstOrNull { candidate ->
-        guideAnchors.values.any { it.first == candidate && !it.second.isEmpty }
-    }
-    val anchor = guideAnchors.values.lastOrNull { it.first == tipSection && !it.second.isEmpty }?.second
-    val hasAnchor = anchor != null
-    var tip by remember(section, allowed, resumed) { mutableStateOf<GuideSection?>(null) }
     LaunchedEffect(section, allowed, resumed) {
         if (section != null && allowed && resumed) store.visit(section)
     }
-    LaunchedEffect(tipSection, allowed, resumed, hasAnchor) {
-        tip = null
-        if (tipSection != null && allowed && resumed && hasAnchor && !store.tipSeen(tipSection) && store.tipsEnabled()) {
-            delay(650)
-            presented = tipSection
-            GuidePresentation.activeTip = tipSection
-            tip = tipSection
+    DisposableEffect(session) {
+        onDispose {
+            if (GuidePresentation.owner === owner) {
+                GuidePresentation.owner = null
+                GuidePresentation.onControlActivated = null
+            }
         }
     }
-    val current = tip
-    if (current != null && allowed && resumed && anchor != null && GuidePresentation.activeTip == current) {
-        DisposableEffect(current) {
-            store.markTipSeen(current)
-            onDispose { if (GuidePresentation.activeTip == current) GuidePresentation.activeTip = null }
+    LaunchedEffect(allowed, resumed, tipsEnabled, anchor != null) {
+        if ((!allowed || !resumed || !tipsEnabled || current != null && anchor == null) && GuidePresentation.owner === owner) {
+            GuidePresentation.owner = null
+            GuidePresentation.onControlActivated = null
         }
-        var origin by remember { mutableStateOf(Offset.Zero) }
-        val target = anchor.translate(-origin)
-        val density = LocalDensity.current
-        val insets = WindowInsets.safeDrawing.union(WindowInsets.ime)
-        val position = GuideTipPosition(target, with(density) { 6.dp.roundToPx() },
-            insets.getBottom(density) + with(density) { 8.dp.roundToPx() }, insets.getTop(density))
-        val colors = MaterialTheme.colorScheme
-        val highlight = remember(current) { Animatable(0f) }
-        val cardOpacity = remember(current) { Animatable(0f) }
-        LaunchedEffect(highlight) {
-            highlight.animateTo(1f, tween(durationMillis = 950, easing = LinearOutSlowInEasing))
+        if (current != null && anchor == null) {
+            session.steps = emptyList()
+            session.index = 0
         }
-        LaunchedEffect(cardOpacity) {
-            cardOpacity.animateTo(1f, tween(durationMillis = 220))
-        }
-        val spotlight = modifier.onGloballyPositioned { origin = it.positionInWindow() }.drawWithCache {
-            val window = Rect(Offset.Zero, size)
-            val bounds = target.intersect(window).takeUnless { it.isEmpty }?.inflate(3.dp.toPx())
-            val corner = 18.dp.toPx()
-            val ringWidth = 1.5.dp.toPx()
-            val rippleDistance = 9.dp.toPx()
-            onDrawBehind {
-                if (bounds != null) {
-                    val progress = highlight.value
-                    val ripple = bounds.inflate(rippleDistance * progress)
-                    drawRoundRect(
-                        color = colors.primary.copy(alpha = .36f * (1f - progress)),
-                        topLeft = ripple.topLeft,
-                        size = ripple.size,
-                        cornerRadius = CornerRadius(corner + rippleDistance * progress),
-                        style = Stroke(ringWidth),
-                    )
-                    drawRoundRect(
-                        color = colors.primary.copy(alpha = .84f),
-                        topLeft = bounds.topLeft,
-                        size = bounds.size,
-                        cornerRadius = CornerRadius(corner),
-                        style = Stroke(ringWidth),
-                    )
-                }
+    }
+    LaunchedEffect(section, allowed, resumed, tipsEnabled, pending, current, anchor != null, GuidePresentation.owner) {
+        if (!allowed || !resumed || !tipsEnabled || section == null) return@LaunchedEffect
+        if (GuidePresentation.owner != null && GuidePresentation.owner !== owner) return@LaunchedEffect
+        if (current != null) {
+            if (anchor != null) claimPresentation()
+        } else if (pending.isNotEmpty()) {
+            delay(800)
+            if (GuidePresentation.owner == null || GuidePresentation.owner === owner) {
+                session.steps = pending
+                session.index = 0
+                claimPresentation()
             }
         }
-        Layout(modifier = spotlight, content = {
-            Surface(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 340.dp)
-                .fillMaxWidth().heightIn(max = 260.dp)
-                .graphicsLayer { alpha = cardOpacity.value }.testTag("appGuideTip")
-                .semantics { liveRegion = LiveRegionMode.Polite },
-                shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surfaceContainerLow) {
-                Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(Modifier.padding(top = 5.dp), color = colors.secondaryContainer,
-                        shape = RoundedCornerShape(12.dp)) {
-                        Icon(current.icon, null, Modifier.padding(9.dp).size(19.dp))
-                    }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(current.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                        Text(current.tip, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { tip = null }, modifier = Modifier.testTag("appGuideTipDismiss")) {
-                        Icon(Icons.Outlined.Close, "Dismiss tip", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                    }
-                }
-            }
-        }) { children, constraints ->
-            val card = children.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
-            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else card.width
-            val height = if (constraints.hasBoundedHeight) constraints.maxHeight else card.height
-            val offset = position.calculatePosition(IntSize(width, height), IntSize(card.width, card.height))
-            layout(width, height) { card.place(offset.x, offset.y) }
+    }
+    fun finish(skip: Boolean) {
+        (if (skip) candidates else listOfNotNull(session.current)).forEach(store::markTipSeen)
+        session.steps = emptyList()
+        session.index = 0
+        session.refresh++
+        if (GuidePresentation.owner === owner) {
+            GuidePresentation.owner = null
+            GuidePresentation.onControlActivated = null
         }
+    }
+    val showing = current != null && anchor != null && allowed && resumed && tipsEnabled && GuidePresentation.owner === owner
+    AppGuideBackHandler(showing) { finish(skip = true) }
+    if (showing) {
+        AppGuideOverlay(
+            section = requireNotNull(current),
+            targetInWindow = requireNotNull(anchor),
+            step = session.index,
+            stepCount = session.steps.size,
+            onBack = { if (session.index > 0) session.index-- },
+            onNext = {
+                session.current?.let(store::markTipSeen)
+                if (session.index < session.steps.lastIndex) session.index++ else finish(skip = false)
+            },
+            onSkip = { finish(skip = true) },
+            modifier = modifier,
+        )
     }
 }

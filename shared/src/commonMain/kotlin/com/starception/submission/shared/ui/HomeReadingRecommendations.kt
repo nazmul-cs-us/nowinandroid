@@ -1,29 +1,28 @@
 package com.starception.submission.shared.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import com.starception.submission.shared.content.SharedContentStore
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.starception.submission.core.images.resources.Res
-import com.starception.submission.core.images.resources.lora_regular
+import com.starception.submission.feature.prayertimes.FurtherReadingKind
+import com.starception.submission.feature.prayertimes.FurtherReadingListItem
 import com.starception.submission.feature.quran.QuranData
-import org.jetbrains.compose.resources.Font
 
 internal enum class HomeReadingKind { Quran, Hadith, Dua }
 internal fun homeReadingKind(target: DeenlyKnowledgeTarget): HomeReadingKind = when (target) {
@@ -47,21 +46,20 @@ internal fun homeReadingCitation(card: DeenlyKnowledgeCard): Pair<String, String
 @Composable
 internal fun HomeReadingRecommendations(
     cards: List<DeenlyKnowledgeCard>, preparing: Boolean,
+    page: Int = 0,
+    isScrolling: () -> Boolean = { false },
     modifier: Modifier = Modifier, onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
     if (cards.isEmpty() && !preparing) return
+    val quranLanguage = remember { SharedContentStore() }.quranTranslationLanguage().ifBlank { "ar" }
     val ink = MaterialTheme.colorScheme.onBackground
-    val headline = HomeTypography.reflection.copy(fontFamily = FontFamily(Font(Res.font.lora_regular)),
-        fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
-    val body = HomeTypography.body.copy(fontSize = 14.sp, lineHeight = 21.sp)
-    val density = LocalDensity.current
-    val textHeight = with(density) { headline.lineHeight.toDp() * 2 + body.lineHeight.toDp() * 2 + 7.dp }
-    val citationHeight = with(density) { 19.sp.toDp() }
+    var expandedReading by remember(page) { mutableStateOf<DeenlyKnowledgeTarget?>(null) }
     Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
         HorizontalDivider(color = ink.copy(alpha = .16f))
-        Text("Further reading", modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+        Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
             style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
-        for (card in cards) {
+        Column(Modifier.fillMaxWidth()) {
+        cards.forEachIndexed { index, card ->
             key(card.target) {
                 val title = when (val target = card.target) {
                     is DeenlyKnowledgeTarget.Surah -> QuranData.surahs
@@ -69,40 +67,40 @@ internal fun HomeReadingRecommendations(
                     is DeenlyKnowledgeTarget.FortressDua -> card.title.ifBlank { "Dua" }
                     else -> card.title.ifBlank { "Hadith" }
                 }
-                val (source, reference) = homeReadingCitation(card)
-                val excerpt = remember(card.sourceText) { homeEvidencePreview(card.sourceText, maxCharacters = null) }
-                Column(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(card) }.padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().height(citationHeight),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(source, modifier = Modifier.weight(1f), style = HomeTypography.caption, color = ink.copy(alpha = .70f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (reference != null) {
-                            Text(reference, modifier = Modifier.weight(1f), style = HomeTypography.caption, color = ink.copy(alpha = .70f),
-                                textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().height(textHeight),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(title, modifier = Modifier.weight(1f), style = headline, color = ink,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                                modifier = Modifier.padding(top = 2.dp).size(18.dp), tint = ink.copy(alpha = .47f))
-                        }
-                        Text(excerpt, modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                            style = body, color = ink.copy(alpha = .88f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                HorizontalDivider(color = ink.copy(alpha = .12f))
+                var readingVisible by remember { mutableStateOf(false) }
+                val passage = rememberFurtherReadingQuranPassage(card, quranLanguage, readingVisible, isScrolling)
+                val (source, reference) = if (passage != null && card.target is DeenlyKnowledgeTarget.Surah) {
+                    val raw = "${card.target.number}:${passage.ayahRange}"
+                    val localized = if (passage.languageCode == "bn") raw.map { char ->
+                        if (char in '0'..'9') '\u09e6' + (char - '0') else char
+                    }.joinToString("") else raw
+                    val notice = if (passage.languageCode == "en" && quranLanguage != "en") " · English" else ""
+                    (if (passage.languageCode == "bn") "কুরআন" else "Quran") to (localized + notice)
+                } else homeReadingCitation(card)
+                val excerpt = passage?.text ?: remember(card.sourceText) { homeEvidencePreview(card.sourceText, maxCharacters = null) }
+                FurtherReadingListItem(
+                    title = title,
+                    source = source,
+                    details = reference,
+                    excerpt = excerpt,
+                    kind = when (homeReadingKind(card.target)) {
+                        HomeReadingKind.Quran -> FurtherReadingKind.Quran
+                        HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
+                        HomeReadingKind.Dua -> FurtherReadingKind.Dua
+                    },
+                    modifier = Modifier.padding(bottom = if (index == cards.lastIndex) 0.dp else 12.dp)
+                        .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
+                    first = index == 0,
+                    last = index == cards.lastIndex,
+                    expanded = expandedReading == card.target,
+                    onExpandedChange = { open ->
+                        if (open) expandedReading = card.target
+                        else if (expandedReading == card.target) expandedReading = null
+                    },
+                    onOpen = { onOpen(card) },
+                )
             }
+        }
         }
         if (preparing && cards.isEmpty()) Text("Preparing recommendations…", modifier = Modifier.padding(vertical = 8.dp),
             style = HomeTypography.caption, color = ink.copy(alpha = .72f))

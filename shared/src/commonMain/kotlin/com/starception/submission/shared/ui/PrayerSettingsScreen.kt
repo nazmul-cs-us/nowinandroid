@@ -55,6 +55,7 @@ import com.starception.submission.prayer.model.PrayerNotificationPreferences
 import com.starception.submission.prayer.model.PrayerSettings
 import com.starception.submission.settings.ThemeSettingsState
 import com.starception.submission.settings.components.AboutSection
+import com.starception.submission.settings.components.AppGuideSettings
 import com.starception.submission.settings.components.AppearanceSection
 import com.starception.submission.settings.components.PrayerFocusGuide
 import com.starception.submission.settings.components.NotificationsSection
@@ -391,6 +392,8 @@ fun PrayerSettingsScreen(
                             )
                         }
                     }
+
+                    AppGuideSettings(onShowWalkthrough = onBack)
 
                     SettingsSection(
                         title = "About",

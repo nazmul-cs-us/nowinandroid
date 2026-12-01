@@ -78,6 +78,7 @@ struct FamilyView: View {
     @State private var password = ""
     #endif
     @State private var showGuideTip = false
+    @State private var guideInviteFrame: CGRect = .zero
     @State private var invitation = ""
     @State private var search = ""
     @State private var passwordVisible = false
@@ -140,19 +141,24 @@ struct FamilyView: View {
             .overlay(alignment: .bottom) {
                 if store.signedIn {
                     VStack(spacing: 8) {
-                        if showGuideTip && store.chatPeer == nil && store.call == nil {
-                            inviteGuideTip
-                        }
                         FamilyFeatureBar(
                             directory: directory, unread: store.unreadCount,
                             contacts: { directory = true; invitations = false },
                             chats: { directory = false; invitations = false },
-                            invite: { showGuideTip = false; inviting = true },
+                            invite: { dismissInviteGuide(); inviting = true },
                             alerts: { inbox = true; store.acknowledgeNotifications() },
                             settings: { settings = true },
-                            highlightInvite: showGuideTip && store.chatPeer == nil && store.call == nil
+                            highlightInvite: false
                         )
                     }
+                }
+            }
+            .coordinateSpace(name: "familyGuide")
+            .onPreferenceChange(FamilyGuideAnchorKey.self) { guideInviteFrame = $0 }
+            .overlay {
+                if showGuideTip && store.chatPeer == nil && store.call == nil && !guideInviteFrame.isEmpty {
+                    FamilyGuideOverlay(target: guideInviteFrame, colors: colors, onDismiss: dismissInviteGuide)
+                        .transition(.opacity)
                 }
             }
         }
@@ -205,29 +211,12 @@ struct FamilyView: View {
         let defaults = UserDefaults.standard
         let enabled = defaults.object(forKey: "deenly_guide_tips_enabled") == nil || defaults.bool(forKey: "deenly_guide_tips_enabled")
         showGuideTip = store.signedIn && store.call == nil && store.chatPeer == nil &&
-            enabled && !defaults.bool(forKey: "deenly_guide_tip_seen_FAMILY")
-        if showGuideTip { defaults.set(true, forKey: "deenly_guide_tip_seen_FAMILY") }
+            enabled && !defaults.bool(forKey: "deenly_walkthrough_v2_seen_FAMILY_INVITE")
     }
 
-    private var inviteGuideTip: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "heart").foregroundStyle(colors.accent)
-                .frame(width: 36, height: 36).background(colors.field, in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Family").font(.subheadline.weight(.semibold))
-                Text("Tap + to invite a family member. You can chat or call after they accept.")
-                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Button { showGuideTip = false } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44)
-            }.accessibilityLabel("Dismiss tip")
-        }
-        .padding(14).foregroundStyle(colors.ink).tint(colors.accent)
-        .background(colors.panel, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(colors.muted.opacity(0.24)))
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-        .frame(maxWidth: 460).padding(.horizontal, 16)
+    private func dismissInviteGuide() {
+        UserDefaults.standard.set(true, forKey: "deenly_walkthrough_v2_seen_FAMILY_INVITE")
+        withAnimation(.easeInOut(duration: 0.3)) { showGuideTip = false }
     }
 
     private var contactHeader: some View {
@@ -1381,6 +1370,9 @@ private struct FamilyFeatureBar: View {
                     .frame(width: 64, height: 64).background(colors.tertiary, in: Circle())
             }
             .accessibilityLabel("Invite a member")
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: FamilyGuideAnchorKey.self, value: proxy.frame(in: .named("familyGuide")))
+            })
             .overlay {
                 if highlightInvite {
                     ZStack {
@@ -1415,5 +1407,76 @@ private struct FamilyInviteRipple: View {
             .task {
                 withAnimation(.easeOut(duration: 0.95)) { expanded = true }
             }
+    }
+}
+
+
+private struct FamilyGuideAnchorKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if !next.isEmpty { value = next }
+    }
+}
+
+private struct FamilyGuideOverlay: View {
+    let target: CGRect
+    let colors: FamilyColors
+    let onDismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let bounds = CGRect(origin: .zero, size: geometry.size)
+            let hole = target.insetBy(dx: -6, dy: -6).intersection(bounds)
+            let barriers = [
+                CGRect(x: 0, y: 0, width: bounds.width, height: max(0, hole.minY)),
+                CGRect(x: 0, y: hole.maxY, width: bounds.width, height: max(0, bounds.height - hole.maxY)),
+                CGRect(x: 0, y: hole.minY, width: max(0, hole.minX), height: hole.height),
+                CGRect(x: hole.maxX, y: hole.minY, width: max(0, bounds.width - hole.maxX), height: hole.height),
+            ]
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.addRect(bounds)
+                    path.addRoundedRect(in: hole, cornerSize: CGSize(width: 24, height: 24))
+                }.fill(.black.opacity(0.64), style: FillStyle(eoFill: true))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                RoundedRectangle(cornerRadius: 24).strokeBorder(colors.accent.opacity(0.9), lineWidth: 2)
+                    .frame(width: hole.width, height: hole.height)
+                    .position(x: hole.midX, y: hole.midY).allowsHitTesting(false).accessibilityHidden(true)
+                ForEach(0..<barriers.count, id: \.self) { index in
+                    let rect = barriers[index]
+                    Color.clear.frame(width: rect.width, height: rect.height).contentShape(Rectangle())
+                        .onTapGesture { }.position(x: rect.midX, y: rect.midY).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Label("1 of 1", systemImage: "heart").font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(colors.field, in: Capsule())
+                        Spacer()
+                        Button("Skip", action: onDismiss).accessibilityIdentifier("appGuideTipDismiss")
+                    }
+                    Capsule().fill(colors.accent).frame(height: 3)
+                    Text("Connect with family").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text("Tap + to invite a family member. You can chat or call after they accept.")
+                        .font(.body).foregroundStyle(colors.muted).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button("Done", action: onDismiss).buttonStyle(.borderedProminent)
+                            .frame(minHeight: 48).accessibilityIdentifier("appGuideNext")
+                    }
+                }
+                .padding(20).foregroundStyle(colors.ink).tint(colors.accent)
+                .frame(width: min(360, max(0, geometry.size.width - 32)))
+                .background(colors.panel, in: RoundedRectangle(cornerRadius: 24))
+                .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
+                .position(x: bounds.midX, y: max(160, hole.minY - 156))
+                .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+                .accessibilityIdentifier("appGuideTip")
+            }.opacity(appeared ? 1 : 0)
+                .onAppear { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { appeared = true } }
+        }
     }
 }

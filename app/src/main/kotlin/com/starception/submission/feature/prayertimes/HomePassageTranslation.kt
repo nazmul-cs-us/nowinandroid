@@ -200,3 +200,42 @@ private fun quranPreviewReference(surah: Int, ayahs: String, language: String): 
 internal fun String.toBengaliReferenceDigits(): String = map { char ->
     if (char in '0'..'9') ('\u09e6'.code + (char - '0')).toChar() else char
 }.joinToString("")
+
+/** Expand Further Reading's selected ayah using its existing local translation. */
+@Composable
+internal fun rememberFurtherReadingQuranPassage(
+    target: NowNudgeKnowledgeTarget,
+    language: String,
+    visible: Boolean,
+    isScrolling: () -> Boolean,
+): QuranReadingPassage? {
+    val ayah = target as? NowNudgeKnowledgeTarget.QuranAyah ?: return null
+    return key(ayah, language) {
+        val context = LocalContext.current.applicationContext
+        val latestVisible by rememberUpdatedState(visible)
+        val latestScrolling by rememberUpdatedState(isScrolling)
+        produceState<QuranReadingPassage?>(null, context) {
+            snapshotFlow { latestVisible }.first { it }
+            val passage = withContext(Dispatchers.IO) {
+                loadFurtherReadingQuranPassage(context, ayah.surahNumber, ayah.ayahNumber, language)
+            }
+            if (passage != null) {
+                awaitHomeLayoutIdle(latestScrolling)
+                value = passage
+            }
+        }.value
+    }
+}
+
+internal fun loadFurtherReadingQuranPassage(
+    context: Context,
+    surah: Int,
+    firstAyah: Int,
+    language: String,
+): QuranReadingPassage? {
+    for (code in listOf(language.ifBlank { "ar" }, "en").distinct()) {
+        val verses = readLocalQuranVerses(context, code, surah, firstAyah..firstAyah + 3)
+        selectQuranReadingPassage(verses, firstAyah, code)?.let { return it }
+    }
+    return null
+}

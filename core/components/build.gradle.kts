@@ -35,6 +35,7 @@ android {
 
 kotlin {
     sourceSets {
+        androidMain.dependencies { implementation(libs.androidx.activity.compose) }
         commonMain.dependencies {
             api(projects.core.theme)
             api(projects.core.images)

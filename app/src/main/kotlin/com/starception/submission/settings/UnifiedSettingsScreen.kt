@@ -87,6 +87,7 @@ import com.starception.submission.settings.components.DeveloperSettingsSection
 import com.starception.submission.settings.components.NotificationsSection
 import com.starception.submission.settings.components.PrayerTimesSection
 import com.starception.submission.settings.components.SettingsSection
+import com.starception.submission.settings.components.AppGuideSettings
 import com.starception.submission.settings.components.TravelDuaSection
 import com.starception.submission.settings.components.TtsSettingsSection
 import com.starception.submission.settings.components.VoiceSettingsSection
@@ -135,8 +136,8 @@ fun UnifiedSettingsScreen(
             put("tts", 9)
             put("salah", 10)
             put("content", 12)
-            put("about", 13)
-            put("developer", 14)
+            put("about", 14)
+            put("developer", 15)
         }
     }
     var skipInitialExpandScroll by remember { mutableStateOf(true) }
@@ -510,6 +511,8 @@ fun UnifiedSettingsScreen(
                         }
 
                     // About Section
+                    item { AppGuideSettings(onShowWalkthrough = onBackClick) }
+
                     item {
                         SettingsSection(
                             title = "About",
