@@ -72,7 +72,7 @@ struct FamilyView: View {
     @Environment(\.dismiss) private var dismiss
     #if DEBUG
     @State private var account = FamilyEndpoint().iosTestAccount
-    @State private var password = "1234567812345678"
+    @State private var password = "12345678"
     #else
     @State private var account = ""
     @State private var password = ""
@@ -296,8 +296,13 @@ struct FamilyView: View {
                             Text(Date(timeIntervalSince1970: Double(last.createdAt) / 1000), style: .time).font(.system(size: 10)).foregroundStyle(colors.muted)
                         }
                         if summary.unread > 0 {
-                            Text("\(min(99, summary.unread))").font(.system(size: 10, weight: .semibold)).foregroundStyle(colors.onButton)
-                                .padding(6).background(colors.accent, in: Capsule())
+                            Text("\(min(99, summary.unread))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color(red: 28/255, green: 57/255, blue: 50/255))
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 9).padding(.vertical, 2)
+                                .background(Color(red: 243/255, green: 211/255, blue: 171/255), in: Capsule())
+                                .accessibilityLabel("\(summary.unread) unread messages")
                         }
                     }
                 }
@@ -1358,10 +1363,8 @@ private struct FamilyFeatureBar: View {
                 Spacer(minLength: 0)
                 barButton("bubble.left", title: "Family chats", active: !directory, action: chats)
                 Spacer().frame(width: 80)
-                ZStack(alignment: .topTrailing) {
-                    barButton("bell", title: "Family notifications", active: false, action: alerts)
-                    if unread > 0 { Text("\(min(unread, 99))").font(.system(size: 9, weight: .bold)).foregroundStyle(colors.onButton).padding(3).background(colors.accent, in: Capsule()) }
-                }
+                barButton("bell", title: "Family notifications", active: false, badgeCount: unread, action: alerts)
+                    .accessibilityValue(unread > 0 ? "\(unread) unread notifications" : "No unread notifications")
                 Spacer(minLength: 0)
                 barButton("gearshape", title: "Family settings", active: false, action: settings)
             }.padding(.horizontal, 24).padding(.top, 24).frame(height: 92)
@@ -1388,8 +1391,29 @@ private struct FamilyFeatureBar: View {
             }
         }.frame(maxWidth: .infinity).background(colors.panel.ignoresSafeArea(edges: .bottom))
     }
-    private func barButton(_ symbol: String, title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(colors.accent.opacity(active ? 1 : 0.4)).frame(width: 44, height: 44) }
+    private func barButton(_ symbol: String, title: String, active: Bool, badgeCount: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 22))
+                .foregroundStyle(colors.accent.opacity(active ? 1 : symbol == "bell" || symbol == "gearshape" ? 0.55 : 0.35))
+                .frame(width: 24, height: 24)
+                .overlay(alignment: .topTrailing) {
+                    if badgeCount > 0 {
+                        Text("\(min(badgeCount, 99))")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(colors.onError)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(colors.error, in: Capsule())
+                            .offset(x: 6, y: -5)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 44, height: 44)
+        }
             .accessibilityLabel(title)
     }
 }

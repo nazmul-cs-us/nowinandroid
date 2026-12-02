@@ -214,9 +214,8 @@ final class SettingsParityUITests: XCTestCase {
 
         // 3. Today's reading → the passage preview.
         launchExpanded(2)
-        let passage = NSPredicate(format: "label BEGINSWITH %@", "SURAH ")
         XCTAssertTrue(
-            app.staticTexts.matching(passage).firstMatch.waitForExistence(timeout: 30),
+            app.staticTexts["todayQuranSurahName"].waitForExistence(timeout: 30),
             "Reading preview stage did not appear"
         )
         attach("expanded-reading-preview")

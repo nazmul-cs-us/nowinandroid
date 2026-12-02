@@ -69,6 +69,7 @@ internal fun MushafPagerView(
     showTranslation: Boolean,
     textAlignment: String,
     showBismillah: Boolean = false,
+    embedded: Boolean = false,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>? = null,
     openingContent: (@Composable () -> Unit)? = null,
     requestedPage: Int = 1,
@@ -99,6 +100,7 @@ internal fun MushafPagerView(
         ) { index ->
             MushafPageView(
                 page = pages[index],
+                embedded = embedded,
                 arabicFont = arabicFont,
                 arabicFontSize = arabicFontSize,
                 showTranslation = showTranslation,
@@ -115,6 +117,7 @@ internal fun MushafPagerView(
 @Composable
 private fun MushafPageView(
     page: MushafPage,
+    embedded: Boolean,
     arabicFont: String,
     arabicFontSize: Float,
     showTranslation: Boolean,
@@ -137,16 +140,17 @@ private fun MushafPageView(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     fontFamily = QuranArabicFonts.fontFamily(arabicFont),
-                    fontSize = (arabicFontSize * 1.3f).sp,
+                    fontSize = (arabicFontSize * if (embedded) 0.75f else 1.3f).sp,
                     lineHeight = (arabicFontSize * 1.55f).sp,
                     textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (embedded) Color.White else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
         item(key = "flow") {
             MushafPageFlow(
                 page = page,
+                embedded = embedded,
                 arabicFont = arabicFont,
                 arabicFontSize = arabicFontSize,
                 showTranslation = showTranslation,
@@ -161,6 +165,7 @@ private fun MushafPageView(
 @Composable
 private fun MushafPageFlow(
     page: MushafPage,
+    embedded: Boolean,
     arabicFont: String,
     arabicFontSize: Float,
     showTranslation: Boolean,
@@ -170,9 +175,11 @@ private fun MushafPageFlow(
     val fontFamily = QuranArabicFonts.fontFamily(arabicFont)
     val chipIdPrefix = "ayah-marker-${page.page}-"
     val colors = MaterialTheme.colorScheme
-    val translationColor = colors.onSurfaceVariant
-    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, colors.surface) {
-        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, colors.surface)
+    val translationColor = if (embedded) Color.White.copy(alpha = .78f) else colors.onSurfaceVariant
+    val textColor = if (embedded) Color.White else colors.onSurface
+    val surfaceColor = if (embedded) Color.Black else colors.surface
+    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor) {
+        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor)
     }
     Box(
         modifier = Modifier
@@ -183,7 +190,8 @@ private fun MushafPageFlow(
             Text(
                 text = annotated,
                 modifier = Modifier.fillMaxWidth(),
-                color = colors.onSurface,
+                color = textColor,
+                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Rtl),
                 fontFamily = fontFamily,
                 fontSize = arabicFontSize.sp,
                 lineHeight = (arabicFontSize * 1.55f).sp,

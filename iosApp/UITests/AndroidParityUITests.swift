@@ -8,10 +8,10 @@ final class AndroidParityUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--expand-insight=2"]
         app.launch()
-        let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "SURAH ")).firstMatch
+        let heading = app.staticTexts["todayQuranSurahName"]
         XCTAssertTrue(heading.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(app.buttons["Collapse insight"].exists, app.debugDescription)
-        let passageCount = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+ AYAT$")).firstMatch
+        let passageCount = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[0-9]+ · [0-9]+ AYAT$")).firstMatch
         XCTAssertTrue(passageCount.waitForExistence(timeout: 30), app.debugDescription)
         let page = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^Page [0-9]+ of [0-9]+$")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30), app.debugDescription)

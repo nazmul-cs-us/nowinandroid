@@ -455,8 +455,12 @@ internal fun HomeReflectionPrompt(
     val dragState = rememberDraggableState { dragDistance += it }
     val ink = if (onDarkCover) Color.White else MaterialTheme.colorScheme.onBackground
     val haptics = LocalHapticFeedback.current
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (exploreExpanded) 180f else 0f,
+    val arrowProgress by animateFloatAsState(
+        targetValue = if (exploreExpanded) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
         label = "homeExploreDividerArrow",
     )
     Column(
@@ -483,7 +487,13 @@ internal fun HomeReflectionPrompt(
                     onExploreToggle()
                 },
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = (-8).dp)
-                    .testTag("homeExploreDividerToggle"),
+                    .testTag("homeExploreDividerToggle")
+                    .graphicsLayer {
+                        val stretch = kotlin.math.sin(arrowProgress.coerceIn(0f, 1f) * kotlin.math.PI).toFloat()
+                        scaleX = 1f + .08f * stretch
+                        scaleY = 1f - .06f * stretch
+                        translationY = 3.dp.toPx() * stretch
+                    },
             ) {
                 Box(
                     Modifier.width(40.dp).height(40.dp)
@@ -496,7 +506,7 @@ internal fun HomeReflectionPrompt(
                             if (exploreExpanded) R.string.home_options_collapse else R.string.home_options_expand,
                         ),
                         tint = Color.White,
-                        modifier = Modifier.graphicsLayer { rotationZ = arrowRotation },
+                        modifier = Modifier.graphicsLayer { rotationZ = 180f * arrowProgress },
                     )
                 }
             }

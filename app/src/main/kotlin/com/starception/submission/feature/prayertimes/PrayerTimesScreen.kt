@@ -115,6 +115,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -3118,6 +3120,7 @@ fun PrayerTimesScreen(
                 val homeFeed = homeFeedPalette(MaterialTheme.colorScheme)
                 var coverPage by rememberSaveable { mutableIntStateOf(0) }
                 var exploreExpanded by rememberSaveable { mutableStateOf(false) }
+                BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
                     HomePageRecommendationStore(screenContext.applicationContext)
@@ -3720,7 +3723,6 @@ fun PrayerTimesScreen(
                                                         }
                                                     },
                                                     onDailyReadingRetry = dailyReadingPlayer::retryDownload,
-                                                    onDailyReadingSeek = dailyReadingPlayer::seekTo,
                                                     getCurrentActivity = {
                                                         try {
                                                             com.starception.submission.util.ActivityTracker.getCurrentActivity()
@@ -4163,7 +4165,6 @@ fun PrayerTimesScreen(
                                                     }
                                                 },
                                                 onDailyReadingRetry = dailyReadingPlayer::retryDownload,
-                                                onDailyReadingSeek = dailyReadingPlayer::seekTo,
                                                 getCurrentActivity = {
                                                     // Get current activity from ActivityTracker
                                                     try {
@@ -4277,34 +4278,918 @@ fun PrayerTimesScreen(
                                                 modelAvailable = homeModelAvailable,
                                                 onSwipePage = { coverPage = it },
                                                 exploreContent = {
-                                                    HomeArtworkRail(
-                                                        focusedPage = coverPage,
-                                                        useNightArtwork = prayerArtworkNight,
-                                                        bottomClearance = navigationClearance + 16.dp,
+                                                    PrayerScheduleReveal(
                                                         expanded = exploreExpanded,
-                                                        onExpandedChange = { exploreExpanded = it },
-                                                    ) { card, source ->
-                                                        if (morphRequest != null || insightTileExpanded) return@HomeArtworkRail
-                                                        if (source.width > 0f && restingInsightTopInWindowPx.isFinite()) {
-                                                            val top = restingInsightTopInWindowPx
-                                                                .coerceAtLeast(0f)
-                                                            val left = 0f
-                                                            val width = with(morphDensity) { configuration.screenWidthDp.dp.toPx() }
-                                                            val height = with(morphDensity) { portraitImmersiveInsightHeight.toPx() }
-                                                            morphToken++
-                                                            morphReversing = false
-                                                            morphVisible = true
-                                                            morphOpened = false
-                                                            morphRequest = ArtworkMorphRequest(
-                                                                card = card,
-                                                                from = source,
-                                                                to = androidx.compose.ui.geometry.Rect(left, top, left + width, top + height),
-                                                                token = morphToken,
-                                                                sourceScroll = portraitScrollState.value,
-                                                            )
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.fillMaxWidth()
+                                                                .padding(top = 24.dp)
+                                                                .testTag("homeExpandedPrayerSchedule"),
+                                                            verticalArrangement = Arrangement.Top,
+                                                        ) {
+                                                                // Treat adjustment guidance as part of the prayer section
+                                                                // header instead of a separate dashboard banner.
+                                                                Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .onSizeChanged { prayerHeaderHeightPx = it.height }
+                                                                    .padding(top = 4.dp, bottom = 4.dp),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Column(
+                                                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = "Prayer times",
+                                                                        style = HomeTypography.section,
+                                                                        color = MaterialTheme.colorScheme.onBackground,
+                                                                        fontWeight = FontWeight.Medium,
+                                                                    )
+                                                                    Text(
+                                                                        text = "Today’s schedule",
+                                                                        style = HomeTypography.caption,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    )
+                                                                }
+
+                                                                PrayerHeaderAction(
+                                                                    active = prayerTimeEditMode,
+                                                                    onClick = {
+                                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                        if (prayerTimeEditMode) {
+                                                                            revealedPrayerCard = null
+                                                                            currentEditingTile = null
+                                                                            prayerTimeEditMode = false
+                                                                        } else {
+                                                                            prayerTimeEditMode = true
+                                                                        }
+                                                                    },
+                                                                )
+                                                            }
+
+                                                            // Expandable prayer layout - smart default view with expand option
+                                                            // The tile height participates in the shared dashboard
+                                                            // transition above, keeping every moving element synchronized.
+
+                                                            // Get next 6 prayers in circular chronological order
+                                                            // All 6 items (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha) are included
+                                                            // Shows next 4 when collapsed, next 6 when expanded
+                                                            val orderedPrayers = remember(currentTime, prayerTimes) {
+                                                                val result = mutableListOf<String>()
+
+                                                                // Define all 6 prayers in chronological order
+                                                                val allPrayersList = prayerTimes?.let { times ->
+                                                                    listOf(
+                                                                        "Fajr" to times.fajr,
+                                                                        "Sunrise" to times.sunrise,
+                                                                        "Dhuhr" to times.dhuhr,
+                                                                        "Asr" to times.asr,
+                                                                        "Maghrib" to times.maghrib,
+                                                                        "Isha" to times.isha,
+                                                                    )
+                                                                } ?: emptyList()
+
+                                                                if (allPrayersList.isNotEmpty()) {
+                                                                    // Find the current prayer (last prayer that has passed)
+                                                                    val currentPrayerIndex = allPrayersList
+                                                                        .indexOfLast { it.second.isBefore(currentTime) || it.second == currentTime }
+
+                                                                    if (currentPrayerIndex != -1) {
+                                                                        // Found current prayer - start from there and show next 6 prayers in circular order
+                                                                        for (i in 0 until 6) {
+                                                                            val index = (currentPrayerIndex + i) % allPrayersList.size
+                                                                            result.add(allPrayersList[index].first)
+                                                                        }
+                                                                    } else {
+                                                                        // No prayer has passed yet (very early morning before Fajr) - start from Fajr
+                                                                        result.addAll(allPrayersList.map { it.first })
+                                                                    }
+                                                                }
+
+                                                                result
+                                                            }
+
+                                                            // First row: First 2 prayers from ordered list (most relevant)
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                            ) {
+                                                                // First prayer tile
+                                                                if (orderedPrayers.isNotEmpty()) {
+                                                                    InteractivePrayerCard(
+                                                                        prayerName = orderedPrayers[0],
+                                                                        currentEditingTile = currentEditingTile,
+                                                                        onEditingTileChange = { currentEditingTile = it },
+                                                                        currentOffset = when (orderedPrayers[0]) {
+                                                                            "Fajr" -> storedOffsets.fajr
+                                                                            "Sunrise" -> storedOffsets.sunrise
+                                                                            "Dhuhr" -> storedOffsets.dhuhr
+                                                                            "Asr" -> storedOffsets.asr
+                                                                            "Maghrib" -> storedOffsets.maghrib
+                                                                            "Isha" -> storedOffsets.isha
+                                                                            else -> 0
+                                                                        },
+                                                                        notificationEnabled = when (orderedPrayers[0]) {
+                                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                            else -> true
+                                                                        },
+                                                                        onNotificationToggle = { enabled ->
+                                                                            togglePrayerNotificationAndUpdate(orderedPrayers[0], enabled)
+                                                                        },
+                                                                        modifier = Modifier
+                                                                            .weight(1f)
+                                                                            .height(prayerRowHeight),
+                                                                        onShowPopup = { prayerName ->
+                                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                            popupDialState = prayerName
+                                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                        },
+                                                                        suggestion = getSuggestionFor(orderedPrayers[0]),
+                                                                        onApplySuggestion = applySuggestion,
+                                                                        isRevealed = revealedPrayerCard == orderedPrayers[0],
+                                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[0] else null },
+                                                                    )
+                                                                }
+
+                                                                // Second prayer tile
+                                                                if (orderedPrayers.size > 1) {
+                                                                    InteractivePrayerCard(
+                                                                        prayerName = orderedPrayers[1],
+                                                                        currentEditingTile = currentEditingTile,
+                                                                        onEditingTileChange = { currentEditingTile = it },
+                                                                        currentOffset = when (orderedPrayers[1]) {
+                                                                            "Fajr" -> storedOffsets.fajr
+                                                                            "Sunrise" -> storedOffsets.sunrise
+                                                                            "Dhuhr" -> storedOffsets.dhuhr
+                                                                            "Asr" -> storedOffsets.asr
+                                                                            "Maghrib" -> storedOffsets.maghrib
+                                                                            "Isha" -> storedOffsets.isha
+                                                                            else -> 0
+                                                                        },
+                                                                        notificationEnabled = when (orderedPrayers[1]) {
+                                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                            else -> true
+                                                                        },
+                                                                        onNotificationToggle = { enabled ->
+                                                                            togglePrayerNotificationAndUpdate(orderedPrayers[1], enabled)
+                                                                        },
+                                                                        modifier = Modifier
+                                                                            .weight(1f)
+                                                                            .height(prayerRowHeight),
+                                                                        onShowPopup = { prayerName ->
+                                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                            popupDialState = prayerName
+                                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                        },
+                                                                        suggestion = getSuggestionFor(orderedPrayers[1]),
+                                                                        onApplySuggestion = applySuggestion,
+                                                                        isRevealed = revealedPrayerCard == orderedPrayers[1],
+                                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[1] else null },
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            // Second row: Remaining 2 prayers from ordered list.
+                                                            // Collapses with the same expressive curve as the
+                                                            // expandable section while an Insight tile is enlarged,
+                                                            // handing its height to the carousel above.
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(tileHeight * secondaryPrayerRowProgress)
+                                                                    .graphicsLayer {
+                                                                        alpha = secondaryPrayerRowProgress
+                                                                        clip = true
+                                                                    },
+                                                            ) {
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize(),
+                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                            ) {
+                                                                // Third prayer tile
+                                                                if (orderedPrayers.size > 2) {
+                                                                    InteractivePrayerCard(
+                                                                        prayerName = orderedPrayers[2],
+                                                                        currentEditingTile = currentEditingTile,
+                                                                        onEditingTileChange = { currentEditingTile = it },
+                                                                        currentOffset = when (orderedPrayers[2]) {
+                                                                            "Fajr" -> storedOffsets.fajr
+                                                                            "Sunrise" -> storedOffsets.sunrise
+                                                                            "Dhuhr" -> storedOffsets.dhuhr
+                                                                            "Asr" -> storedOffsets.asr
+                                                                            "Maghrib" -> storedOffsets.maghrib
+                                                                            "Isha" -> storedOffsets.isha
+                                                                            else -> 0
+                                                                        },
+                                                                        notificationEnabled = when (orderedPrayers[2]) {
+                                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                            else -> true
+                                                                        },
+                                                                        onNotificationToggle = { enabled ->
+                                                                            togglePrayerNotificationAndUpdate(orderedPrayers[2], enabled)
+                                                                        },
+                                                                        modifier = Modifier
+                                                                            .weight(1f)
+                                                                            .fillMaxHeight(),
+                                                                        onShowPopup = { prayerName ->
+                                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                            popupDialState = prayerName
+                                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                        },
+                                                                        suggestion = getSuggestionFor(orderedPrayers[2]),
+                                                                        onApplySuggestion = applySuggestion,
+                                                                        isRevealed = revealedPrayerCard == orderedPrayers[2],
+                                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[2] else null },
+                                                                    )
+                                                                }
+
+                                                                // Fourth prayer tile
+                                                                if (orderedPrayers.size > 3) {
+                                                                    InteractivePrayerCard(
+                                                                        prayerName = orderedPrayers[3],
+                                                                        currentEditingTile = currentEditingTile,
+                                                                        onEditingTileChange = { currentEditingTile = it },
+                                                                        currentOffset = when (orderedPrayers[3]) {
+                                                                            "Fajr" -> storedOffsets.fajr
+                                                                            "Sunrise" -> storedOffsets.sunrise
+                                                                            "Dhuhr" -> storedOffsets.dhuhr
+                                                                            "Asr" -> storedOffsets.asr
+                                                                            "Maghrib" -> storedOffsets.maghrib
+                                                                            "Isha" -> storedOffsets.isha
+                                                                            else -> 0
+                                                                        },
+                                                                        notificationEnabled = when (orderedPrayers[3]) {
+                                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                            else -> true
+                                                                        },
+                                                                        onNotificationToggle = { enabled ->
+                                                                            togglePrayerNotificationAndUpdate(orderedPrayers[3], enabled)
+                                                                        },
+                                                                        modifier = Modifier
+                                                                            .weight(1f)
+                                                                            .fillMaxHeight(),
+                                                                        onShowPopup = { prayerName ->
+                                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                            popupDialState = prayerName
+                                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                        },
+                                                                        suggestion = getSuggestionFor(orderedPrayers[3]),
+                                                                        onApplySuggestion = applySuggestion,
+                                                                        isRevealed = revealedPrayerCard == orderedPrayers[3],
+                                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[3] else null },
+                                                                    )
+                                                                }
+                                                            }
+                                                            }
+
+                                                            if (showAllPrayers || rowLayout.rows >= 3) {
+                                                                Row(
+                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                                ) {
+                                                                    // Fifth prayer with staggered entrance animation
+                                                                    if (orderedPrayers.size > 4) {
+                                                                        InteractivePrayerCard(
+                                                                            prayerName = orderedPrayers[4],
+                                                                            currentEditingTile = currentEditingTile,
+                                                                            onEditingTileChange = { currentEditingTile = it },
+                                                                            currentOffset = when (orderedPrayers[4]) {
+                                                                                "Fajr" -> storedOffsets.fajr
+                                                                                "Sunrise" -> storedOffsets.sunrise
+                                                                                "Dhuhr" -> storedOffsets.dhuhr
+                                                                                "Asr" -> storedOffsets.asr
+                                                                                "Maghrib" -> storedOffsets.maghrib
+                                                                                "Isha" -> storedOffsets.isha
+                                                                                else -> 0
+                                                                            },
+                                                                            notificationEnabled = when (orderedPrayers[4]) {
+                                                                                "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                                "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                                "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                                "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                                "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                                else -> true
+                                                                            },
+                                                                            onNotificationToggle = { enabled ->
+                                                                                togglePrayerNotificationAndUpdate(orderedPrayers[4], enabled)
+                                                                            },
+                                                                            modifier = Modifier
+                                                                                .weight(1f)
+                                                                                .height(tileHeight),
+                                                                            onShowPopup = { prayerName ->
+                                                                                android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                                popupDialState = prayerName
+                                                                                android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                            },
+                                                                            suggestion = getSuggestionFor(orderedPrayers[4]),
+                                                                            onApplySuggestion = applySuggestion,
+                                                                            isRevealed = revealedPrayerCard == orderedPrayers[4],
+                                                                            onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[4] else null },
+                                                                        )
+                                                                    }
+
+                                                                    // Sixth prayer with staggered entrance animation
+                                                                    if (orderedPrayers.size > 5) {
+                                                                        InteractivePrayerCard(
+                                                                            prayerName = orderedPrayers[5],
+                                                                            currentEditingTile = currentEditingTile,
+                                                                            onEditingTileChange = { currentEditingTile = it },
+                                                                            currentOffset = when (orderedPrayers[5]) {
+                                                                                "Fajr" -> storedOffsets.fajr
+                                                                                "Sunrise" -> storedOffsets.sunrise
+                                                                                "Dhuhr" -> storedOffsets.dhuhr
+                                                                                "Asr" -> storedOffsets.asr
+                                                                                "Maghrib" -> storedOffsets.maghrib
+                                                                                "Isha" -> storedOffsets.isha
+                                                                                else -> 0
+                                                                            },
+                                                                            notificationEnabled = when (orderedPrayers[5]) {
+                                                                                "Fajr" -> notificationPreferences.fajrNotificationEnabled
+                                                                                "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
+                                                                                "Asr" -> notificationPreferences.asrNotificationEnabled
+                                                                                "Maghrib" -> notificationPreferences.maghribNotificationEnabled
+                                                                                "Isha" -> notificationPreferences.ishaNotificationEnabled
+                                                                                else -> true
+                                                                            },
+                                                                            onNotificationToggle = { enabled ->
+                                                                                togglePrayerNotificationAndUpdate(orderedPrayers[5], enabled)
+                                                                            },
+                                                                            modifier = Modifier
+                                                                                .weight(1f)
+                                                                                .height(tileHeight),
+                                                                            onShowPopup = { prayerName ->
+                                                                                android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
+                                                                                popupDialState = prayerName
+                                                                                android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
+                                                                            },
+                                                                            suggestion = getSuggestionFor(orderedPrayers[5]),
+                                                                            onApplySuggestion = applySuggestion,
+                                                                            isRevealed = revealedPrayerCard == orderedPrayers[5],
+                                                                            onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[5] else null },
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            // Keep the toggle and location in one layout so the card can travel,
+                                                            // resize and round into the floating pin instead of cross-fading
+                                                            // between two unrelated components.
+                                                            BoxWithConstraints(
+                                                                modifier = Modifier.fillMaxWidth().onSizeChanged { homeFooterHeightPx = it.height },
+                                                            ) {
+                                                                // Use the same location-to-pin morph for Show All and for
+                                                                // reclaiming space while the insight grows above two prayer rows.
+                                                                val locationTransition = updateTransition(
+                                                                    targetState = collapseLocation,
+                                                                    label = "homeLocationCompaction",
+                                                                )
+                                                                val locationControlHeight by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationControlHeight",
+                                                                ) { expanded ->
+                                                                    if (expanded) 40.dp else 92.dp
+                                                                }
+                                                                val locationCardWidth by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationCardWidth",
+                                                                ) { expanded ->
+                                                                    if (expanded) 40.dp else maxWidth
+                                                                }
+                                                                val locationCardHeight by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationCardHeight",
+                                                                ) { expanded ->
+                                                                    if (expanded) 40.dp else 52.dp
+                                                                }
+                                                                val locationCardOffsetY by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationCardOffsetY",
+                                                                ) { expanded ->
+                                                                    // In the resting layout the Show All control starts at 2dp
+                                                                    // and ends at 34dp. A 36dp card offset leaves a compact 2dp
+                                                                    // gap, returning 4dp below the location card for navigation
+                                                                    // clearance without changing the dashboard's total height.
+                                                                    if (expanded) 0.dp else 36.dp
+                                                                }
+                                                                val locationCardEndInset by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationCardEndInset",
+                                                                ) { expanded ->
+                                                                    if (expanded) 12.dp else 0.dp
+                                                                }
+                                                                val locationCardCornerRadius by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationCardCornerRadius",
+                                                                ) { expanded ->
+                                                                    if (expanded) 20.dp else 16.dp
+                                                                }
+                                                                val locationMarkerInset by locationTransition.animateDp(
+                                                                    transitionSpec = {
+                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
+                                                                    },
+                                                                    label = "locationMarkerInset",
+                                                                ) { expanded ->
+                                                                    // 9dp centers a 22dp marker in the 40dp floating surface.
+                                                                    if (expanded) 9.dp else 14.dp
+                                                                }
+                                                                val locationCardShape = RoundedCornerShape(locationCardCornerRadius)
+
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(locationControlHeight),
+                                                                ) {
+                                                                    NiaTextButton(
+                                                                        onClick = {
+                                                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                            // One state starts (or reverses) the prayer-row expansion,
+                                                                            // dashboard scroll and location morph on the same frame.
+                                                                            // While an Insight tile is enlarged, the schedule needs
+                                                                            // that tile's space: fold the tile down first so the
+                                                                            // expansion is genuinely visible.
+                                                                            if (!showAllPrayers && insightTileExpanded) {
+                                                                                collapseTileRequest++
+                                                                            }
+                                                                            showAllPrayers = !showAllPrayers
+                                                                        },
+                                                                        colors = ButtonDefaults.textButtonColors(
+                                                                            contentColor = MaterialTheme.colorScheme.primary,
+                                                                        ),
+                                                                        // Default 40dp min-height around a 14dp label; the carousel
+                                                                        // uses the difference.
+                                                                        modifier = Modifier
+                                                                            .align(Alignment.TopCenter)
+                                                                            .offset(y = 2.dp)
+                                                                            .height(32.dp),
+                                                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = Icons.Default.ExpandMore,
+                                                                            contentDescription = null,
+                                                                            modifier = Modifier
+                                                                                .size(18.dp)
+                                                                                .graphicsLayer {
+                                                                                    rotationZ = buttonIconRotation
+                                                                                },
+                                                                        )
+                                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                                        Text(
+                                                                            text = if (showAllPrayers) "Show Less" else "Show All Prayers",
+                                                                            style = MaterialTheme.typography.labelMedium,
+                                                                        )
+                                                                    }
+
+                                                                    // One surface owns both states. Anchoring it to the end makes the
+                                                                    // full card contract naturally into the pin beside Show Less.
+                                                                    val locationTileContent = MaterialTheme.colorScheme.onSurface
+                                                                    val locationTileSupporting = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    Surface(
+                                                                        modifier = Modifier
+                                                                            .align(Alignment.TopEnd)
+                                                                            .offset(x = -locationCardEndInset, y = locationCardOffsetY)
+                                                                            .width(locationCardWidth)
+                                                                            .height(locationCardHeight)
+                                                                            .zIndex(1f)
+                                                                            .clip(locationCardShape)
+                                                                            .combinedClickable(
+                                                                                onClick = {
+                                                                                    if (showAllPrayers) {
+                                                                                        hapticFeedback.performHapticFeedback(
+                                                                                            HapticFeedbackType.TextHandleMove,
+                                                                                        )
+                                                                                        showAllPrayers = false
+                                                                                    } else {
+                                                                                        showWeatherThresholds = true
+                                                                                    }
+                                                                                },
+                                                                                onLongClick = {
+                                                                                    if (showAllPrayers) {
+                                                                                        hapticFeedback.performHapticFeedback(
+                                                                                            HapticFeedbackType.TextHandleMove,
+                                                                                        )
+                                                                                        showAllPrayers = false
+                                                                                    } else {
+                                                                                        hapticFeedback.performHapticFeedback(
+                                                                                            HapticFeedbackType.LongPress,
+                                                                                        )
+                                                                                        showWeatherThresholds = true
+                                                                                    }
+                                                                                },
+                                                                            ),
+                                                                        shape = locationCardShape,
+                                                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                                        // Follows the prayer tiles: outlined only in dark, where a card
+                                                                        // needs an edge to separate from the background. In light it was
+                                                                        // the one outlined card on the screen, and primary at 20% renders
+                                                                        // a cool blue hairline against these warm surfaces.
+                                                                        border = if (collapseLocation) {
+                                                                            BorderStroke(
+                                                                                1.dp,
+                                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                                                            )
+                                                                        } else if (LocalDarkTheme.current) {
+                                                                            BorderStroke(
+                                                                                1.dp,
+                                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                                                                            )
+                                                                        } else {
+                                                                            null
+                                                                        },
+                                                                        shadowElevation = if (collapseLocation) {
+                                                                            3.dp
+                                                                        } else if (LocalDarkTheme.current) {
+                                                                            0.dp
+                                                                        } else {
+                                                                            1.dp
+                                                                        },
+                                                                    ) {
+                                                                        Box(modifier = Modifier.fillMaxSize()) {
+                                                                            // This is the same marker in both states. The surface's animated
+                                                                            // right-anchored width carries it from the card's leading edge to
+                                                                            // the floating position, so there is no icon handoff or blank frame.
+                                                                            Image(
+                                                                                painter = painterResource(R.drawable.ic_flaticon_location_marker),
+                                                                                contentDescription = if (showAllPrayers) {
+                                                                                    "Collapse prayers and show location details"
+                                                                                } else {
+                                                                                    "Prayer location"
+                                                                                },
+                                                                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                                                                                modifier = Modifier
+                                                                                    .align(Alignment.CenterStart)
+                                                                                    .offset(x = locationMarkerInset)
+                                                                                    .size(22.dp)
+                                                                                    .zIndex(1f),
+                                                                            )
+
+                                                                            androidx.compose.animation.AnimatedVisibility(
+                                                                                visible = !collapseLocation,
+                                                                                enter = fadeIn(
+                                                                                    animationSpec = tween(durationMillis = 220, delayMillis = 150),
+                                                                                ),
+                                                                                exit = fadeOut(
+                                                                                    animationSpec = tween(durationMillis = 180),
+                                                                                ),
+                                                                            ) {
+                                                                                Row(
+                                                                                    modifier = Modifier
+                                                                                        .fillMaxSize()
+                                                                                        .padding(start = 46.dp, end = 14.dp),
+                                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                                ) {
+                                                                                    val locationData = prayerTimes?.location
+                                                                                    val locationLabel = prayerLocationLabel(locationData) {
+                                                                                        getLocationWithCountryCode(location, locationData)
+                                                                                    }
+                                                                                    val locationTitle = locationLabel.title
+                                                                                    val locationDetail = locationLabel.detail
+
+                                                                                    // Check if location text contains Arabic (Unicode range 0600-06FF)
+                                                                                    val containsArabic = (locationTitle + locationDetail)
+                                                                                        .any { it in '\u0600'..'\u06FF' }
+
+                                                                                    // Get selected Arabic font if location contains Arabic
+                                                                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                                                                    val arabicFontFamily = if (containsArabic) {
+                                                                                        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
+                                                                                        val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
+                                                                                        when (selectedFont) {
+                                                                                            "pdms_saleem" -> QuranFonts.PDMSSaleem
+                                                                                            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
+                                                                                            "thabit" -> QuranFonts.Thabit
+                                                                                            "uthmani_script" -> QuranFonts.UthmanicScript
+                                                                                            "indopak_script" -> QuranFonts.IndoPakScript
+                                                                                            else -> QuranFonts.PDMSSaleem
+                                                                                        }
+                                                                                    } else {
+                                                                                        null
+                                                                                    }
+
+                                                                                    val currentWeatherState = currentHomeWeather
+
+                                                                                    val supportingLocation = locationDetail
+
+                                                                                    // Name and chevron claim the row's spare width as a group. The
+                                                                                    // continuously animated marker occupies the 32dp reserved by
+                                                                                    // the outer row's start padding.
+                                                                                    Row(
+                                                                                        modifier = Modifier.weight(1f),
+                                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                                    ) {
+                                                                                        Column(
+                                                                                            modifier = Modifier.weight(1f, fill = false),
+                                                                                            verticalArrangement = Arrangement.Center,
+                                                                                        ) {
+                                                                                            Text(
+                                                                                                text = locationTitle,
+                                                                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                                                                    fontFamily = arabicFontFamily
+                                                                                                        ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                                                                                                    fontWeight = FontWeight.SemiBold,
+                                                                                                    fontSize = 15.sp,
+                                                                                                    lineHeight = 18.sp,
+                                                                                                ),
+                                                                                                color = locationTileContent,
+                                                                                                maxLines = 1,
+                                                                                                overflow = TextOverflow.Ellipsis,
+                                                                                            )
+
+                                                                                            if (supportingLocation.isNotBlank()) {
+                                                                                                Text(
+                                                                                                    text = supportingLocation,
+                                                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                        fontSize = 11.sp,
+                                                                                                        lineHeight = 14.sp,
+                                                                                                        letterSpacing = 0.sp,
+                                                                                                    ),
+                                                                                                    color = locationTileSupporting,
+                                                                                                    maxLines = 1,
+                                                                                                    overflow = TextOverflow.Ellipsis,
+                                                                                                )
+                                                                                            }
+                                                                                        }
+
+                                                                                        // Sits directly against the location text: the column above
+                                                                                        // uses fill = false, so it reports only the width it needs and
+                                                                                        // this lands right after it rather than at the row's far edge.
+                                                                                        Icon(
+                                                                                            imageVector = Icons.Default.ChevronRight,
+                                                                                            contentDescription = "Weather details",
+                                                                                            tint = locationTileSupporting.copy(alpha = 0.7f),
+                                                                                            modifier = Modifier
+                                                                                                .padding(start = 2.dp)
+                                                                                                .size(16.dp),
+                                                                                        )
+                                                                                    }
+
+                                                                                    when (val weatherState = currentWeatherState) {
+                                                                                        CurrentWeatherLoadState.Loading -> {
+                                                                                            PortraitWeatherLoadingPlaceholder()
+                                                                                        }
+                                                                                        is CurrentWeatherLoadState.Available -> {
+                                                                                            val weather = weatherState.weather
+                                                                                            val conditionLabel = weatherConditionLabel(weather)
+                                                                                            val temperatureLevel = temperatureThresholdLevel(
+                                                                                                value = weather.temperatureCelsius,
+                                                                                                threshold = prayerWeatherThresholds.temperatureCelsius,
+                                                                                            )
+                                                                                            val humidityLevel = humidityThresholdLevel(
+                                                                                                value = weather.relativeHumidity,
+                                                                                                threshold = prayerWeatherThresholds.humidity,
+                                                                                            )
+                                                                                            val rainLevel = rainThresholdLevel(
+                                                                                                value = weather.precipitationProbability,
+                                                                                                threshold = prayerWeatherThresholds.rainProbability,
+                                                                                            )
+                                                                                            val precipitationLabel = if (weather.precipitationProbability == 0) {
+                                                                                                "No rain"
+                                                                                            } else {
+                                                                                                "${weather.precipitationProbability}% rain"
+                                                                                            }
+
+                                                                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                                                                            // Rule separating location identity from conditions, as
+                                                                                            // in the dashboard reference.
+                                                                                            Box(
+                                                                                                modifier = Modifier
+                                                                                                    .width(1.dp)
+                                                                                                    .height(32.dp)
+                                                                                                    .background(
+                                                                                                        brush = Brush.verticalGradient(
+                                                                                                            0f to Color.Transparent,
+                                                                                                            0.2f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                                alpha = 0.06f,
+                                                                                                            ),
+                                                                                                            0.5f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                                alpha = 0.30f,
+                                                                                                            ),
+                                                                                                            0.8f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                                alpha = 0.06f,
+                                                                                                            ),
+                                                                                                            1f to Color.Transparent,
+                                                                                                        ),
+                                                                                                        shape = RoundedCornerShape(50),
+                                                                                                    ),
+                                                                                            )
+
+                                                                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                                                                            Row(
+                                                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                                                horizontalArrangement = Arrangement.spacedBy(
+                                                                                                    space = 5.dp,
+                                                                                                    alignment = Alignment.End,
+                                                                                                ),
+                                                                                            ) {
+                                                                                                // Monochrome takes the palette tint fully, so it reads
+                                                                                                // at this size against a pale card the way the location
+                                                                                                // pin beside it does. Fill and Flat are both light
+                                                                                                // artwork and washed out here, which is what the tinted
+                                                                                                // disc was previously compensating for.
+                                                                                                if (temperatureLevel == WeatherThresholdLevel.Normal) {
+                                                                                                    AnimatedCurrentWeatherIcon(
+                                                                                                        weather = weather,
+                                                                                                        styleOverride = MeteoconStyle.Monochrome,
+                                                                                                        modifier = Modifier.size(32.dp),
+                                                                                                    )
+                                                                                                } else {
+                                                                                                    AnimatedPrayerWeatherIcon(
+                                                                                                        visual = PrayerWeatherVisual.Heat,
+                                                                                                        level = temperatureLevel,
+                                                                                                        modifier = Modifier.size(32.dp),
+                                                                                                    )
+                                                                                                }
+                                                                                                Column(
+                                                                                                    // Keep the three lines on a shared leading edge
+                                                                                                    // so the icon and copy read as one compact unit.
+                                                                                                    // The parent row anchors that unit to the card's
+                                                                                                    // 14dp end inset.
+                                                                                                    horizontalAlignment = Alignment.Start,
+                                                                                                    verticalArrangement = Arrangement.Center,
+                                                                                                ) {
+                                                                                                    // Keep these stacked. Setting temperature and
+                                                                                                    // condition on one line widened this block to
+                                                                                                    // ~135dp, and because it is unweighted it claims
+                                                                                                    // that width first — which truncated the location
+                                                                                                    // name to "Al Safo...". Stacked, the widest line
+                                                                                                    // is ~68dp and the location keeps its room.
+                                                                                                    Text(
+                                                                                                        // The weather repository currently requests
+                                                                                                        // Celsius explicitly, so always expose the unit
+                                                                                                        // instead of leaving a bare degree ambiguous.
+                                                                                                        text = "${weather.temperatureCelsius.roundToInt()}°C",
+                                                                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                                                                            fontWeight = FontWeight.SemiBold,
+                                                                                                            fontSize = 15.sp,
+                                                                                                            lineHeight = 18.sp,
+                                                                                                            platformStyle = PlatformTextStyle(
+                                                                                                                includeFontPadding = false,
+                                                                                                            ),
+                                                                                                        ),
+                                                                                                        color = locationTileContent,
+                                                                                                        maxLines = 1,
+                                                                                                    )
+                                                                                                    Text(
+                                                                                                        text = conditionLabel,
+                                                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                            fontSize = 10.5.sp,
+                                                                                                            lineHeight = 13.sp,
+                                                                                                            letterSpacing = 0.sp,
+                                                                                                            platformStyle = PlatformTextStyle(
+                                                                                                                includeFontPadding = false,
+                                                                                                            ),
+                                                                                                        ),
+                                                                                                        color = locationTileContent,
+                                                                                                        maxLines = 1,
+                                                                                                        overflow = TextOverflow.Ellipsis,
+                                                                                                    )
+                                                                                                    val feelsLike = weather.apparentTemperatureCelsius
+                                                                                                    val defaultSupportingText = if (feelsLike != null) {
+                                                                                                        "Feels like ${feelsLike.roundToInt()}°C"
+                                                                                                    } else {
+                                                                                                        "${weather.relativeHumidity}% · $precipitationLabel"
+                                                                                                    }
+                                                                                                    val thresholdSupportingText = when {
+                                                                                                        rainLevel != WeatherThresholdLevel.Normal ->
+                                                                                                            "Rain ${weather.precipitationProbability}%"
+                                                                                                        humidityLevel != WeatherThresholdLevel.Normal ->
+                                                                                                            "Humidity ${weather.relativeHumidity}%"
+                                                                                                        else -> null
+                                                                                                    }
+                                                                                                    var showThresholdText by remember(thresholdSupportingText) {
+                                                                                                        mutableStateOf(false)
+                                                                                                    }
+                                                                                                    LaunchedEffect(thresholdSupportingText) {
+                                                                                                        showThresholdText = false
+                                                                                                        if (thresholdSupportingText != null) {
+                                                                                                            while (true) {
+                                                                                                                delay(4_500L)
+                                                                                                                showThresholdText = true
+                                                                                                                delay(3_500L)
+                                                                                                                showThresholdText = false
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                    // Measure both possible labels up front. This gives the
+                                                                                                    // animated layer one stable slot instead of letting
+                                                                                                    // AnimatedContent resize the weather column on every swap.
+                                                                                                    Box(
+                                                                                                        modifier = Modifier.height(14.dp),
+                                                                                                        contentAlignment = Alignment.CenterStart,
+                                                                                                    ) {
+                                                                                                        listOfNotNull(
+                                                                                                            defaultSupportingText,
+                                                                                                            thresholdSupportingText,
+                                                                                                        ).forEach { measuredText ->
+                                                                                                            Text(
+                                                                                                                text = measuredText,
+                                                                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                                    fontSize = 10.5.sp,
+                                                                                                                    lineHeight = 13.sp,
+                                                                                                                    letterSpacing = 0.sp,
+                                                                                                                    platformStyle = PlatformTextStyle(
+                                                                                                                        includeFontPadding = false,
+                                                                                                                    ),
+                                                                                                                ),
+                                                                                                                maxLines = 1,
+                                                                                                                modifier = Modifier
+                                                                                                                    .alpha(0f)
+                                                                                                                    .clearAndSetSemantics { },
+                                                                                                            )
+                                                                                                        }
+
+                                                                                                        AnimatedContent(
+                                                                                                            targetState = thresholdSupportingText
+                                                                                                                ?.takeIf { showThresholdText }
+                                                                                                                ?: defaultSupportingText,
+                                                                                                            contentAlignment = Alignment.CenterStart,
+                                                                                                            transitionSpec = {
+                                                                                                                // Match the prayer-tile bell/weather morph:
+                                                                                                                // fade through with a restrained scale, without
+                                                                                                                // vertical travel that looks like a height change.
+                                                                                                                (
+                                                                                                                    fadeIn(tween(220)) + scaleIn(
+                                                                                                                        initialScale = 0.72f,
+                                                                                                                        animationSpec = tween(
+                                                                                                                            260,
+                                                                                                                            easing = FastOutSlowInEasing,
+                                                                                                                        ),
+                                                                                                                    )
+                                                                                                                    ) togetherWith
+                                                                                                                    (
+                                                                                                                        fadeOut(tween(150)) + scaleOut(
+                                                                                                                            targetScale = 0.78f,
+                                                                                                                            animationSpec = tween(190),
+                                                                                                                        )
+                                                                                                                        )
+                                                                                                            },
+                                                                                                            modifier = Modifier.matchParentSize(),
+                                                                                                            label = "locationWeatherSupportingText",
+                                                                                                        ) { supportingText ->
+                                                                                                            Text(
+                                                                                                                text = supportingText,
+                                                                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                                    fontSize = 10.5.sp,
+                                                                                                                    lineHeight = 13.sp,
+                                                                                                                    letterSpacing = 0.sp,
+                                                                                                                    platformStyle = PlatformTextStyle(
+                                                                                                                        includeFontPadding = false,
+                                                                                                                    ),
+                                                                                                                ),
+                                                                                                                color = locationTileSupporting,
+                                                                                                                maxLines = 1,
+                                                                                                                overflow = TextOverflow.Ellipsis,
+                                                                                                            )
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                        CurrentWeatherLoadState.Unavailable -> Unit
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            if (floatingNavigationClearance == 0.dp) {
+                                                                Spacer(Modifier.height(navigationBarInset + 8.dp))
+                                                            }
                                                         }
-                                                        coverPage = card.page
-                                                        feedPageRequest = card.page to ((feedPageRequest?.second ?: 0) + 1)
                                                     }
                                                 },
                                             ) {
@@ -4342,910 +5227,7 @@ fun PrayerTimesScreen(
                                             Spacer(Modifier.height(28.dp))
                                         }
 
-                                        if (!insightTileExpanded) {
-                                            // Treat adjustment guidance as part of the prayer section
-                                            // header instead of a separate dashboard banner.
-                                            Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onSizeChanged { prayerHeaderHeightPx = it.height }
-                                                .padding(top = 4.dp, bottom = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(
-                                                verticalArrangement = Arrangement.spacedBy(1.dp),
-                                            ) {
-                                                Text(
-                                                    text = "Prayer times",
-                                                    style = HomeTypography.section,
-                                                    color = MaterialTheme.colorScheme.onBackground,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                                Text(
-                                                    text = "Today’s schedule",
-                                                    style = HomeTypography.caption,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
 
-                                            PrayerHeaderAction(
-                                                active = prayerTimeEditMode,
-                                                onClick = {
-                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    if (prayerTimeEditMode) {
-                                                        revealedPrayerCard = null
-                                                        currentEditingTile = null
-                                                        prayerTimeEditMode = false
-                                                    } else {
-                                                        prayerTimeEditMode = true
-                                                    }
-                                                },
-                                            )
-                                        }
-
-                                        // Expandable prayer layout - smart default view with expand option
-                                        // The tile height participates in the shared dashboard
-                                        // transition above, keeping every moving element synchronized.
-
-                                        // Get next 6 prayers in circular chronological order
-                                        // All 6 items (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha) are included
-                                        // Shows next 4 when collapsed, next 6 when expanded
-                                        val orderedPrayers = remember(currentTime, prayerTimes) {
-                                            val result = mutableListOf<String>()
-
-                                            // Define all 6 prayers in chronological order
-                                            val allPrayersList = prayerTimes?.let { times ->
-                                                listOf(
-                                                    "Fajr" to times.fajr,
-                                                    "Sunrise" to times.sunrise,
-                                                    "Dhuhr" to times.dhuhr,
-                                                    "Asr" to times.asr,
-                                                    "Maghrib" to times.maghrib,
-                                                    "Isha" to times.isha,
-                                                )
-                                            } ?: emptyList()
-
-                                            if (allPrayersList.isNotEmpty()) {
-                                                // Find the current prayer (last prayer that has passed)
-                                                val currentPrayerIndex = allPrayersList
-                                                    .indexOfLast { it.second.isBefore(currentTime) || it.second == currentTime }
-
-                                                if (currentPrayerIndex != -1) {
-                                                    // Found current prayer - start from there and show next 6 prayers in circular order
-                                                    for (i in 0 until 6) {
-                                                        val index = (currentPrayerIndex + i) % allPrayersList.size
-                                                        result.add(allPrayersList[index].first)
-                                                    }
-                                                } else {
-                                                    // No prayer has passed yet (very early morning before Fajr) - start from Fajr
-                                                    result.addAll(allPrayersList.map { it.first })
-                                                }
-                                            }
-
-                                            result
-                                        }
-
-                                        // First row: First 2 prayers from ordered list (most relevant)
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            // First prayer tile
-                                            if (orderedPrayers.isNotEmpty()) {
-                                                InteractivePrayerCard(
-                                                    prayerName = orderedPrayers[0],
-                                                    currentEditingTile = currentEditingTile,
-                                                    onEditingTileChange = { currentEditingTile = it },
-                                                    currentOffset = when (orderedPrayers[0]) {
-                                                        "Fajr" -> storedOffsets.fajr
-                                                        "Sunrise" -> storedOffsets.sunrise
-                                                        "Dhuhr" -> storedOffsets.dhuhr
-                                                        "Asr" -> storedOffsets.asr
-                                                        "Maghrib" -> storedOffsets.maghrib
-                                                        "Isha" -> storedOffsets.isha
-                                                        else -> 0
-                                                    },
-                                                    notificationEnabled = when (orderedPrayers[0]) {
-                                                        "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                        "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                        "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                        "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                        "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                        else -> true
-                                                    },
-                                                    onNotificationToggle = { enabled ->
-                                                        togglePrayerNotificationAndUpdate(orderedPrayers[0], enabled)
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(prayerRowHeight),
-                                                    onShowPopup = { prayerName ->
-                                                        android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                        popupDialState = prayerName
-                                                        android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                    },
-                                                    suggestion = getSuggestionFor(orderedPrayers[0]),
-                                                    onApplySuggestion = applySuggestion,
-                                                    isRevealed = revealedPrayerCard == orderedPrayers[0],
-                                                    onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[0] else null },
-                                                )
-                                            }
-
-                                            // Second prayer tile
-                                            if (orderedPrayers.size > 1) {
-                                                InteractivePrayerCard(
-                                                    prayerName = orderedPrayers[1],
-                                                    currentEditingTile = currentEditingTile,
-                                                    onEditingTileChange = { currentEditingTile = it },
-                                                    currentOffset = when (orderedPrayers[1]) {
-                                                        "Fajr" -> storedOffsets.fajr
-                                                        "Sunrise" -> storedOffsets.sunrise
-                                                        "Dhuhr" -> storedOffsets.dhuhr
-                                                        "Asr" -> storedOffsets.asr
-                                                        "Maghrib" -> storedOffsets.maghrib
-                                                        "Isha" -> storedOffsets.isha
-                                                        else -> 0
-                                                    },
-                                                    notificationEnabled = when (orderedPrayers[1]) {
-                                                        "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                        "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                        "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                        "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                        "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                        else -> true
-                                                    },
-                                                    onNotificationToggle = { enabled ->
-                                                        togglePrayerNotificationAndUpdate(orderedPrayers[1], enabled)
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(prayerRowHeight),
-                                                    onShowPopup = { prayerName ->
-                                                        android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                        popupDialState = prayerName
-                                                        android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                    },
-                                                    suggestion = getSuggestionFor(orderedPrayers[1]),
-                                                    onApplySuggestion = applySuggestion,
-                                                    isRevealed = revealedPrayerCard == orderedPrayers[1],
-                                                    onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[1] else null },
-                                                )
-                                            }
-                                        }
-
-                                        // Second row: Remaining 2 prayers from ordered list.
-                                        // Collapses with the same expressive curve as the
-                                        // expandable section while an Insight tile is enlarged,
-                                        // handing its height to the carousel above.
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(tileHeight * secondaryPrayerRowProgress)
-                                                .graphicsLayer {
-                                                    alpha = secondaryPrayerRowProgress
-                                                    clip = true
-                                                },
-                                        ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxSize(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            // Third prayer tile
-                                            if (orderedPrayers.size > 2) {
-                                                InteractivePrayerCard(
-                                                    prayerName = orderedPrayers[2],
-                                                    currentEditingTile = currentEditingTile,
-                                                    onEditingTileChange = { currentEditingTile = it },
-                                                    currentOffset = when (orderedPrayers[2]) {
-                                                        "Fajr" -> storedOffsets.fajr
-                                                        "Sunrise" -> storedOffsets.sunrise
-                                                        "Dhuhr" -> storedOffsets.dhuhr
-                                                        "Asr" -> storedOffsets.asr
-                                                        "Maghrib" -> storedOffsets.maghrib
-                                                        "Isha" -> storedOffsets.isha
-                                                        else -> 0
-                                                    },
-                                                    notificationEnabled = when (orderedPrayers[2]) {
-                                                        "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                        "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                        "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                        "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                        "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                        else -> true
-                                                    },
-                                                    onNotificationToggle = { enabled ->
-                                                        togglePrayerNotificationAndUpdate(orderedPrayers[2], enabled)
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .fillMaxHeight(),
-                                                    onShowPopup = { prayerName ->
-                                                        android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                        popupDialState = prayerName
-                                                        android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                    },
-                                                    suggestion = getSuggestionFor(orderedPrayers[2]),
-                                                    onApplySuggestion = applySuggestion,
-                                                    isRevealed = revealedPrayerCard == orderedPrayers[2],
-                                                    onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[2] else null },
-                                                )
-                                            }
-
-                                            // Fourth prayer tile
-                                            if (orderedPrayers.size > 3) {
-                                                InteractivePrayerCard(
-                                                    prayerName = orderedPrayers[3],
-                                                    currentEditingTile = currentEditingTile,
-                                                    onEditingTileChange = { currentEditingTile = it },
-                                                    currentOffset = when (orderedPrayers[3]) {
-                                                        "Fajr" -> storedOffsets.fajr
-                                                        "Sunrise" -> storedOffsets.sunrise
-                                                        "Dhuhr" -> storedOffsets.dhuhr
-                                                        "Asr" -> storedOffsets.asr
-                                                        "Maghrib" -> storedOffsets.maghrib
-                                                        "Isha" -> storedOffsets.isha
-                                                        else -> 0
-                                                    },
-                                                    notificationEnabled = when (orderedPrayers[3]) {
-                                                        "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                        "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                        "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                        "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                        "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                        else -> true
-                                                    },
-                                                    onNotificationToggle = { enabled ->
-                                                        togglePrayerNotificationAndUpdate(orderedPrayers[3], enabled)
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .fillMaxHeight(),
-                                                    onShowPopup = { prayerName ->
-                                                        android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                        popupDialState = prayerName
-                                                        android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                    },
-                                                    suggestion = getSuggestionFor(orderedPrayers[3]),
-                                                    onApplySuggestion = applySuggestion,
-                                                    isRevealed = revealedPrayerCard == orderedPrayers[3],
-                                                    onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[3] else null },
-                                                )
-                                            }
-                                        }
-                                        }
-
-                                        if (showAllPrayers || rowLayout.rows >= 3) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                // Fifth prayer with staggered entrance animation
-                                                if (orderedPrayers.size > 4) {
-                                                    InteractivePrayerCard(
-                                                        prayerName = orderedPrayers[4],
-                                                        currentEditingTile = currentEditingTile,
-                                                        onEditingTileChange = { currentEditingTile = it },
-                                                        currentOffset = when (orderedPrayers[4]) {
-                                                            "Fajr" -> storedOffsets.fajr
-                                                            "Sunrise" -> storedOffsets.sunrise
-                                                            "Dhuhr" -> storedOffsets.dhuhr
-                                                            "Asr" -> storedOffsets.asr
-                                                            "Maghrib" -> storedOffsets.maghrib
-                                                            "Isha" -> storedOffsets.isha
-                                                            else -> 0
-                                                        },
-                                                        notificationEnabled = when (orderedPrayers[4]) {
-                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                            else -> true
-                                                        },
-                                                        onNotificationToggle = { enabled ->
-                                                            togglePrayerNotificationAndUpdate(orderedPrayers[4], enabled)
-                                                        },
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(tileHeight),
-                                                        onShowPopup = { prayerName ->
-                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                            popupDialState = prayerName
-                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                        },
-                                                        suggestion = getSuggestionFor(orderedPrayers[4]),
-                                                        onApplySuggestion = applySuggestion,
-                                                        isRevealed = revealedPrayerCard == orderedPrayers[4],
-                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[4] else null },
-                                                    )
-                                                }
-
-                                                // Sixth prayer with staggered entrance animation
-                                                if (orderedPrayers.size > 5) {
-                                                    InteractivePrayerCard(
-                                                        prayerName = orderedPrayers[5],
-                                                        currentEditingTile = currentEditingTile,
-                                                        onEditingTileChange = { currentEditingTile = it },
-                                                        currentOffset = when (orderedPrayers[5]) {
-                                                            "Fajr" -> storedOffsets.fajr
-                                                            "Sunrise" -> storedOffsets.sunrise
-                                                            "Dhuhr" -> storedOffsets.dhuhr
-                                                            "Asr" -> storedOffsets.asr
-                                                            "Maghrib" -> storedOffsets.maghrib
-                                                            "Isha" -> storedOffsets.isha
-                                                            else -> 0
-                                                        },
-                                                        notificationEnabled = when (orderedPrayers[5]) {
-                                                            "Fajr" -> notificationPreferences.fajrNotificationEnabled
-                                                            "Dhuhr" -> notificationPreferences.dhuhrNotificationEnabled
-                                                            "Asr" -> notificationPreferences.asrNotificationEnabled
-                                                            "Maghrib" -> notificationPreferences.maghribNotificationEnabled
-                                                            "Isha" -> notificationPreferences.ishaNotificationEnabled
-                                                            else -> true
-                                                        },
-                                                        onNotificationToggle = { enabled ->
-                                                            togglePrayerNotificationAndUpdate(orderedPrayers[5], enabled)
-                                                        },
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(tileHeight),
-                                                        onShowPopup = { prayerName ->
-                                                            android.util.Log.d("PrayerCard", "🚀 onShowPopup called with $prayerName")
-                                                            popupDialState = prayerName
-                                                            android.util.Log.d("PrayerCard", "✅ Set popupDialState to $prayerName")
-                                                        },
-                                                        suggestion = getSuggestionFor(orderedPrayers[5]),
-                                                        onApplySuggestion = applySuggestion,
-                                                        isRevealed = revealedPrayerCard == orderedPrayers[5],
-                                                        onRevealChange = { revealed -> revealedPrayerCard = if (revealed) orderedPrayers[5] else null },
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // Keep the toggle and location in one layout so the card can travel,
-                                        // resize and round into the floating pin instead of cross-fading
-                                        // between two unrelated components.
-                                        BoxWithConstraints(
-                                            modifier = Modifier.fillMaxWidth().onSizeChanged { homeFooterHeightPx = it.height },
-                                        ) {
-                                            // Use the same location-to-pin morph for Show All and for
-                                            // reclaiming space while the insight grows above two prayer rows.
-                                            val locationTransition = updateTransition(
-                                                targetState = collapseLocation,
-                                                label = "homeLocationCompaction",
-                                            )
-                                            val locationControlHeight by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationControlHeight",
-                                            ) { expanded ->
-                                                if (expanded) 40.dp else 92.dp
-                                            }
-                                            val locationCardWidth by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationCardWidth",
-                                            ) { expanded ->
-                                                if (expanded) 40.dp else maxWidth
-                                            }
-                                            val locationCardHeight by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationCardHeight",
-                                            ) { expanded ->
-                                                if (expanded) 40.dp else 52.dp
-                                            }
-                                            val locationCardOffsetY by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationCardOffsetY",
-                                            ) { expanded ->
-                                                // In the resting layout the Show All control starts at 2dp
-                                                // and ends at 34dp. A 36dp card offset leaves a compact 2dp
-                                                // gap, returning 4dp below the location card for navigation
-                                                // clearance without changing the dashboard's total height.
-                                                if (expanded) 0.dp else 36.dp
-                                            }
-                                            val locationCardEndInset by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationCardEndInset",
-                                            ) { expanded ->
-                                                if (expanded) 12.dp else 0.dp
-                                            }
-                                            val locationCardCornerRadius by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationCardCornerRadius",
-                                            ) { expanded ->
-                                                if (expanded) 20.dp else 16.dp
-                                            }
-                                            val locationMarkerInset by locationTransition.animateDp(
-                                                transitionSpec = {
-                                                    tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                },
-                                                label = "locationMarkerInset",
-                                            ) { expanded ->
-                                                // 9dp centers a 22dp marker in the 40dp floating surface.
-                                                if (expanded) 9.dp else 14.dp
-                                            }
-                                            val locationCardShape = RoundedCornerShape(locationCardCornerRadius)
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(locationControlHeight),
-                                            ) {
-                                                NiaTextButton(
-                                                    onClick = {
-                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        // One state starts (or reverses) the prayer-row expansion,
-                                                        // dashboard scroll and location morph on the same frame.
-                                                        // While an Insight tile is enlarged, the schedule needs
-                                                        // that tile's space: fold the tile down first so the
-                                                        // expansion is genuinely visible.
-                                                        if (!showAllPrayers && insightTileExpanded) {
-                                                            collapseTileRequest++
-                                                        }
-                                                        showAllPrayers = !showAllPrayers
-                                                    },
-                                                    colors = ButtonDefaults.textButtonColors(
-                                                        contentColor = MaterialTheme.colorScheme.primary,
-                                                    ),
-                                                    // Default 40dp min-height around a 14dp label; the carousel
-                                                    // uses the difference.
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopCenter)
-                                                        .offset(y = 2.dp)
-                                                        .height(32.dp),
-                                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ExpandMore,
-                                                        contentDescription = null,
-                                                        modifier = Modifier
-                                                            .size(18.dp)
-                                                            .graphicsLayer {
-                                                                rotationZ = buttonIconRotation
-                                                            },
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = if (showAllPrayers) "Show Less" else "Show All Prayers",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                    )
-                                                }
-
-                                                // One surface owns both states. Anchoring it to the end makes the
-                                                // full card contract naturally into the pin beside Show Less.
-                                                val locationTileContent = MaterialTheme.colorScheme.onSurface
-                                                val locationTileSupporting = MaterialTheme.colorScheme.onSurfaceVariant
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = -locationCardEndInset, y = locationCardOffsetY)
-                                                        .width(locationCardWidth)
-                                                        .height(locationCardHeight)
-                                                        .zIndex(1f)
-                                                        .clip(locationCardShape)
-                                                        .combinedClickable(
-                                                            onClick = {
-                                                                if (showAllPrayers) {
-                                                                    hapticFeedback.performHapticFeedback(
-                                                                        HapticFeedbackType.TextHandleMove,
-                                                                    )
-                                                                    showAllPrayers = false
-                                                                } else {
-                                                                    showWeatherThresholds = true
-                                                                }
-                                                            },
-                                                            onLongClick = {
-                                                                if (showAllPrayers) {
-                                                                    hapticFeedback.performHapticFeedback(
-                                                                        HapticFeedbackType.TextHandleMove,
-                                                                    )
-                                                                    showAllPrayers = false
-                                                                } else {
-                                                                    hapticFeedback.performHapticFeedback(
-                                                                        HapticFeedbackType.LongPress,
-                                                                    )
-                                                                    showWeatherThresholds = true
-                                                                }
-                                                            },
-                                                        ),
-                                                    shape = locationCardShape,
-                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                    // Follows the prayer tiles: outlined only in dark, where a card
-                                                    // needs an edge to separate from the background. In light it was
-                                                    // the one outlined card on the screen, and primary at 20% renders
-                                                    // a cool blue hairline against these warm surfaces.
-                                                    border = if (collapseLocation) {
-                                                        BorderStroke(
-                                                            1.dp,
-                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                                        )
-                                                    } else if (LocalDarkTheme.current) {
-                                                        BorderStroke(
-                                                            1.dp,
-                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
-                                                        )
-                                                    } else {
-                                                        null
-                                                    },
-                                                    shadowElevation = if (collapseLocation) {
-                                                        3.dp
-                                                    } else if (LocalDarkTheme.current) {
-                                                        0.dp
-                                                    } else {
-                                                        1.dp
-                                                    },
-                                                ) {
-                                                    Box(modifier = Modifier.fillMaxSize()) {
-                                                        // This is the same marker in both states. The surface's animated
-                                                        // right-anchored width carries it from the card's leading edge to
-                                                        // the floating position, so there is no icon handoff or blank frame.
-                                                        Image(
-                                                            painter = painterResource(R.drawable.ic_flaticon_location_marker),
-                                                            contentDescription = if (showAllPrayers) {
-                                                                "Collapse prayers and show location details"
-                                                            } else {
-                                                                "Prayer location"
-                                                            },
-                                                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                                                            modifier = Modifier
-                                                                .align(Alignment.CenterStart)
-                                                                .offset(x = locationMarkerInset)
-                                                                .size(22.dp)
-                                                                .zIndex(1f),
-                                                        )
-
-                                                        androidx.compose.animation.AnimatedVisibility(
-                                                            visible = !collapseLocation,
-                                                            enter = fadeIn(
-                                                                animationSpec = tween(durationMillis = 220, delayMillis = 150),
-                                                            ),
-                                                            exit = fadeOut(
-                                                                animationSpec = tween(durationMillis = 180),
-                                                            ),
-                                                        ) {
-                                                            Row(
-                                                                modifier = Modifier
-                                                                    .fillMaxSize()
-                                                                    .padding(start = 46.dp, end = 14.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                            ) {
-                                                                val locationData = prayerTimes?.location
-                                                                val locationLabel = prayerLocationLabel(locationData) {
-                                                                    getLocationWithCountryCode(location, locationData)
-                                                                }
-                                                                val locationTitle = locationLabel.title
-                                                                val locationDetail = locationLabel.detail
-
-                                                                // Check if location text contains Arabic (Unicode range 0600-06FF)
-                                                                val containsArabic = (locationTitle + locationDetail)
-                                                                    .any { it in '\u0600'..'\u06FF' }
-
-                                                                // Get selected Arabic font if location contains Arabic
-                                                                val context = androidx.compose.ui.platform.LocalContext.current
-                                                                val arabicFontFamily = if (containsArabic) {
-                                                                    val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-                                                                    val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
-                                                                    when (selectedFont) {
-                                                                        "pdms_saleem" -> QuranFonts.PDMSSaleem
-                                                                        "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-                                                                        "thabit" -> QuranFonts.Thabit
-                                                                        "uthmani_script" -> QuranFonts.UthmanicScript
-                                                                        "indopak_script" -> QuranFonts.IndoPakScript
-                                                                        else -> QuranFonts.PDMSSaleem
-                                                                    }
-                                                                } else {
-                                                                    null
-                                                                }
-
-                                                                val currentWeatherState = currentHomeWeather
-
-                                                                val supportingLocation = locationDetail
-
-                                                                // Name and chevron claim the row's spare width as a group. The
-                                                                // continuously animated marker occupies the 32dp reserved by
-                                                                // the outer row's start padding.
-                                                                Row(
-                                                                    modifier = Modifier.weight(1f),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    Column(
-                                                                        modifier = Modifier.weight(1f, fill = false),
-                                                                        verticalArrangement = Arrangement.Center,
-                                                                    ) {
-                                                                        Text(
-                                                                            text = locationTitle,
-                                                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                                                fontFamily = arabicFontFamily
-                                                                                    ?: MaterialTheme.typography.bodyLarge.fontFamily,
-                                                                                fontWeight = FontWeight.SemiBold,
-                                                                                fontSize = 15.sp,
-                                                                                lineHeight = 18.sp,
-                                                                            ),
-                                                                            color = locationTileContent,
-                                                                            maxLines = 1,
-                                                                            overflow = TextOverflow.Ellipsis,
-                                                                        )
-
-                                                                        if (supportingLocation.isNotBlank()) {
-                                                                            Text(
-                                                                                text = supportingLocation,
-                                                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                                                    fontSize = 11.sp,
-                                                                                    lineHeight = 14.sp,
-                                                                                    letterSpacing = 0.sp,
-                                                                                ),
-                                                                                color = locationTileSupporting,
-                                                                                maxLines = 1,
-                                                                                overflow = TextOverflow.Ellipsis,
-                                                                            )
-                                                                        }
-                                                                    }
-
-                                                                    // Sits directly against the location text: the column above
-                                                                    // uses fill = false, so it reports only the width it needs and
-                                                                    // this lands right after it rather than at the row's far edge.
-                                                                    Icon(
-                                                                        imageVector = Icons.Default.ChevronRight,
-                                                                        contentDescription = "Weather details",
-                                                                        tint = locationTileSupporting.copy(alpha = 0.7f),
-                                                                        modifier = Modifier
-                                                                            .padding(start = 2.dp)
-                                                                            .size(16.dp),
-                                                                    )
-                                                                }
-
-                                                                when (val weatherState = currentWeatherState) {
-                                                                    CurrentWeatherLoadState.Loading -> {
-                                                                        PortraitWeatherLoadingPlaceholder()
-                                                                    }
-                                                                    is CurrentWeatherLoadState.Available -> {
-                                                                        val weather = weatherState.weather
-                                                                        val conditionLabel = weatherConditionLabel(weather)
-                                                                        val temperatureLevel = temperatureThresholdLevel(
-                                                                            value = weather.temperatureCelsius,
-                                                                            threshold = prayerWeatherThresholds.temperatureCelsius,
-                                                                        )
-                                                                        val humidityLevel = humidityThresholdLevel(
-                                                                            value = weather.relativeHumidity,
-                                                                            threshold = prayerWeatherThresholds.humidity,
-                                                                        )
-                                                                        val rainLevel = rainThresholdLevel(
-                                                                            value = weather.precipitationProbability,
-                                                                            threshold = prayerWeatherThresholds.rainProbability,
-                                                                        )
-                                                                        val precipitationLabel = if (weather.precipitationProbability == 0) {
-                                                                            "No rain"
-                                                                        } else {
-                                                                            "${weather.precipitationProbability}% rain"
-                                                                        }
-
-                                                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                                                        // Rule separating location identity from conditions, as
-                                                                        // in the dashboard reference.
-                                                                        Box(
-                                                                            modifier = Modifier
-                                                                                .width(1.dp)
-                                                                                .height(32.dp)
-                                                                                .background(
-                                                                                    brush = Brush.verticalGradient(
-                                                                                        0f to Color.Transparent,
-                                                                                        0.2f to MaterialTheme.colorScheme.primary.copy(
-                                                                                            alpha = 0.06f,
-                                                                                        ),
-                                                                                        0.5f to MaterialTheme.colorScheme.primary.copy(
-                                                                                            alpha = 0.30f,
-                                                                                        ),
-                                                                                        0.8f to MaterialTheme.colorScheme.primary.copy(
-                                                                                            alpha = 0.06f,
-                                                                                        ),
-                                                                                        1f to Color.Transparent,
-                                                                                    ),
-                                                                                    shape = RoundedCornerShape(50),
-                                                                                ),
-                                                                        )
-
-                                                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                                                        Row(
-                                                                            verticalAlignment = Alignment.CenterVertically,
-                                                                            horizontalArrangement = Arrangement.spacedBy(
-                                                                                space = 5.dp,
-                                                                                alignment = Alignment.End,
-                                                                            ),
-                                                                        ) {
-                                                                            // Monochrome takes the palette tint fully, so it reads
-                                                                            // at this size against a pale card the way the location
-                                                                            // pin beside it does. Fill and Flat are both light
-                                                                            // artwork and washed out here, which is what the tinted
-                                                                            // disc was previously compensating for.
-                                                                            if (temperatureLevel == WeatherThresholdLevel.Normal) {
-                                                                                AnimatedCurrentWeatherIcon(
-                                                                                    weather = weather,
-                                                                                    styleOverride = MeteoconStyle.Monochrome,
-                                                                                    modifier = Modifier.size(32.dp),
-                                                                                )
-                                                                            } else {
-                                                                                AnimatedPrayerWeatherIcon(
-                                                                                    visual = PrayerWeatherVisual.Heat,
-                                                                                    level = temperatureLevel,
-                                                                                    modifier = Modifier.size(32.dp),
-                                                                                )
-                                                                            }
-                                                                            Column(
-                                                                                // Keep the three lines on a shared leading edge
-                                                                                // so the icon and copy read as one compact unit.
-                                                                                // The parent row anchors that unit to the card's
-                                                                                // 14dp end inset.
-                                                                                horizontalAlignment = Alignment.Start,
-                                                                                verticalArrangement = Arrangement.Center,
-                                                                            ) {
-                                                                                // Keep these stacked. Setting temperature and
-                                                                                // condition on one line widened this block to
-                                                                                // ~135dp, and because it is unweighted it claims
-                                                                                // that width first — which truncated the location
-                                                                                // name to "Al Safo...". Stacked, the widest line
-                                                                                // is ~68dp and the location keeps its room.
-                                                                                Text(
-                                                                                    // The weather repository currently requests
-                                                                                    // Celsius explicitly, so always expose the unit
-                                                                                    // instead of leaving a bare degree ambiguous.
-                                                                                    text = "${weather.temperatureCelsius.roundToInt()}°C",
-                                                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                                                        fontWeight = FontWeight.SemiBold,
-                                                                                        fontSize = 15.sp,
-                                                                                        lineHeight = 18.sp,
-                                                                                        platformStyle = PlatformTextStyle(
-                                                                                            includeFontPadding = false,
-                                                                                        ),
-                                                                                    ),
-                                                                                    color = locationTileContent,
-                                                                                    maxLines = 1,
-                                                                                )
-                                                                                Text(
-                                                                                    text = conditionLabel,
-                                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                                        fontSize = 10.5.sp,
-                                                                                        lineHeight = 13.sp,
-                                                                                        letterSpacing = 0.sp,
-                                                                                        platformStyle = PlatformTextStyle(
-                                                                                            includeFontPadding = false,
-                                                                                        ),
-                                                                                    ),
-                                                                                    color = locationTileContent,
-                                                                                    maxLines = 1,
-                                                                                    overflow = TextOverflow.Ellipsis,
-                                                                                )
-                                                                                val feelsLike = weather.apparentTemperatureCelsius
-                                                                                val defaultSupportingText = if (feelsLike != null) {
-                                                                                    "Feels like ${feelsLike.roundToInt()}°C"
-                                                                                } else {
-                                                                                    "${weather.relativeHumidity}% · $precipitationLabel"
-                                                                                }
-                                                                                val thresholdSupportingText = when {
-                                                                                    rainLevel != WeatherThresholdLevel.Normal ->
-                                                                                        "Rain ${weather.precipitationProbability}%"
-                                                                                    humidityLevel != WeatherThresholdLevel.Normal ->
-                                                                                        "Humidity ${weather.relativeHumidity}%"
-                                                                                    else -> null
-                                                                                }
-                                                                                var showThresholdText by remember(thresholdSupportingText) {
-                                                                                    mutableStateOf(false)
-                                                                                }
-                                                                                LaunchedEffect(thresholdSupportingText) {
-                                                                                    showThresholdText = false
-                                                                                    if (thresholdSupportingText != null) {
-                                                                                        while (true) {
-                                                                                            delay(4_500L)
-                                                                                            showThresholdText = true
-                                                                                            delay(3_500L)
-                                                                                            showThresholdText = false
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                                // Measure both possible labels up front. This gives the
-                                                                                // animated layer one stable slot instead of letting
-                                                                                // AnimatedContent resize the weather column on every swap.
-                                                                                Box(
-                                                                                    modifier = Modifier.height(14.dp),
-                                                                                    contentAlignment = Alignment.CenterStart,
-                                                                                ) {
-                                                                                    listOfNotNull(
-                                                                                        defaultSupportingText,
-                                                                                        thresholdSupportingText,
-                                                                                    ).forEach { measuredText ->
-                                                                                        Text(
-                                                                                            text = measuredText,
-                                                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                fontSize = 10.5.sp,
-                                                                                                lineHeight = 13.sp,
-                                                                                                letterSpacing = 0.sp,
-                                                                                                platformStyle = PlatformTextStyle(
-                                                                                                    includeFontPadding = false,
-                                                                                                ),
-                                                                                            ),
-                                                                                            maxLines = 1,
-                                                                                            modifier = Modifier
-                                                                                                .alpha(0f)
-                                                                                                .clearAndSetSemantics { },
-                                                                                        )
-                                                                                    }
-
-                                                                                    AnimatedContent(
-                                                                                        targetState = thresholdSupportingText
-                                                                                            ?.takeIf { showThresholdText }
-                                                                                            ?: defaultSupportingText,
-                                                                                        contentAlignment = Alignment.CenterStart,
-                                                                                        transitionSpec = {
-                                                                                            // Match the prayer-tile bell/weather morph:
-                                                                                            // fade through with a restrained scale, without
-                                                                                            // vertical travel that looks like a height change.
-                                                                                            (
-                                                                                                fadeIn(tween(220)) + scaleIn(
-                                                                                                    initialScale = 0.72f,
-                                                                                                    animationSpec = tween(
-                                                                                                        260,
-                                                                                                        easing = FastOutSlowInEasing,
-                                                                                                    ),
-                                                                                                )
-                                                                                                ) togetherWith
-                                                                                                (
-                                                                                                    fadeOut(tween(150)) + scaleOut(
-                                                                                                        targetScale = 0.78f,
-                                                                                                        animationSpec = tween(190),
-                                                                                                    )
-                                                                                                    )
-                                                                                        },
-                                                                                        modifier = Modifier.matchParentSize(),
-                                                                                        label = "locationWeatherSupportingText",
-                                                                                    ) { supportingText ->
-                                                                                        Text(
-                                                                                            text = supportingText,
-                                                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                fontSize = 10.5.sp,
-                                                                                                lineHeight = 13.sp,
-                                                                                                letterSpacing = 0.sp,
-                                                                                                platformStyle = PlatformTextStyle(
-                                                                                                    includeFontPadding = false,
-                                                                                                ),
-                                                                                            ),
-                                                                                            color = locationTileSupporting,
-                                                                                            maxLines = 1,
-                                                                                            overflow = TextOverflow.Ellipsis,
-                                                                                        )
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    CurrentWeatherLoadState.Unavailable -> Unit
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        if (floatingNavigationClearance == 0.dp) {
-                                            Spacer(Modifier.height(navigationBarInset + 8.dp))
-                                        }
-                                        }
                                     }
                                     morphRequest?.takeIf { morphVisible }?.let { request ->
                                         ArtworkMorphOverlay(request, morphReversing) {

@@ -18,7 +18,6 @@ package com.starception.submission.shared.ui
 
 import com.starception.submission.core.components.InsightSearchStatus
 import com.starception.submission.core.model.deenly.InsightSearchProgress
-import com.starception.submission.core.designsystem.component.InsightReadingHeader
 import com.starception.submission.core.designsystem.component.InsightReadingContrastBackground
 
 import androidx.compose.animation.AnimatedContent
@@ -125,6 +124,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import com.starception.submission.core.designsystem.component.formatInsightHadithText
 import com.starception.submission.core.designsystem.component.insightReadingBodyStyle
@@ -886,7 +886,7 @@ fun InsightPager(
                                 footerText = if (readingPlayback.error != null) {
                                     "Tap Play to try again"
                                 } else if (isExpanded) {
-                                    surah.nameArabic
+                                    null
                                 } else {
                                     surah.subtitle()
                                 },
@@ -1424,13 +1424,28 @@ private fun ExpandedReadingPreview(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            InsightReadingHeader(
-                title = "SURAH $surahNumber · ${surahName.uppercase()}",
-                status = if (loading) "Preparing…" else if (loadFailed) "Unavailable"
-                    else if (isPlaying) "PLAYING" else "${verses.size} AYAT",
-                accent = ReadingPreviewGold,
-                modifier = Modifier.insightChromeVisibility(LocalInsightReaderChromeProgress.current),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .insightChromeVisibility(LocalInsightReaderChromeProgress.current),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = surahName,
+                    modifier = Modifier.weight(1f).testTag("todayQuranSurahName"),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (loading) "Preparing…" else if (loadFailed) "Unavailable"
+                        else if (isPlaying) "PLAYING" else "$surahNumber · ${verses.size} AYAT",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ReadingPreviewGold,
+                    maxLines = 1,
+                )
+            }
             if (loading || loadFailed) LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f)
                     .insightReadingEdges(

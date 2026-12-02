@@ -1373,7 +1373,6 @@ internal fun SwipeableBigTiles(
     dailyReadingPlayback: DailyReadingPlaybackState = DailyReadingPlaybackState(),
     onDailyReadingPlayPause: (surahIndex: Int) -> Unit = {},
     onDailyReadingRetry: () -> Unit = {},
-    onDailyReadingSeek: (positionMs: Int) -> Unit = {},
     getCurrentActivity: () -> String,
     onCompassClick: () -> Unit,
     timeOffsets: PrayerTimeOffsets = PrayerTimeOffsets(),
@@ -1440,7 +1439,6 @@ internal fun SwipeableBigTiles(
     val isDrivingMode = detectedActivity.equals("Driving", ignoreCase = true)
     val carouselScope = rememberCoroutineScope()
     var showGlobePopup by rememberSaveable { mutableStateOf(false) }
-    var showDailyReadingPlayer by rememberSaveable { mutableStateOf(false) }
     var showAutoSwipeSettings by remember { mutableStateOf(false) }
     var autoSwipeEnabled by remember {
         mutableStateOf(carouselPreferences.getBoolean("auto_swipe_enabled", true))
@@ -2406,19 +2404,7 @@ internal fun SwipeableBigTiles(
                             onReadingPlayPause = {
                                 interactionEpoch++
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                if (immersiveHome && isExpandedCard) {
-                                    showDailyReadingPlayer = true
-                                    if (!dailySurahIsActive ||
-                                        (!dailyReadingPlayback.isPlaying &&
-                                            dailyReadingPlayback.positionMs == 0 &&
-                                            !dailyReadingPlayback.isLoading &&
-                                            !dailyReadingPlayback.isDownloading)
-                                    ) {
-                                        onDailyReadingPlayPause(dailySurah.number - 1)
-                                    }
-                                } else {
-                                    onDailyReadingPlayPause(dailySurah.number - 1)
-                                }
+                                onDailyReadingPlayPause(dailySurah.number - 1)
                             },
                             onReadingRetry = {
                                 interactionEpoch++
@@ -3020,16 +3006,6 @@ internal fun SwipeableBigTiles(
                 onDismiss = { showGlobePopup = false },
             )
         }
-    }
-    if (showDailyReadingPlayer) {
-        HomeReadingPlayer(
-            surah = dailySurah,
-            playback = dailyReadingPlayback,
-            onDismiss = { showDailyReadingPlayer = false },
-            onPlayPause = { onDailyReadingPlayPause(dailySurah.number - 1) },
-            onRetry = onDailyReadingRetry,
-            onSeek = onDailyReadingSeek,
-        )
     }
 }
 

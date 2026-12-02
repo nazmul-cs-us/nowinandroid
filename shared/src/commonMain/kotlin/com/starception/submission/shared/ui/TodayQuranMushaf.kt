@@ -1,6 +1,5 @@
 package com.starception.submission.shared.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -53,15 +52,16 @@ internal fun TodayQuranMushaf(
             MushafPagerView(
                 verses = content.verses,
                 arabicFont = arabicFont,
-                arabicFontSize = arabicFontSize,
+                // Match the continuous-page typesetting used by Android and Surah details.
+                arabicFontSize = arabicFontSize * 0.68f,
+                embedded = true,
                 showTranslation = showTranslation,
                 textAlignment = textAlignment,
                 showBismillah = surahNumber !in listOf(1, 9),
                 tajweedAnnotations = content.tajweed,
                 requestedPage = page,
                 onPageChanged = { current, total -> page = current; pageCount = total },
-                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)),
             )
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
