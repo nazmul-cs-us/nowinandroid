@@ -43,14 +43,16 @@ fun DrawScope.drawHomeFeedGlow(palette: HomeFeedPalette, coverBottom: Float) {
             .32f to palette.primaryGlow.copy(alpha = .20f),
             .74f to Color.Transparent,
             center = Offset(size.width * .08f, glowY),
-            radius = size.width * 1.08f,
+            // Keep the glow transparent before its vertical clip on wide windows.
+            radius = minOf(size.width * 1.08f, 400.dp.toPx()),
         ))
         drawRect(Brush.radialGradient(
             0f to palette.secondaryGlow.copy(alpha = .34f),
             .38f to palette.secondaryGlow.copy(alpha = .12f),
             .76f to Color.Transparent,
             center = Offset(size.width * .82f, glowY + 26.dp.toPx()),
-            radius = size.width * 1.08f,
+            // Keep the glow transparent before its vertical clip on wide windows.
+            radius = minOf(size.width * 1.08f, 400.dp.toPx()),
         ))
     }
     val feedStart = coverBottom + 420.dp.toPx()

@@ -102,6 +102,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -3085,10 +3086,13 @@ fun PrayerTimesScreen(
                 var prayerHeaderHeightPx by remember { mutableIntStateOf(0) }
                 var homeFooterHeightPx by remember { mutableIntStateOf(0) }
                 var homeReflectionHeightPx by remember { mutableIntStateOf(0) }
+                var prayerScheduleRevealHeightPx by remember { mutableIntStateOf(0) }
+                var prayerArrowTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
                 var coverReflectionHeightPx by remember { mutableIntStateOf(0) }
                 LaunchedEffect(portraitScrollState) {
                     snapshotFlow {
-                        homeReflectionHeightPx.takeIf {
+                        // The disclosure grows below the cover; it must never reduce the cover's own height.
+                        (homeReflectionHeightPx - prayerScheduleRevealHeightPx).coerceAtLeast(0).takeIf {
                             portraitScrollState.value == 0 && !homeIsScrolling()
                         }
                     }.collect { height -> if (height != null) coverReflectionHeightPx = height }
@@ -3120,6 +3124,36 @@ fun PrayerTimesScreen(
                 val homeFeed = homeFeedPalette(MaterialTheme.colorScheme)
                 var coverPage by rememberSaveable { mutableIntStateOf(0) }
                 var exploreExpanded by rememberSaveable { mutableStateOf(false) }
+                var prayerRevealScrollOrigin by remember { mutableStateOf<Int?>(null) }
+                val prayerCollapseThresholdPx = with(LocalDensity.current) { 32.dp.toPx() }
+                val latestPrayerExpanded by rememberUpdatedState(exploreExpanded)
+                val prayerAutoCollapse = remember(prayerCollapseThresholdPx) {
+                    PrayerScheduleAutoCollapse(
+                        thresholdPx = prayerCollapseThresholdPx,
+                        isExpanded = { latestPrayerExpanded },
+                        onCollapse = {
+                            // The user owns this scroll; do not animate back to the opening position.
+                            prayerRevealScrollOrigin = null
+                            exploreExpanded = false
+                        },
+                    )
+                }
+                val prayerArrowInsetPx = with(LocalDensity.current) { 56.dp.toPx() }
+                LaunchedEffect(exploreExpanded) {
+                    if (exploreExpanded && prayerArrowTopInWindowPx.isFinite() && homeViewportTopInWindowPx.isFinite()) {
+                        prayerRevealScrollOrigin = portraitScrollState.value
+                        val target = (portraitScrollState.value + prayerArrowTopInWindowPx -
+                            homeViewportTopInWindowPx - prayerArrowInsetPx).roundToInt().coerceAtLeast(0)
+                        portraitScrollState.animateScrollTo(target,
+                            tween(PrayerScheduleExpandDurationMillis, easing = PrayerScheduleEasing))
+                    } else if (!exploreExpanded) {
+                        prayerRevealScrollOrigin?.let { origin ->
+                            prayerRevealScrollOrigin = null
+                            portraitScrollState.animateScrollTo(origin,
+                                tween(PrayerScheduleCollapseDurationMillis, easing = PrayerScheduleEasing))
+                        }
+                    }
+                }
                 BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
@@ -3501,7 +3535,7 @@ fun PrayerTimesScreen(
                             .then(syncState.pullModifier)
                             .then(
                                 if (!outerIsLandscape) {
-                                    Modifier.verticalScroll(
+                                    Modifier.nestedScroll(prayerAutoCollapse).verticalScroll(
                                         portraitScrollState,
                                         enabled = !insightTileExpanded,
                                     )
@@ -4035,7 +4069,7 @@ fun PrayerTimesScreen(
                                         val dashboardDensity = LocalDensity.current
                                         val chromeHeight = with(dashboardDensity) {
                                             val header = if (prayerHeaderHeightPx > 0) prayerHeaderHeightPx.toDp() else 52.dp
-                                            val footer = if (homeFooterHeightPx > 0) homeFooterHeightPx.toDp() else 92.dp
+                                            val footer = if (homeFooterHeightPx > 0) homeFooterHeightPx.toDp() + 40.dp else 92.dp
                                             header + footer + 12.dp
                                         }
                                         val remainingHeight = with(dashboardDensity) {
@@ -4046,16 +4080,6 @@ fun PrayerTimesScreen(
                                             88.dp,
                                             prayerContentHeights.values.maxOrNull()
                                                 ?: (104f * fontScale.coerceAtLeast(1f)).dp,
-                                        )
-                                        val collapseLocation = showAllPrayers || homeLocationNeedsCollapse(
-                                            insightExpanded = insightTileExpanded,
-                                            availableHeight = with(dashboardDensity) {
-                                                val header = if (prayerHeaderHeightPx > 0) prayerHeaderHeightPx.toDp() else 52.dp
-                                                (homeViewport.height.toDp() - navigationClearance -
-                                                    insightHeightPx.toDp() - header - 12.dp).value
-                                            },
-                                            prayerSectionMinimumHeight = minimumPrayerHeight.value * 2,
-                                            fullLocationHeight = 92f,
                                         )
                                         val rowLayout = resolveHomePrayerRows(
                                             availableHeight = remainingHeight.value,
@@ -4272,7 +4296,8 @@ fun PrayerTimesScreen(
                                                 dailyReflectionCandidate = dailyReflectionCandidate,
                                                 onOpenDailyReflection = openExpandedAiCandidate,
                                                 readingSurahNumber = coverReading.number,
-                                                modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height },
+                                                modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height }
+                                                    .onGloballyPositioned { prayerArrowTopInWindowPx = it.positionInWindow().y },
                                                 translationLanguage = homeTranslationLanguage,
                                                 isScrolling = homeIsScrolling,
                                                 modelAvailable = homeModelAvailable,
@@ -4280,54 +4305,55 @@ fun PrayerTimesScreen(
                                                 exploreContent = {
                                                     PrayerScheduleReveal(
                                                         expanded = exploreExpanded,
+                                                        modifier = Modifier.onSizeChanged { prayerScheduleRevealHeightPx = it.height },
+                                                        header = {
+                                                            Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .onSizeChanged { prayerHeaderHeightPx = it.height }
+                                                                        .padding(top = 4.dp, bottom = 4.dp),
+                                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                ) {
+                                                                    Column(
+                                                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                                                    ) {
+                                                                        Text(
+                                                                            text = "Prayer times",
+                                                                            style = HomeTypography.section,
+                                                                            color = MaterialTheme.colorScheme.onBackground,
+                                                                            fontWeight = FontWeight.Medium,
+                                                                        )
+                                                                        Text(
+                                                                            text = "Today’s schedule",
+                                                                            style = HomeTypography.caption,
+                                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        )
+                                                                    }
+
+                                                                    PrayerHeaderAction(
+                                                                        active = prayerTimeEditMode,
+                                                                        onClick = {
+                                                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                            if (prayerTimeEditMode) {
+                                                                                revealedPrayerCard = null
+                                                                                currentEditingTile = null
+                                                                                prayerTimeEditMode = false
+                                                                            } else {
+                                                                                prayerTimeEditMode = true
+                                                                            }
+                                                                        },
+                                                                    )
+                                                                }
+                                                            }
+                                                        },
                                                     ) {
                                                         Column(
                                                             modifier = Modifier.fillMaxWidth()
-                                                                .padding(top = 24.dp)
                                                                 .testTag("homeExpandedPrayerSchedule"),
                                                             verticalArrangement = Arrangement.Top,
                                                         ) {
-                                                                // Treat adjustment guidance as part of the prayer section
-                                                                // header instead of a separate dashboard banner.
-                                                                Row(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .onSizeChanged { prayerHeaderHeightPx = it.height }
-                                                                    .padding(top = 4.dp, bottom = 4.dp),
-                                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                            ) {
-                                                                Column(
-                                                                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        text = "Prayer times",
-                                                                        style = HomeTypography.section,
-                                                                        color = MaterialTheme.colorScheme.onBackground,
-                                                                        fontWeight = FontWeight.Medium,
-                                                                    )
-                                                                    Text(
-                                                                        text = "Today’s schedule",
-                                                                        style = HomeTypography.caption,
-                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    )
-                                                                }
-
-                                                                PrayerHeaderAction(
-                                                                    active = prayerTimeEditMode,
-                                                                    onClick = {
-                                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                        if (prayerTimeEditMode) {
-                                                                            revealedPrayerCard = null
-                                                                            currentEditingTile = null
-                                                                            prayerTimeEditMode = false
-                                                                        } else {
-                                                                            prayerTimeEditMode = true
-                                                                        }
-                                                                    },
-                                                                )
-                                                            }
-
                                                             // Expandable prayer layout - smart default view with expand option
                                                             // The tile height participates in the shared dashboard
                                                             // transition above, keeping every moving element synchronized.
@@ -4650,86 +4676,7 @@ fun PrayerTimesScreen(
                                                                 }
                                                             }
 
-                                                            // Keep the toggle and location in one layout so the card can travel,
-                                                            // resize and round into the floating pin instead of cross-fading
-                                                            // between two unrelated components.
-                                                            BoxWithConstraints(
-                                                                modifier = Modifier.fillMaxWidth().onSizeChanged { homeFooterHeightPx = it.height },
-                                                            ) {
-                                                                // Use the same location-to-pin morph for Show All and for
-                                                                // reclaiming space while the insight grows above two prayer rows.
-                                                                val locationTransition = updateTransition(
-                                                                    targetState = collapseLocation,
-                                                                    label = "homeLocationCompaction",
-                                                                )
-                                                                val locationControlHeight by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationControlHeight",
-                                                                ) { expanded ->
-                                                                    if (expanded) 40.dp else 92.dp
-                                                                }
-                                                                val locationCardWidth by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationCardWidth",
-                                                                ) { expanded ->
-                                                                    if (expanded) 40.dp else maxWidth
-                                                                }
-                                                                val locationCardHeight by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationCardHeight",
-                                                                ) { expanded ->
-                                                                    if (expanded) 40.dp else 52.dp
-                                                                }
-                                                                val locationCardOffsetY by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationCardOffsetY",
-                                                                ) { expanded ->
-                                                                    // In the resting layout the Show All control starts at 2dp
-                                                                    // and ends at 34dp. A 36dp card offset leaves a compact 2dp
-                                                                    // gap, returning 4dp below the location card for navigation
-                                                                    // clearance without changing the dashboard's total height.
-                                                                    if (expanded) 0.dp else 36.dp
-                                                                }
-                                                                val locationCardEndInset by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationCardEndInset",
-                                                                ) { expanded ->
-                                                                    if (expanded) 12.dp else 0.dp
-                                                                }
-                                                                val locationCardCornerRadius by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationCardCornerRadius",
-                                                                ) { expanded ->
-                                                                    if (expanded) 20.dp else 16.dp
-                                                                }
-                                                                val locationMarkerInset by locationTransition.animateDp(
-                                                                    transitionSpec = {
-                                                                        tween(durationMillis = 840, easing = FastOutSlowInEasing)
-                                                                    },
-                                                                    label = "locationMarkerInset",
-                                                                ) { expanded ->
-                                                                    // 9dp centers a 22dp marker in the 40dp floating surface.
-                                                                    if (expanded) 9.dp else 14.dp
-                                                                }
-                                                                val locationCardShape = RoundedCornerShape(locationCardCornerRadius)
-
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .height(locationControlHeight),
-                                                                ) {
+                                                            Box(Modifier.fillMaxWidth().height(40.dp)) {
                                                                     NiaTextButton(
                                                                         onClick = {
                                                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -4769,426 +4716,8 @@ fun PrayerTimesScreen(
                                                                             style = MaterialTheme.typography.labelMedium,
                                                                         )
                                                                     }
-
-                                                                    // One surface owns both states. Anchoring it to the end makes the
-                                                                    // full card contract naturally into the pin beside Show Less.
-                                                                    val locationTileContent = MaterialTheme.colorScheme.onSurface
-                                                                    val locationTileSupporting = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                    Surface(
-                                                                        modifier = Modifier
-                                                                            .align(Alignment.TopEnd)
-                                                                            .offset(x = -locationCardEndInset, y = locationCardOffsetY)
-                                                                            .width(locationCardWidth)
-                                                                            .height(locationCardHeight)
-                                                                            .zIndex(1f)
-                                                                            .clip(locationCardShape)
-                                                                            .combinedClickable(
-                                                                                onClick = {
-                                                                                    if (showAllPrayers) {
-                                                                                        hapticFeedback.performHapticFeedback(
-                                                                                            HapticFeedbackType.TextHandleMove,
-                                                                                        )
-                                                                                        showAllPrayers = false
-                                                                                    } else {
-                                                                                        showWeatherThresholds = true
-                                                                                    }
-                                                                                },
-                                                                                onLongClick = {
-                                                                                    if (showAllPrayers) {
-                                                                                        hapticFeedback.performHapticFeedback(
-                                                                                            HapticFeedbackType.TextHandleMove,
-                                                                                        )
-                                                                                        showAllPrayers = false
-                                                                                    } else {
-                                                                                        hapticFeedback.performHapticFeedback(
-                                                                                            HapticFeedbackType.LongPress,
-                                                                                        )
-                                                                                        showWeatherThresholds = true
-                                                                                    }
-                                                                                },
-                                                                            ),
-                                                                        shape = locationCardShape,
-                                                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                                        // Follows the prayer tiles: outlined only in dark, where a card
-                                                                        // needs an edge to separate from the background. In light it was
-                                                                        // the one outlined card on the screen, and primary at 20% renders
-                                                                        // a cool blue hairline against these warm surfaces.
-                                                                        border = if (collapseLocation) {
-                                                                            BorderStroke(
-                                                                                1.dp,
-                                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                                                            )
-                                                                        } else if (LocalDarkTheme.current) {
-                                                                            BorderStroke(
-                                                                                1.dp,
-                                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
-                                                                            )
-                                                                        } else {
-                                                                            null
-                                                                        },
-                                                                        shadowElevation = if (collapseLocation) {
-                                                                            3.dp
-                                                                        } else if (LocalDarkTheme.current) {
-                                                                            0.dp
-                                                                        } else {
-                                                                            1.dp
-                                                                        },
-                                                                    ) {
-                                                                        Box(modifier = Modifier.fillMaxSize()) {
-                                                                            // This is the same marker in both states. The surface's animated
-                                                                            // right-anchored width carries it from the card's leading edge to
-                                                                            // the floating position, so there is no icon handoff or blank frame.
-                                                                            Image(
-                                                                                painter = painterResource(R.drawable.ic_flaticon_location_marker),
-                                                                                contentDescription = if (showAllPrayers) {
-                                                                                    "Collapse prayers and show location details"
-                                                                                } else {
-                                                                                    "Prayer location"
-                                                                                },
-                                                                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                                                                                modifier = Modifier
-                                                                                    .align(Alignment.CenterStart)
-                                                                                    .offset(x = locationMarkerInset)
-                                                                                    .size(22.dp)
-                                                                                    .zIndex(1f),
-                                                                            )
-
-                                                                            androidx.compose.animation.AnimatedVisibility(
-                                                                                visible = !collapseLocation,
-                                                                                enter = fadeIn(
-                                                                                    animationSpec = tween(durationMillis = 220, delayMillis = 150),
-                                                                                ),
-                                                                                exit = fadeOut(
-                                                                                    animationSpec = tween(durationMillis = 180),
-                                                                                ),
-                                                                            ) {
-                                                                                Row(
-                                                                                    modifier = Modifier
-                                                                                        .fillMaxSize()
-                                                                                        .padding(start = 46.dp, end = 14.dp),
-                                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                                ) {
-                                                                                    val locationData = prayerTimes?.location
-                                                                                    val locationLabel = prayerLocationLabel(locationData) {
-                                                                                        getLocationWithCountryCode(location, locationData)
-                                                                                    }
-                                                                                    val locationTitle = locationLabel.title
-                                                                                    val locationDetail = locationLabel.detail
-
-                                                                                    // Check if location text contains Arabic (Unicode range 0600-06FF)
-                                                                                    val containsArabic = (locationTitle + locationDetail)
-                                                                                        .any { it in '\u0600'..'\u06FF' }
-
-                                                                                    // Get selected Arabic font if location contains Arabic
-                                                                                    val context = androidx.compose.ui.platform.LocalContext.current
-                                                                                    val arabicFontFamily = if (containsArabic) {
-                                                                                        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-                                                                                        val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
-                                                                                        when (selectedFont) {
-                                                                                            "pdms_saleem" -> QuranFonts.PDMSSaleem
-                                                                                            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-                                                                                            "thabit" -> QuranFonts.Thabit
-                                                                                            "uthmani_script" -> QuranFonts.UthmanicScript
-                                                                                            "indopak_script" -> QuranFonts.IndoPakScript
-                                                                                            else -> QuranFonts.PDMSSaleem
-                                                                                        }
-                                                                                    } else {
-                                                                                        null
-                                                                                    }
-
-                                                                                    val currentWeatherState = currentHomeWeather
-
-                                                                                    val supportingLocation = locationDetail
-
-                                                                                    // Name and chevron claim the row's spare width as a group. The
-                                                                                    // continuously animated marker occupies the 32dp reserved by
-                                                                                    // the outer row's start padding.
-                                                                                    Row(
-                                                                                        modifier = Modifier.weight(1f),
-                                                                                        verticalAlignment = Alignment.CenterVertically,
-                                                                                    ) {
-                                                                                        Column(
-                                                                                            modifier = Modifier.weight(1f, fill = false),
-                                                                                            verticalArrangement = Arrangement.Center,
-                                                                                        ) {
-                                                                                            Text(
-                                                                                                text = locationTitle,
-                                                                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                                                                    fontFamily = arabicFontFamily
-                                                                                                        ?: MaterialTheme.typography.bodyLarge.fontFamily,
-                                                                                                    fontWeight = FontWeight.SemiBold,
-                                                                                                    fontSize = 15.sp,
-                                                                                                    lineHeight = 18.sp,
-                                                                                                ),
-                                                                                                color = locationTileContent,
-                                                                                                maxLines = 1,
-                                                                                                overflow = TextOverflow.Ellipsis,
-                                                                                            )
-
-                                                                                            if (supportingLocation.isNotBlank()) {
-                                                                                                Text(
-                                                                                                    text = supportingLocation,
-                                                                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                        fontSize = 11.sp,
-                                                                                                        lineHeight = 14.sp,
-                                                                                                        letterSpacing = 0.sp,
-                                                                                                    ),
-                                                                                                    color = locationTileSupporting,
-                                                                                                    maxLines = 1,
-                                                                                                    overflow = TextOverflow.Ellipsis,
-                                                                                                )
-                                                                                            }
-                                                                                        }
-
-                                                                                        // Sits directly against the location text: the column above
-                                                                                        // uses fill = false, so it reports only the width it needs and
-                                                                                        // this lands right after it rather than at the row's far edge.
-                                                                                        Icon(
-                                                                                            imageVector = Icons.Default.ChevronRight,
-                                                                                            contentDescription = "Weather details",
-                                                                                            tint = locationTileSupporting.copy(alpha = 0.7f),
-                                                                                            modifier = Modifier
-                                                                                                .padding(start = 2.dp)
-                                                                                                .size(16.dp),
-                                                                                        )
-                                                                                    }
-
-                                                                                    when (val weatherState = currentWeatherState) {
-                                                                                        CurrentWeatherLoadState.Loading -> {
-                                                                                            PortraitWeatherLoadingPlaceholder()
-                                                                                        }
-                                                                                        is CurrentWeatherLoadState.Available -> {
-                                                                                            val weather = weatherState.weather
-                                                                                            val conditionLabel = weatherConditionLabel(weather)
-                                                                                            val temperatureLevel = temperatureThresholdLevel(
-                                                                                                value = weather.temperatureCelsius,
-                                                                                                threshold = prayerWeatherThresholds.temperatureCelsius,
-                                                                                            )
-                                                                                            val humidityLevel = humidityThresholdLevel(
-                                                                                                value = weather.relativeHumidity,
-                                                                                                threshold = prayerWeatherThresholds.humidity,
-                                                                                            )
-                                                                                            val rainLevel = rainThresholdLevel(
-                                                                                                value = weather.precipitationProbability,
-                                                                                                threshold = prayerWeatherThresholds.rainProbability,
-                                                                                            )
-                                                                                            val precipitationLabel = if (weather.precipitationProbability == 0) {
-                                                                                                "No rain"
-                                                                                            } else {
-                                                                                                "${weather.precipitationProbability}% rain"
-                                                                                            }
-
-                                                                                            Spacer(modifier = Modifier.width(12.dp))
-
-                                                                                            // Rule separating location identity from conditions, as
-                                                                                            // in the dashboard reference.
-                                                                                            Box(
-                                                                                                modifier = Modifier
-                                                                                                    .width(1.dp)
-                                                                                                    .height(32.dp)
-                                                                                                    .background(
-                                                                                                        brush = Brush.verticalGradient(
-                                                                                                            0f to Color.Transparent,
-                                                                                                            0.2f to MaterialTheme.colorScheme.primary.copy(
-                                                                                                                alpha = 0.06f,
-                                                                                                            ),
-                                                                                                            0.5f to MaterialTheme.colorScheme.primary.copy(
-                                                                                                                alpha = 0.30f,
-                                                                                                            ),
-                                                                                                            0.8f to MaterialTheme.colorScheme.primary.copy(
-                                                                                                                alpha = 0.06f,
-                                                                                                            ),
-                                                                                                            1f to Color.Transparent,
-                                                                                                        ),
-                                                                                                        shape = RoundedCornerShape(50),
-                                                                                                    ),
-                                                                                            )
-
-                                                                                            Spacer(modifier = Modifier.width(12.dp))
-
-                                                                                            Row(
-                                                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                                                horizontalArrangement = Arrangement.spacedBy(
-                                                                                                    space = 5.dp,
-                                                                                                    alignment = Alignment.End,
-                                                                                                ),
-                                                                                            ) {
-                                                                                                // Monochrome takes the palette tint fully, so it reads
-                                                                                                // at this size against a pale card the way the location
-                                                                                                // pin beside it does. Fill and Flat are both light
-                                                                                                // artwork and washed out here, which is what the tinted
-                                                                                                // disc was previously compensating for.
-                                                                                                if (temperatureLevel == WeatherThresholdLevel.Normal) {
-                                                                                                    AnimatedCurrentWeatherIcon(
-                                                                                                        weather = weather,
-                                                                                                        styleOverride = MeteoconStyle.Monochrome,
-                                                                                                        modifier = Modifier.size(32.dp),
-                                                                                                    )
-                                                                                                } else {
-                                                                                                    AnimatedPrayerWeatherIcon(
-                                                                                                        visual = PrayerWeatherVisual.Heat,
-                                                                                                        level = temperatureLevel,
-                                                                                                        modifier = Modifier.size(32.dp),
-                                                                                                    )
-                                                                                                }
-                                                                                                Column(
-                                                                                                    // Keep the three lines on a shared leading edge
-                                                                                                    // so the icon and copy read as one compact unit.
-                                                                                                    // The parent row anchors that unit to the card's
-                                                                                                    // 14dp end inset.
-                                                                                                    horizontalAlignment = Alignment.Start,
-                                                                                                    verticalArrangement = Arrangement.Center,
-                                                                                                ) {
-                                                                                                    // Keep these stacked. Setting temperature and
-                                                                                                    // condition on one line widened this block to
-                                                                                                    // ~135dp, and because it is unweighted it claims
-                                                                                                    // that width first — which truncated the location
-                                                                                                    // name to "Al Safo...". Stacked, the widest line
-                                                                                                    // is ~68dp and the location keeps its room.
-                                                                                                    Text(
-                                                                                                        // The weather repository currently requests
-                                                                                                        // Celsius explicitly, so always expose the unit
-                                                                                                        // instead of leaving a bare degree ambiguous.
-                                                                                                        text = "${weather.temperatureCelsius.roundToInt()}°C",
-                                                                                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                                                                                            fontWeight = FontWeight.SemiBold,
-                                                                                                            fontSize = 15.sp,
-                                                                                                            lineHeight = 18.sp,
-                                                                                                            platformStyle = PlatformTextStyle(
-                                                                                                                includeFontPadding = false,
-                                                                                                            ),
-                                                                                                        ),
-                                                                                                        color = locationTileContent,
-                                                                                                        maxLines = 1,
-                                                                                                    )
-                                                                                                    Text(
-                                                                                                        text = conditionLabel,
-                                                                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                            fontSize = 10.5.sp,
-                                                                                                            lineHeight = 13.sp,
-                                                                                                            letterSpacing = 0.sp,
-                                                                                                            platformStyle = PlatformTextStyle(
-                                                                                                                includeFontPadding = false,
-                                                                                                            ),
-                                                                                                        ),
-                                                                                                        color = locationTileContent,
-                                                                                                        maxLines = 1,
-                                                                                                        overflow = TextOverflow.Ellipsis,
-                                                                                                    )
-                                                                                                    val feelsLike = weather.apparentTemperatureCelsius
-                                                                                                    val defaultSupportingText = if (feelsLike != null) {
-                                                                                                        "Feels like ${feelsLike.roundToInt()}°C"
-                                                                                                    } else {
-                                                                                                        "${weather.relativeHumidity}% · $precipitationLabel"
-                                                                                                    }
-                                                                                                    val thresholdSupportingText = when {
-                                                                                                        rainLevel != WeatherThresholdLevel.Normal ->
-                                                                                                            "Rain ${weather.precipitationProbability}%"
-                                                                                                        humidityLevel != WeatherThresholdLevel.Normal ->
-                                                                                                            "Humidity ${weather.relativeHumidity}%"
-                                                                                                        else -> null
-                                                                                                    }
-                                                                                                    var showThresholdText by remember(thresholdSupportingText) {
-                                                                                                        mutableStateOf(false)
-                                                                                                    }
-                                                                                                    LaunchedEffect(thresholdSupportingText) {
-                                                                                                        showThresholdText = false
-                                                                                                        if (thresholdSupportingText != null) {
-                                                                                                            while (true) {
-                                                                                                                delay(4_500L)
-                                                                                                                showThresholdText = true
-                                                                                                                delay(3_500L)
-                                                                                                                showThresholdText = false
-                                                                                                            }
-                                                                                                        }
-                                                                                                    }
-                                                                                                    // Measure both possible labels up front. This gives the
-                                                                                                    // animated layer one stable slot instead of letting
-                                                                                                    // AnimatedContent resize the weather column on every swap.
-                                                                                                    Box(
-                                                                                                        modifier = Modifier.height(14.dp),
-                                                                                                        contentAlignment = Alignment.CenterStart,
-                                                                                                    ) {
-                                                                                                        listOfNotNull(
-                                                                                                            defaultSupportingText,
-                                                                                                            thresholdSupportingText,
-                                                                                                        ).forEach { measuredText ->
-                                                                                                            Text(
-                                                                                                                text = measuredText,
-                                                                                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                                    fontSize = 10.5.sp,
-                                                                                                                    lineHeight = 13.sp,
-                                                                                                                    letterSpacing = 0.sp,
-                                                                                                                    platformStyle = PlatformTextStyle(
-                                                                                                                        includeFontPadding = false,
-                                                                                                                    ),
-                                                                                                                ),
-                                                                                                                maxLines = 1,
-                                                                                                                modifier = Modifier
-                                                                                                                    .alpha(0f)
-                                                                                                                    .clearAndSetSemantics { },
-                                                                                                            )
-                                                                                                        }
-
-                                                                                                        AnimatedContent(
-                                                                                                            targetState = thresholdSupportingText
-                                                                                                                ?.takeIf { showThresholdText }
-                                                                                                                ?: defaultSupportingText,
-                                                                                                            contentAlignment = Alignment.CenterStart,
-                                                                                                            transitionSpec = {
-                                                                                                                // Match the prayer-tile bell/weather morph:
-                                                                                                                // fade through with a restrained scale, without
-                                                                                                                // vertical travel that looks like a height change.
-                                                                                                                (
-                                                                                                                    fadeIn(tween(220)) + scaleIn(
-                                                                                                                        initialScale = 0.72f,
-                                                                                                                        animationSpec = tween(
-                                                                                                                            260,
-                                                                                                                            easing = FastOutSlowInEasing,
-                                                                                                                        ),
-                                                                                                                    )
-                                                                                                                    ) togetherWith
-                                                                                                                    (
-                                                                                                                        fadeOut(tween(150)) + scaleOut(
-                                                                                                                            targetScale = 0.78f,
-                                                                                                                            animationSpec = tween(190),
-                                                                                                                        )
-                                                                                                                        )
-                                                                                                            },
-                                                                                                            modifier = Modifier.matchParentSize(),
-                                                                                                            label = "locationWeatherSupportingText",
-                                                                                                        ) { supportingText ->
-                                                                                                            Text(
-                                                                                                                text = supportingText,
-                                                                                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                                                                                    fontSize = 10.5.sp,
-                                                                                                                    lineHeight = 13.sp,
-                                                                                                                    letterSpacing = 0.sp,
-                                                                                                                    platformStyle = PlatformTextStyle(
-                                                                                                                        includeFontPadding = false,
-                                                                                                                    ),
-                                                                                                                ),
-                                                                                                                color = locationTileSupporting,
-                                                                                                                maxLines = 1,
-                                                                                                                overflow = TextOverflow.Ellipsis,
-                                                                                                            )
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                        CurrentWeatherLoadState.Unavailable -> Unit
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
                                                             }
 
-                                                            if (floatingNavigationClearance == 0.dp) {
-                                                                Spacer(Modifier.height(navigationBarInset + 8.dp))
-                                                            }
                                                         }
                                                     }
                                                 },
@@ -5209,6 +4738,7 @@ fun PrayerTimesScreen(
                                                 },
                                             ) {
                                                 HomeReadingRecommendations(
+                                                    day = nudgeDay,
                                                     page = coverPage,
                                                     candidates = generatedHomePages,
                                                     additionalRecommendations = homePageGeneration.additionalRecommendations[coverPage].orEmpty(),
@@ -5225,6 +4755,418 @@ fun PrayerTimesScreen(
                                                 )
                                             }
                                             Spacer(Modifier.height(28.dp))
+                                            // Location and weather remain at the bottom of Home in either prayer state.
+                                            BoxWithConstraints(
+                                                modifier = Modifier.fillMaxWidth().onSizeChanged { homeFooterHeightPx = it.height },
+                                            ) {
+                                                val collapseLocation = false
+                                                val locationControlHeight = 52.dp
+                                                val locationCardWidth = maxWidth
+                                                val locationCardHeight = 52.dp
+                                                val locationCardOffsetY = 0.dp
+                                                val locationCardEndInset = 0.dp
+                                                val locationCardCornerRadius = 16.dp
+                                                val locationMarkerInset = 14.dp
+                                                val locationCardShape = RoundedCornerShape(locationCardCornerRadius)
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(locationControlHeight),
+                                                ) {
+
+
+                                                    val locationTileContent = MaterialTheme.colorScheme.onSurface
+                                                    val locationTileSupporting = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .offset(x = -locationCardEndInset, y = locationCardOffsetY)
+                                                            .width(locationCardWidth)
+                                                            .height(locationCardHeight)
+                                                            .zIndex(1f)
+                                                            .clip(locationCardShape)
+                                                            .combinedClickable(
+                                                                onClick = { showWeatherThresholds = true },
+                                                                onLongClick = {
+                                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    showWeatherThresholds = true
+                                                                },
+                                                            ),
+                                                        shape = locationCardShape,
+                                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                        // Follows the prayer tiles: outlined only in dark, where a card
+                                                        // needs an edge to separate from the background. In light it was
+                                                        // the one outlined card on the screen, and primary at 20% renders
+                                                        // a cool blue hairline against these warm surfaces.
+                                                        border = if (collapseLocation) {
+                                                            BorderStroke(
+                                                                1.dp,
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                                            )
+                                                        } else if (LocalDarkTheme.current) {
+                                                            BorderStroke(
+                                                                1.dp,
+                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                                                            )
+                                                        } else {
+                                                            null
+                                                        },
+                                                        shadowElevation = if (collapseLocation) {
+                                                            3.dp
+                                                        } else if (LocalDarkTheme.current) {
+                                                            0.dp
+                                                        } else {
+                                                            1.dp
+                                                        },
+                                                    ) {
+                                                        Box(modifier = Modifier.fillMaxSize()) {
+                                                            Image(
+                                                                painter = painterResource(R.drawable.ic_flaticon_location_marker),
+                                                                contentDescription = "Prayer location",
+                                                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                                                                modifier = Modifier
+                                                                    .align(Alignment.CenterStart)
+                                                                    .offset(x = locationMarkerInset)
+                                                                    .size(22.dp)
+                                                                    .zIndex(1f),
+                                                            )
+
+                                                            androidx.compose.animation.AnimatedVisibility(
+                                                                visible = !collapseLocation,
+                                                                enter = fadeIn(
+                                                                    animationSpec = tween(durationMillis = 220, delayMillis = 150),
+                                                                ),
+                                                                exit = fadeOut(
+                                                                    animationSpec = tween(durationMillis = 180),
+                                                                ),
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxSize()
+                                                                        .padding(start = 46.dp, end = 14.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                ) {
+                                                                    val locationData = prayerTimes?.location
+                                                                    val locationLabel = prayerLocationLabel(locationData) {
+                                                                        getLocationWithCountryCode(location, locationData)
+                                                                    }
+                                                                    val locationTitle = locationLabel.title
+                                                                    val locationDetail = locationLabel.detail
+
+                                                                    // Check if location text contains Arabic (Unicode range 0600-06FF)
+                                                                    val containsArabic = (locationTitle + locationDetail)
+                                                                        .any { it in '\u0600'..'\u06FF' }
+
+                                                                    // Get selected Arabic font if location contains Arabic
+                                                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                                                    val arabicFontFamily = if (containsArabic) {
+                                                                        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
+                                                                        val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
+                                                                        when (selectedFont) {
+                                                                            "pdms_saleem" -> QuranFonts.PDMSSaleem
+                                                                            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
+                                                                            "thabit" -> QuranFonts.Thabit
+                                                                            "uthmani_script" -> QuranFonts.UthmanicScript
+                                                                            "indopak_script" -> QuranFonts.IndoPakScript
+                                                                            else -> QuranFonts.PDMSSaleem
+                                                                        }
+                                                                    } else {
+                                                                        null
+                                                                    }
+
+                                                                    val currentWeatherState = currentHomeWeather
+
+                                                                    val supportingLocation = locationDetail
+
+                                                                    // Name and chevron claim the row's spare width as a group. The
+                                                                    // continuously animated marker occupies the 32dp reserved by
+                                                                    // the outer row's start padding.
+                                                                    Row(
+                                                                        modifier = Modifier.weight(1f),
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                    ) {
+                                                                        Column(
+                                                                            modifier = Modifier.weight(1f, fill = false),
+                                                                            verticalArrangement = Arrangement.Center,
+                                                                        ) {
+                                                                            Text(
+                                                                                text = locationTitle,
+                                                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                                                    fontFamily = arabicFontFamily
+                                                                                        ?: MaterialTheme.typography.bodyLarge.fontFamily,
+                                                                                    fontWeight = FontWeight.SemiBold,
+                                                                                    fontSize = 15.sp,
+                                                                                    lineHeight = 18.sp,
+                                                                                ),
+                                                                                color = locationTileContent,
+                                                                                maxLines = 1,
+                                                                                overflow = TextOverflow.Ellipsis,
+                                                                            )
+
+                                                                            if (supportingLocation.isNotBlank()) {
+                                                                                Text(
+                                                                                    text = supportingLocation,
+                                                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                                                        fontSize = 11.sp,
+                                                                                        lineHeight = 14.sp,
+                                                                                        letterSpacing = 0.sp,
+                                                                                    ),
+                                                                                    color = locationTileSupporting,
+                                                                                    maxLines = 1,
+                                                                                    overflow = TextOverflow.Ellipsis,
+                                                                                )
+                                                                            }
+                                                                        }
+
+                                                                        // Sits directly against the location text: the column above
+                                                                        // uses fill = false, so it reports only the width it needs and
+                                                                        // this lands right after it rather than at the row's far edge.
+                                                                        Icon(
+                                                                            imageVector = Icons.Default.ChevronRight,
+                                                                            contentDescription = "Weather details",
+                                                                            tint = locationTileSupporting.copy(alpha = 0.7f),
+                                                                            modifier = Modifier
+                                                                                .padding(start = 2.dp)
+                                                                                .size(16.dp),
+                                                                        )
+                                                                    }
+
+                                                                    when (val weatherState = currentWeatherState) {
+                                                                        CurrentWeatherLoadState.Loading -> {
+                                                                            PortraitWeatherLoadingPlaceholder()
+                                                                        }
+                                                                        is CurrentWeatherLoadState.Available -> {
+                                                                            val weather = weatherState.weather
+                                                                            val conditionLabel = weatherConditionLabel(weather)
+                                                                            val temperatureLevel = temperatureThresholdLevel(
+                                                                                value = weather.temperatureCelsius,
+                                                                                threshold = prayerWeatherThresholds.temperatureCelsius,
+                                                                            )
+                                                                            val humidityLevel = humidityThresholdLevel(
+                                                                                value = weather.relativeHumidity,
+                                                                                threshold = prayerWeatherThresholds.humidity,
+                                                                            )
+                                                                            val rainLevel = rainThresholdLevel(
+                                                                                value = weather.precipitationProbability,
+                                                                                threshold = prayerWeatherThresholds.rainProbability,
+                                                                            )
+                                                                            val precipitationLabel = if (weather.precipitationProbability == 0) {
+                                                                                "No rain"
+                                                                            } else {
+                                                                                "${weather.precipitationProbability}% rain"
+                                                                            }
+
+                                                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                                                            // Rule separating location identity from conditions, as
+                                                                            // in the dashboard reference.
+                                                                            Box(
+                                                                                modifier = Modifier
+                                                                                    .width(1.dp)
+                                                                                    .height(32.dp)
+                                                                                    .background(
+                                                                                        brush = Brush.verticalGradient(
+                                                                                            0f to Color.Transparent,
+                                                                                            0.2f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                alpha = 0.06f,
+                                                                                            ),
+                                                                                            0.5f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                alpha = 0.30f,
+                                                                                            ),
+                                                                                            0.8f to MaterialTheme.colorScheme.primary.copy(
+                                                                                                alpha = 0.06f,
+                                                                                            ),
+                                                                                            1f to Color.Transparent,
+                                                                                        ),
+                                                                                        shape = RoundedCornerShape(50),
+                                                                                    ),
+                                                                            )
+
+                                                                            Spacer(modifier = Modifier.width(12.dp))
+
+                                                                            Row(
+                                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                                horizontalArrangement = Arrangement.spacedBy(
+                                                                                    space = 5.dp,
+                                                                                    alignment = Alignment.End,
+                                                                                ),
+                                                                            ) {
+                                                                                // Monochrome takes the palette tint fully, so it reads
+                                                                                // at this size against a pale card the way the location
+                                                                                // pin beside it does. Fill and Flat are both light
+                                                                                // artwork and washed out here, which is what the tinted
+                                                                                // disc was previously compensating for.
+                                                                                if (temperatureLevel == WeatherThresholdLevel.Normal) {
+                                                                                    AnimatedCurrentWeatherIcon(
+                                                                                        weather = weather,
+                                                                                        styleOverride = MeteoconStyle.Monochrome,
+                                                                                        modifier = Modifier.size(32.dp),
+                                                                                    )
+                                                                                } else {
+                                                                                    AnimatedPrayerWeatherIcon(
+                                                                                        visual = PrayerWeatherVisual.Heat,
+                                                                                        level = temperatureLevel,
+                                                                                        modifier = Modifier.size(32.dp),
+                                                                                    )
+                                                                                }
+                                                                                Column(
+                                                                                    // Keep the three lines on a shared leading edge
+                                                                                    // so the icon and copy read as one compact unit.
+                                                                                    // The parent row anchors that unit to the card's
+                                                                                    // 14dp end inset.
+                                                                                    horizontalAlignment = Alignment.Start,
+                                                                                    verticalArrangement = Arrangement.Center,
+                                                                                ) {
+                                                                                    // Keep these stacked. Setting temperature and
+                                                                                    // condition on one line widened this block to
+                                                                                    // ~135dp, and because it is unweighted it claims
+                                                                                    // that width first — which truncated the location
+                                                                                    // name to "Al Safo...". Stacked, the widest line
+                                                                                    // is ~68dp and the location keeps its room.
+                                                                                    Text(
+                                                                                        // The weather repository currently requests
+                                                                                        // Celsius explicitly, so always expose the unit
+                                                                                        // instead of leaving a bare degree ambiguous.
+                                                                                        text = "${weather.temperatureCelsius.roundToInt()}°C",
+                                                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                                                            fontWeight = FontWeight.SemiBold,
+                                                                                            fontSize = 15.sp,
+                                                                                            lineHeight = 18.sp,
+                                                                                            platformStyle = PlatformTextStyle(
+                                                                                                includeFontPadding = false,
+                                                                                            ),
+                                                                                        ),
+                                                                                        color = locationTileContent,
+                                                                                        maxLines = 1,
+                                                                                    )
+                                                                                    Text(
+                                                                                        text = conditionLabel,
+                                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                                            fontSize = 10.5.sp,
+                                                                                            lineHeight = 13.sp,
+                                                                                            letterSpacing = 0.sp,
+                                                                                            platformStyle = PlatformTextStyle(
+                                                                                                includeFontPadding = false,
+                                                                                            ),
+                                                                                        ),
+                                                                                        color = locationTileContent,
+                                                                                        maxLines = 1,
+                                                                                        overflow = TextOverflow.Ellipsis,
+                                                                                    )
+                                                                                    val feelsLike = weather.apparentTemperatureCelsius
+                                                                                    val defaultSupportingText = if (feelsLike != null) {
+                                                                                        "Feels like ${feelsLike.roundToInt()}°C"
+                                                                                    } else {
+                                                                                        "${weather.relativeHumidity}% · $precipitationLabel"
+                                                                                    }
+                                                                                    val thresholdSupportingText = when {
+                                                                                        rainLevel != WeatherThresholdLevel.Normal ->
+                                                                                            "Rain ${weather.precipitationProbability}%"
+                                                                                        humidityLevel != WeatherThresholdLevel.Normal ->
+                                                                                            "Humidity ${weather.relativeHumidity}%"
+                                                                                        else -> null
+                                                                                    }
+                                                                                    var showThresholdText by remember(thresholdSupportingText) {
+                                                                                        mutableStateOf(false)
+                                                                                    }
+                                                                                    LaunchedEffect(thresholdSupportingText) {
+                                                                                        showThresholdText = false
+                                                                                        if (thresholdSupportingText != null) {
+                                                                                            while (true) {
+                                                                                                delay(4_500L)
+                                                                                                showThresholdText = true
+                                                                                                delay(3_500L)
+                                                                                                showThresholdText = false
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                    // Measure both possible labels up front. This gives the
+                                                                                    // animated layer one stable slot instead of letting
+                                                                                    // AnimatedContent resize the weather column on every swap.
+                                                                                    Box(
+                                                                                        modifier = Modifier.height(14.dp),
+                                                                                        contentAlignment = Alignment.CenterStart,
+                                                                                    ) {
+                                                                                        listOfNotNull(
+                                                                                            defaultSupportingText,
+                                                                                            thresholdSupportingText,
+                                                                                        ).forEach { measuredText ->
+                                                                                            Text(
+                                                                                                text = measuredText,
+                                                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                    fontSize = 10.5.sp,
+                                                                                                    lineHeight = 13.sp,
+                                                                                                    letterSpacing = 0.sp,
+                                                                                                    platformStyle = PlatformTextStyle(
+                                                                                                        includeFontPadding = false,
+                                                                                                    ),
+                                                                                                ),
+                                                                                                maxLines = 1,
+                                                                                                modifier = Modifier
+                                                                                                    .alpha(0f)
+                                                                                                    .clearAndSetSemantics { },
+                                                                                            )
+                                                                                        }
+
+                                                                                        AnimatedContent(
+                                                                                            targetState = thresholdSupportingText
+                                                                                                ?.takeIf { showThresholdText }
+                                                                                                ?: defaultSupportingText,
+                                                                                            contentAlignment = Alignment.CenterStart,
+                                                                                            transitionSpec = {
+                                                                                                // Match the prayer-tile bell/weather morph:
+                                                                                                // fade through with a restrained scale, without
+                                                                                                // vertical travel that looks like a height change.
+                                                                                                (
+                                                                                                    fadeIn(tween(220)) + scaleIn(
+                                                                                                        initialScale = 0.72f,
+                                                                                                        animationSpec = tween(
+                                                                                                            260,
+                                                                                                            easing = FastOutSlowInEasing,
+                                                                                                        ),
+                                                                                                    )
+                                                                                                    ) togetherWith
+                                                                                                    (
+                                                                                                        fadeOut(tween(150)) + scaleOut(
+                                                                                                            targetScale = 0.78f,
+                                                                                                            animationSpec = tween(190),
+                                                                                                        )
+                                                                                                        )
+                                                                                            },
+                                                                                            modifier = Modifier.matchParentSize(),
+                                                                                            label = "locationWeatherSupportingText",
+                                                                                        ) { supportingText ->
+                                                                                            Text(
+                                                                                                text = supportingText,
+                                                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                                                    fontSize = 10.5.sp,
+                                                                                                    lineHeight = 13.sp,
+                                                                                                    letterSpacing = 0.sp,
+                                                                                                    platformStyle = PlatformTextStyle(
+                                                                                                        includeFontPadding = false,
+                                                                                                    ),
+                                                                                                ),
+                                                                                                color = locationTileSupporting,
+                                                                                                maxLines = 1,
+                                                                                                overflow = TextOverflow.Ellipsis,
+                                                                                            )
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        CurrentWeatherLoadState.Unavailable -> Unit
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (floatingNavigationClearance == 0.dp) {
+                                                Spacer(Modifier.height(navigationBarInset + 8.dp))
+                                            }
                                         }
 
 

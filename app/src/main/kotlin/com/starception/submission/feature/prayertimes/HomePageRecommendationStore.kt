@@ -82,6 +82,19 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         unpackInsightFields(preferences.getString("recent_$slot", "").orEmpty())
     }.getOrDefault(emptyList())
 
+    fun dismissedReadings(day: String): Set<String> =
+        preferences.getStringSet("dismissed_readings", emptySet()).orEmpty().toSet()
+            .takeIf { preferences.getString("dismissed_readings_day", null) == day }.orEmpty()
+
+    fun dismissReading(day: String, sourceId: String): Set<String> {
+        val dismissed = dismissedReadings(day) + sourceId
+        preferences.edit()
+            .putString("dismissed_readings_day", day)
+            .putStringSet("dismissed_readings", dismissed)
+            .apply()
+        return dismissed
+    }
+
     fun saveAdditional(day: String, page: Int, readings: List<NowNudgeKnowledgeCandidate>, contextKey: String) {
         require(page in 0..4)
         val value = packInsightFields(listOf(day, contextKey) + readings.map(PreparedInsightReadings::encodeAiCandidate))

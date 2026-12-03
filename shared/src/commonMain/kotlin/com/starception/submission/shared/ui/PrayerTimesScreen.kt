@@ -115,12 +115,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import com.starception.submission.feature.prayertimes.PrayerScheduleReveal
+import com.starception.submission.feature.prayertimes.PrayerScheduleAutoCollapse
+import com.starception.submission.feature.prayertimes.PrayerScheduleExpandDurationMillis
+import com.starception.submission.feature.prayertimes.PrayerScheduleCollapseDurationMillis
+import com.starception.submission.feature.prayertimes.PrayerScheduleEasing
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -261,6 +268,8 @@ fun PrayerTimesScreen(
     familyAccount: () -> String? = { null },
 ) {
     val prayerContentHeights = remember(LocalDensity.current.fontScale) { mutableStateMapOf<String, Dp>() }
+    var homeHeaderEntrancePlayed by rememberSaveable { mutableStateOf(false) }
+    var desktopSidebarExpanded by rememberSaveable { mutableStateOf(true) }
     var showAllPrayers by remember { mutableStateOf(initialShowAllPrayers) }
     var expandedInsightPage by remember { mutableStateOf<Int?>(initialExpandedInsight) }
     var insightExpansionExtent by rememberSaveable(initialExpandedInsight) {
@@ -291,6 +300,9 @@ fun PrayerTimesScreen(
     // cover page reveals the matching insight tile in the pager below it.
     var coverPage by remember { mutableStateOf(initialExpandedInsight ?: 0) }
     var homeReflectionHeight by remember { mutableStateOf(148.dp) }
+    var prayerRevealHeight by remember { mutableStateOf(0.dp) }
+    var prayerArrowTopInWindow by remember { mutableFloatStateOf(Float.NaN) }
+    var prayerViewportTopInWindow by remember { mutableFloatStateOf(0f) }
     val homeReflectionEvidence = HomePageReflections.evidence
     val reflectionModelRevision by com.starception.submission.shared.ml.DeenlyKnowledgeRuntime.downloadCompleted.collectAsState()
     LaunchedEffect(today, coverPage, reflectionModelRevision) {
@@ -499,7 +511,8 @@ fun PrayerTimesScreen(
                 // responsive sizing so cards do not shrink and reflow while the strip
                 // opens; the LazyColumn remains responsible for the smaller viewport.
                 val layoutHeight = maxHeight + syncState.heldContentInsetTop
-                val windowLayout = homeWindowLayout(maxWidth.value, LocalDensity.current.fontScale)
+                val windowLayout = homeWindowLayout(maxWidth.value, LocalDensity.current.fontScale,
+                    desktop = LocalNativeDesktopNavigation.current)
                 // Requiring room in both axes keeps wide, short phones out of tablet sizing.
                 val isTablet = maxWidth >= 600.dp && layoutHeight >= 600.dp
                 val useSideNavigation = isTablet && maxWidth > maxHeight
@@ -537,12 +550,39 @@ fun PrayerTimesScreen(
                 // as the first feed item, then the reflection prompt, the
                 // explore rail, and the prayer dashboard. The insight reader
                 // takes over the top slot when a cover page opens it.
-                val usesArtworkHome = useArtworkHomeLayout(maxWidth.value, layoutHeight.value)
                 val isPagerRevealed = insightExpansionExtent > 0.001f
+                val desktopHome = LocalNativeDesktopNavigation.current && !isPagerRevealed
+                val usesArtworkHome = useArtworkHomeLayout(maxWidth.value, layoutHeight.value) && !desktopHome
                 val showHomeCover = usesArtworkHome && !isPagerRevealed && !isInsightImmersive
                 val homeIsDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 val homeSafeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
                 val homePortraitScroll = rememberScrollState()
+                var prayerScrollOrigin by remember { mutableStateOf<Int?>(null) }
+                val prayerScrollThreshold = with(LocalDensity.current) { 32.dp.toPx() }
+                val currentPrayerExpanded by rememberUpdatedState(exploreExpanded)
+                val prayerCollapseConnection = remember(prayerScrollThreshold) {
+                    PrayerScheduleAutoCollapse(prayerScrollThreshold, { currentPrayerExpanded }) {
+                        prayerScrollOrigin = null
+                        exploreExpanded = false
+                    }
+                }
+                val prayerArrowInset = with(LocalDensity.current) { 56.dp.toPx() }
+                LaunchedEffect(exploreExpanded) {
+                    if (exploreExpanded && prayerArrowTopInWindow.isFinite()) {
+                        prayerScrollOrigin = homePortraitScroll.value
+                        val target = (homePortraitScroll.value + prayerArrowTopInWindow -
+                            prayerViewportTopInWindow - prayerArrowInset).roundToInt().coerceAtLeast(0)
+                        homePortraitScroll.animateScrollTo(target,
+                            tween(PrayerScheduleExpandDurationMillis, easing = PrayerScheduleEasing))
+                    } else if (!exploreExpanded) {
+                        prayerScrollOrigin?.let { origin ->
+                            prayerScrollOrigin = null
+                            homePortraitScroll.animateScrollTo(origin,
+                                tween(PrayerScheduleCollapseDurationMillis, easing = PrayerScheduleEasing))
+                        }
+                    }
+                }
+
                 LaunchedEffect(coverPage, today) {
                     androidx.compose.runtime.snapshotFlow { homePortraitScroll.value to homePortraitScroll.maxValue }
                         .collect { (offset, maximum) ->
@@ -564,7 +604,9 @@ fun PrayerTimesScreen(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
-                val preferredCoverHeight = (maxHeight * .69f).coerceIn(320.dp, 640.dp)
+                val preferredCoverHeight = if (maxWidth >= 1000.dp)
+                    (maxHeight * .50f).coerceIn(260.dp, 440.dp)
+                else (maxHeight * .69f).coerceIn(320.dp, 640.dp)
                 // The feed starts under the overlay header; the reader slot
                 // opens at the very top of the safe area.
                 val homeTopGap by animateDpAsState(
@@ -581,12 +623,13 @@ fun PrayerTimesScreen(
                 LaunchedEffect(isPagerRevealed) {
                     if (isPagerRevealed) homePortraitScroll.animateScrollTo(0)
                 }
+                val nativeDesktop = LocalNativeDesktopNavigation.current
                 fun openHomeInsight(page: Int) {
                     showAllPrayers = false
                     coverPage = page
                     // Reveal the insight reader for this page; the pager
                     // refines its own extent after measuring.
-                    insightExpansionExtent = if (usesArtworkHome) 1f else preferredInsightExpansionExtent(
+                    insightExpansionExtent = if (usesArtworkHome || nativeDesktop) 1f else preferredInsightExpansionExtent(
                         page,
                         portraitInsightHeight,
                         insightViewportHeight,
@@ -693,20 +736,26 @@ fun PrayerTimesScreen(
                             .fillMaxWidth()
                             .fillMaxHeight()
                             .then(syncState.directPullModifier)
-                            .then(if (usesArtworkHome && isPagerRevealed) Modifier else Modifier.safeDrawingPadding())
+                            // The Mac shell already bounds this canvas to its window.
+                            // Mobile safe-drawing insets can reserve space for an on-screen keyboard.
+                            .then(if (desktopHome || (usesArtworkHome && isPagerRevealed)) {
+                                Modifier
+                            } else {
+                                Modifier.safeDrawingPadding()
+                            })
                             .padding(bottom = if (revealAtNavigation) 0.dp else bottomNavigationClearance)
                             .clipToBounds()
                             .padding(
                                 // Phone feed shading paints before its own
                                 // gutters, like Android. Tablet/rail layouts
                                 // retain their existing outer content margins.
-                                start = if (sideNavigationVisible) 80.dp else if (usesArtworkHome) 0.dp else 24.dp,
-                                end = if (usesArtworkHome) 0.dp else 24.dp,
+                                start = if (sideNavigationVisible) 80.dp else if (usesArtworkHome || desktopHome) 0.dp else 24.dp,
+                                end = if (usesArtworkHome || desktopHome) 0.dp else 24.dp,
                             )
-                            .padding(top = if (usesArtworkHome) homeTopGap else 8.dp),
+                            .padding(top = if (desktopHome) 0.dp else if (usesArtworkHome) homeTopGap else 8.dp),
                     ) {
                         if (!isInsightImmersive) {
-                            if (!showHomeCover) {
+                            if (!showHomeCover && !desktopHome) {
                                 PrayerHomeHeader(
                                     onOpenSettings = onOpenSettings,
                                     onOpenProfile = onOpenProfile,
@@ -736,7 +785,7 @@ fun PrayerTimesScreen(
                                     onDismiss = { showProfileSheet = false },
                                 )
                             }
-                            if (!showHomeCover) {
+                            if (!showHomeCover && !desktopHome) {
                                 Spacer(Modifier.height(10.dp))
                             }
                         }
@@ -749,7 +798,7 @@ fun PrayerTimesScreen(
                                 val phoneCoverSlotHeight = homeRestingCoverHeight(
                                     viewport = maxHeight.value,
                                     preferred = preferredCoverHeight.value,
-                                    reflection = homeReflectionHeight.value,
+                                    reflection = (homeReflectionHeight - prayerRevealHeight).coerceAtLeast(0.dp).value,
                                     spacing = 24f,
                                     navigationClearance = if (revealAtNavigation) bottomNavigationClearance.value else 0f,
                                 ).dp
@@ -786,16 +835,133 @@ fun PrayerTimesScreen(
                                   // Captured for the scrolling column below: its content
                                   // lambda leaves the BoxWithConstraints receiver scope.
                                   val phoneViewportWidth = maxWidth - windowLayout.gutter.dp * 2
+                                  val readingListWidth = if (maxWidth < 600.dp) maxWidth
+                                      else minOf(maxWidth, windowLayout.contentWidth.dp + 32.dp)
                                   val feedScheme = androidx.compose.material3.darkColorScheme(
                                       primary = MaterialTheme.colorScheme.primaryContainer,
                                       background = homeFeed.background,
                                       surface = homeFeed.primarySurface,
                                   )
-                                  MaterialTheme(colorScheme = feedScheme, typography = homeTypography(MaterialTheme.typography)) {
+                                  if (desktopHome) {
+                                      LaunchedEffect(today, coverPage) { HomePageReflections.prepareReadings(today, coverPage) }
+                                      DesktopHome(
+                                          today = today,
+                                          greeting = homeAccountGreetingLabel(familyAccount(), contentStore.profile().displayName),
+                                          nextPrayer = day.nextPrayer.orEmpty(),
+                                          countdown = day.countdown,
+                                          readingSurah = coverReadingSurah.nameEnglish,
+                                          completedPrayers = salah.completed.size,
+                                          reflectionTitle = HomePageReflections.cards[coverPage]?.title ?: "Make time for reflection",
+                                          reflectionText = HomePageReflections.cards[coverPage]?.sourceText
+                                              ?: "Explore today's reading and its published source.",
+                                          reflectionReference = HomePageReflections.cards[coverPage]?.let { card ->
+                                              val (source, reference) = homeReadingCitation(card)
+                                              listOfNotNull(source, reference).joinToString(" · ")
+                                          }.orEmpty(),
+                                          useNightArtwork = coverNightArtwork,
+                                          sidebarExpanded = desktopSidebarExpanded,
+                                          onSidebarExpandedChange = { desktopSidebarExpanded = it },
+                                          onOpenSearch = { searchController?.open() ?: onOpenSearch() },
+                                          onOpenSettings = onOpenSettings,
+                                          onOpenReflection = {
+                                              when (val target = HomePageReflections.cards[coverPage]?.target) {
+                                                  is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
+                                                  is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+                                                  is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
+                                                  is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
+                                                  null -> openHomeInsight(4)
+                                              }
+                                          },
+                                          onOpenProfile = { showProfileSheet = true },
+                                          onOpenInsight = ::openHomeInsight,
+                                          schedule = {
+                                              PrayerScheduleSection(
+                                                  day = day, offsets = offsets, showAllPrayers = true,
+                                                  onToggleExpanded = {}, onAdjustPrayer = onAdjustPrayer,
+                                                  isTuning = isTuningSchedule, onToggleTuning = { isTuningSchedule = !isTuningSchedule },
+                                                  notifications = notifications,
+                                                  onTogglePrayerNotification = onTogglePrayerNotification,
+                                                  onTogglePrayerAdhan = onTogglePrayerAdhan,
+                                                  onAdhanVolumeChange = onAdhanVolumeChange,
+                                                  onOpenAdhanVolume = { prayer, volume -> activeAdhanVolume = prayer to volume },
+                                                  showExpandControl = false, compact = true, columns = 2,
+                                                  showScheduleTitle = false,
+                                                  modifier = Modifier.fillMaxWidth().testTag("home-prayer-schedule"),
+                                              )
+                                          },
+                                          readings = {
+                                              HomeReadingRecommendations(
+                                                  day = today,
+                                                  page = coverPage,
+                                                  cards = HomePageReflections.readings[coverPage].orEmpty(),
+                                                  preparing = HomePageReflections.loadingReadings[coverPage] == true,
+                                                  modifier = Modifier.fillMaxWidth(),
+                                              ) { card ->
+                                                  when (val target = card.target) {
+                                                      is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
+                                                      is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+                                                      is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
+                                                      is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
+                                                  }
+                                              }
+                                          },
+                                          location = {
+                                              LocationWeatherRow(placeName = placeName,
+                                                  temperatureCelsius = day.temperatureCelsius, conditionLabel = day.conditionLabel,
+                                                  isLocating = isLocating, compact = false, onRefresh = onRefresh,
+                                                  modifier = Modifier.testTag("home-location-weather"))
+                                          },
+                                      )
+                                  } else MaterialTheme(colorScheme = feedScheme, typography = homeTypography(MaterialTheme.typography)) {
+                                  val renderPrayerSchedule: @Composable (Boolean?) -> Unit = { morphExpanded ->
+                                      val scheduleLayout = homePrayerScheduleLayout(
+                                          scheduleHeight.value,
+                                          showAllPrayers,
+                                          day.dashboardSlots().size,
+                                          scale,
+                                          prayerContentHeights.values.maxOrNull()?.value ?: 0f,
+                                      )
+                                      PrayerScheduleSection(
+                                          morphExpanded = morphExpanded,
+                                          onDarkFeed = usesArtworkHome,
+                                          modifier = Modifier.width(windowLayout.contentWidth.dp).testTag("home-prayer-schedule"),
+                                          day = day,
+                                          offsets = offsets,
+                                          showAllPrayers = showAllPrayers,
+                                          onToggleExpanded = { showAllPrayers = !showAllPrayers },
+                                          onAdjustPrayer = onAdjustPrayer,
+                                          onTogglePrayerAdhan = onTogglePrayerAdhan,
+                                          onAdhanVolumeChange = onAdhanVolumeChange,
+                                          onOpenAdhanVolume = { name, volume ->
+                                              activeAdhanVolume = name to volume
+                                          },
+                                          isTuning = isTuningSchedule,
+                                          onToggleTuning = { isTuningSchedule = !isTuningSchedule },
+                                          notifications = notifications,
+                                          onTogglePrayerNotification = onTogglePrayerNotification,
+                                          showExpandControl = true,
+                                          compact = true,
+                                          columns = windowLayout.prayerColumns,
+                                          cardMinHeight = scheduleLayout.rowHeight.dp,
+                                          onMinimumCardHeightChange = { name, height ->
+                                              if (prayerContentHeights[name] != height) {
+                                                  prayerContentHeights[name] = height
+                                              }
+                                          },
+                                          collapsedRows = scheduleLayout.rows,
+                                          showFooterLocationPin = !usesArtworkHome && collapseLocation,
+                                          onFooterLocationClick = {
+                                              if (showAllPrayers) showAllPrayers = false else onRefresh()
+                                          },
+                                      )
+                                  }
+
                                   Column(
                                       modifier = Modifier.fillMaxSize()
                                           .testTag("home-artwork-feed")
                                           .then(if (revealAtNavigation) Modifier.homeNavigationReveal(homeFeed.background, bottomNavigationClearance) else Modifier)
+                                          .onGloballyPositioned { prayerViewportTopInWindow = it.positionInWindow().y }
+                                          .nestedScroll(prayerCollapseConnection)
                                           .verticalScroll(homePortraitScroll)
                                           .padding(
                                               start = windowLayout.gutter.dp,
@@ -830,6 +996,7 @@ fun PrayerTimesScreen(
                                           modifier = Modifier
                                               .align(Alignment.CenterHorizontally)
                                               .requiredWidth(windowLayout.readerWidth.dp)
+                                              .testTag("home-insight-reader")
                                               .onSizeChanged {
                                                   phoneInsightHeight = with(phoneDensity) { it.height.toDp() }
                                               },
@@ -877,17 +1044,24 @@ fun PrayerTimesScreen(
                                       }
                                       if (!isPagerRevealed) {
                                           HomeReflectionPrompt(
-                                              modifier = Modifier.width(minOf(windowLayout.contentWidth, 720f).dp)
-                                                  .onSizeChanged { homeReflectionHeight = with(phoneDensity) { it.height.toDp() } },
+                                              modifier = Modifier.width(windowLayout.contentWidth.dp)
+                                                  .onSizeChanged { homeReflectionHeight = with(phoneDensity) { it.height.toDp() } }
+                                                  .onGloballyPositioned { prayerArrowTopInWindow = it.positionInWindow().y },
                                               focusedPage = coverPage,
                                               scrollPosition = coverScrollPosition.floatValue,
                                               generatedInsights = homeReflectionEvidence,
                                               exploreExpanded = exploreExpanded,
                                               onExploreToggle = { exploreExpanded = !exploreExpanded },
                                               exploreContent = {
-                                                  HomeArtworkRail(focusedPage = coverPage, useNightArtwork = coverNightArtwork,
-                                                      bottomClearance = 96.dp, expanded = exploreExpanded,
-                                                      onExpandedChange = { exploreExpanded = it }) { card, _ -> openHomeInsight(card.page) }
+                                                  if (usesArtworkHome) {
+                                                      Box(Modifier.onSizeChanged {
+                                                          prayerRevealHeight = with(phoneDensity) { it.height.toDp() }
+                                                      }) { renderPrayerSchedule(exploreExpanded) }
+                                                  } else {
+                                                      HomeArtworkRail(focusedPage = coverPage, useNightArtwork = coverNightArtwork,
+                                                          bottomClearance = 96.dp, expanded = exploreExpanded,
+                                                          onExpandedChange = { exploreExpanded = it }) { card, _ -> openHomeInsight(card.page) }
+                                                  }
                                               },
                                               readingSurahNumber = coverReadingSurah.number,
                                               onSwipePage = { coverPage = it },
@@ -903,11 +1077,13 @@ fun PrayerTimesScreen(
                                               },
                                           )
                                           HomeReadingRecommendations(
+                                              day = today,
                                               page = coverPage,
                                               isScrolling = { homePortraitScroll.isScrollInProgress },
                                               cards = HomePageReflections.readings[coverPage].orEmpty(),
                                               preparing = HomePageReflections.loadingReadings[coverPage] == true,
-                                              modifier = Modifier.requiredWidth(phoneViewportWidth + windowLayout.gutter.dp * 2),
+                                              modifier = Modifier.requiredWidth(readingListWidth)
+                                                  .testTag("home-further-reading"),
                                           ) { card ->
                                               when (val target = card.target) {
                                                   is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
@@ -918,52 +1094,14 @@ fun PrayerTimesScreen(
                                           }
                                       }
                                     if (!isInsightImmersive) {
-                                        val scheduleLayout = homePrayerScheduleLayout(
-                                            scheduleHeight.value,
-                                            showAllPrayers,
-                                            day.dashboardSlots().size,
-                                            scale,
-                                            prayerContentHeights.values.maxOrNull()?.value ?: 0f,
-                                        )
-                                        PrayerScheduleSection(
-                                            onDarkFeed = usesArtworkHome,
-                                            modifier = Modifier.width(windowLayout.contentWidth.dp).testTag("home-prayer-schedule"),
-                                            day = day,
-                                            offsets = offsets,
-                                            showAllPrayers = showAllPrayers,
-                                            onToggleExpanded = { showAllPrayers = !showAllPrayers },
-                                            onAdjustPrayer = onAdjustPrayer,
-                                            onTogglePrayerAdhan = onTogglePrayerAdhan,
-                                            onAdhanVolumeChange = onAdhanVolumeChange,
-                                            onOpenAdhanVolume = { name, volume ->
-                                                activeAdhanVolume = name to volume
-                                            },
-                                            isTuning = isTuningSchedule,
-                                            onToggleTuning = { isTuningSchedule = !isTuningSchedule },
-                                            notifications = notifications,
-                                            onTogglePrayerNotification = onTogglePrayerNotification,
-                                            showExpandControl = true,
-                                            compact = true,
-                                            columns = windowLayout.prayerColumns,
-                                            cardMinHeight = scheduleLayout.rowHeight.dp,
-                                            onMinimumCardHeightChange = { name, height ->
-                                                if (prayerContentHeights[name] != height) {
-                                                    prayerContentHeights[name] = height
-                                                }
-                                            },
-                                            collapsedRows = scheduleLayout.rows,
-                                            showFooterLocationPin = collapseLocation,
-                                            onFooterLocationClick = {
-                                                if (showAllPrayers) showAllPrayers = false else onRefresh()
-                                            },
-                                        )
+                                        if (!usesArtworkHome) renderPrayerSchedule(null)
                                         // Keep location in normal flow directly below
                                         // the reduced schedule while resizing.
                                         AnimatedVisibility(
                                             modifier = Modifier.width(windowLayout.contentWidth.dp).onSizeChanged {
                                                 phoneLocationHeight = with(phoneDensity) { it.height.toDp() }
                                             },
-                                            visible = !collapseLocation,
+                                            visible = usesArtworkHome || !collapseLocation,
                                             enter = expandVertically(
                                                 animationSpec = tween(
                                                     durationMillis = 840,
@@ -1035,6 +1173,8 @@ fun PrayerTimesScreen(
                                 searchController = searchController,
                                 onOpenFamily = onOpenFamilyAccount,
                                 onArtwork = true,
+                                entranceAlreadyPlayed = homeHeaderEntrancePlayed,
+                                onEntranceStarted = { homeHeaderEntrancePlayed = true },
                             )
                         }
                     }
@@ -1201,32 +1341,24 @@ private fun PrayerHomeHeader(
     lightHeaderInk: Boolean = true,
     greeting: String = "Peace be upon you",
     supportingTexts: List<HomeHeaderDetail> = emptyList(),
+    entranceAlreadyPlayed: Boolean = false,
+    onEntranceStarted: () -> Unit = {},
 ) {
     if (onArtwork) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val ink = if (lightHeaderInk) Color.White else Color(0xFF101827)
-                val headerShadow = androidx.compose.ui.graphics.Shadow(
-                    color = Color.Black.copy(alpha = if (lightHeaderInk) .18f else .03f),
-                    offset = androidx.compose.ui.geometry.Offset(0f, .5f), blurRadius = 2f,
-                )
-                val signedIn = greeting != "Sign In"
-                Column(Modifier.clickable(onClickLabel = if (signedIn) "Open profile" else "Sign in", onClick = onShowProfile)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val style = HomeHeaderTypography.greeting.copy(fontWeight = FontWeight.Normal,
-                            letterSpacing = .2.sp, shadow = headerShadow)
-                        Text("Salam,", style = style, color = ink, maxLines = 1)
-                        Text(greeting, modifier = Modifier.weight(1f, fill = false), style = style.copy(fontWeight = FontWeight.Bold),
-                            color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = ink)
-                    }
-                    HomeRotatingHeaderText(supportingTexts, style = HomeHeaderTypography.detail.copy(
-                        shadow = headerShadow, letterSpacing = .45.sp), color = ink.copy(alpha = .92f))
-                }
-            }
-            AppHeaderActions(onDarkArtwork = lightHeaderInk, onSearchClick = onOpenSearch, onSettingsClick = onOpenSettings, guideHomeActions = true, compact = true)
-        }
+        HomeArtworkHeader(
+            signedIn = greeting != "Sign In",
+            displayName = greeting.takeUnless { it == "Sign In" },
+            supportingTexts = supportingTexts,
+            ink = if (lightHeaderInk) Color.White else Color(0xFF101827),
+            onDarkArtwork = lightHeaderInk,
+            entranceAlreadyPlayed = entranceAlreadyPlayed,
+            onEntranceStarted = onEntranceStarted,
+            onProfileClick = onShowProfile,
+            onSearchClick = onOpenSearch,
+            onSettingsClick = onOpenSettings,
+            modifier = Modifier.heightIn(min = 56.dp),
+            guideHomeActions = true,
+        )
         return
     }
     // In-place voice capture: the mic keeps the user on this page — the pill
@@ -1948,6 +2080,8 @@ private fun PrayerScheduleSection(
     onFooterLocationClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onDarkFeed: Boolean = false,
+    morphExpanded: Boolean? = null,
+    showScheduleTitle: Boolean = true,
 ) {
     var revealedCard by remember { mutableStateOf<RevealedPrayerCard?>(null) }
 
@@ -1955,13 +2089,13 @@ private fun PrayerScheduleSection(
         if (!isTuning) revealedCard = null
     }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scheduleHeader: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (showScheduleTitle) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "Prayer times",
                     style = MaterialTheme.typography.titleMedium,
@@ -1974,6 +2108,7 @@ private fun PrayerScheduleSection(
                     color = if (onDarkFeed) Color.White.copy(alpha = .7f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (!showScheduleTitle) Spacer(Modifier.weight(1f))
                 // The button shrinks with the morph: "Done" is a short
                 // confirmation, so it collapses to a compact pill instead
                 // of wearing the wide "Tune schedule" footprint. A spring
@@ -2095,6 +2230,9 @@ private fun PrayerScheduleSection(
                 }
             }
         }
+    }
+    val scheduleBody: @Composable () -> Unit = {
+
         val prayerRows = day.dashboardSlots().chunked(columns.coerceIn(1, 3))
         // The first four prayers always stay visible; the rest sit behind the
         // Show All control, regardless of how many cards each row holds.
@@ -2189,6 +2327,23 @@ private fun PrayerScheduleSection(
                     }
                 }
             }
+        }
+
+    }
+    if (morphExpanded != null) {
+        PrayerScheduleReveal(
+            expanded = morphExpanded,
+            modifier = modifier,
+            header = { Column(Modifier.fillMaxWidth().padding(top = 24.dp)) { scheduleHeader() } },
+        ) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                scheduleBody()
+            }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            scheduleHeader()
+            scheduleBody()
         }
     }
 }

@@ -85,6 +85,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -323,6 +325,13 @@ private suspend fun downloadRequiredContent(
     com.starception.submission.shared.assets.ContentDownloadBus.publish(null)
 }
 
+private val iosDesktopToolbarRequests = MutableSharedFlow<Pair<Int, Boolean>>(extraBufferCapacity = 1)
+
+@Suppress("FunctionName", "unused")
+fun OpenDesktopToolbarAction(tabIndex: Int, settings: Boolean) {
+    iosDesktopToolbarRequests.tryEmit(tabIndex to settings)
+}
+
 private val iosVoiceSearchRequests = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 
 // Now Nudge bot bridge. The native tab shell owns the surfaces; the shared
@@ -417,6 +426,11 @@ fun RequestComposerSuggestions(onReady: (List<String>) -> Unit) {
     com.starception.submission.shared.ui.NowNudgeBus.requestComposerSuggestions(onReady)
 }
 
+@Suppress("FunctionName", "unused")
+fun SetHomeHeaderEntranceReady(ready: Boolean) {
+    HomeHeaderEntranceGate.ready = ready
+}
+
 @Suppress("FunctionName")
 fun DeenlyStartupViewController(onFinished: () -> Unit): UIViewController = ComposeUIViewController {
     DeenlySparkSplash(onFinished)
@@ -446,6 +460,7 @@ fun PrayerTimesTabViewController(
     startBottomIndex: Int,
     familyAccount: () -> String?,
     nativeBottomNavigationOverlay: Boolean,
+    nativeDesktopNavigation: Boolean,
     onSelectBottom: (Int) -> Unit,
 ): UIViewController = createPrayerTimesViewController(
     sherpaService = sherpaService,
@@ -455,6 +470,7 @@ fun PrayerTimesTabViewController(
     startBottomIndex = startBottomIndex,
     familyAccount = familyAccount,
     nativeBottomNavigationOverlay = nativeBottomNavigationOverlay,
+    nativeDesktopNavigation = nativeDesktopNavigation,
     onSelectBottom = onSelectBottom,
 )
 
@@ -466,6 +482,7 @@ private fun createPrayerTimesViewController(
     startBottomIndex: Int,
     familyAccount: () -> String? = { null },
     nativeBottomNavigationOverlay: Boolean = false,
+    nativeDesktopNavigation: Boolean = false,
     onSelectBottom: ((Int) -> Unit)?,
 ): UIViewController = ComposeUIViewController {
     com.starception.submission.shared.audio.QuranReciterLibrary.platform =
@@ -1047,6 +1064,10 @@ private fun createPrayerTimesViewController(
                 },
                 LocalShowBottomNavigation provides (onSelectBottom == null),
                 LocalNativeBottomNavigationOverlay provides nativeBottomNavigationOverlay,
+                LocalNativeDesktopNavigation provides nativeDesktopNavigation,
+                LocalDesktopGlassRenderer provides remember(nativeDesktopNavigation) {
+                    desktopGlassRenderer(nativeDesktopNavigation)
+                },
                 LocalContentDownloadState provides contentStorageState,
                 LocalContentDownloadActions provides ContentStorageActions(
                     onRefresh = { refreshContentStorage() },
@@ -1069,6 +1090,9 @@ private fun createPrayerTimesViewController(
                 startBottomIndex = startBottomIndex,
                 resetToPrayerTimes = forcePrayerSun || forcePrayerMoon,
                 onSelectTopLevel = onSelectBottom,
+                externalToolbarRequests = remember(startBottomIndex) {
+                    iosDesktopToolbarRequests.filter { it.first == startBottomIndex }.map { it.second }
+                },
                 externalVoiceSearchRequests = iosVoiceSearchRequests
                     .filterNotNull()
                     .takeIf { onSelectBottom != null },

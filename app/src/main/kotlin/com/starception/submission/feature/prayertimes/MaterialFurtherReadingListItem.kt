@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
+import androidx.core.view.isVisible
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import com.google.android.material.listitem.ListItemCardView
 import com.google.android.material.listitem.ListItemLayout
 import com.google.android.material.listitem.RevealableListItem
 import com.google.android.material.listitem.SwipeableListItem
+import kotlin.math.roundToInt
 import com.starception.submission.R
 import com.google.android.material.R as MaterialR
 
@@ -39,11 +41,14 @@ internal fun MaterialFurtherReadingListItem(
     modifier: Modifier = Modifier,
     first: Boolean = false,
     last: Boolean = false,
+    translationStatus: String? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val currentOpen = rememberUpdatedState(onOpen)
     val currentExpanded = rememberUpdatedState(onExpandedChange)
-    val currentCopy = rememberUpdatedState(listOfNotNull(source, title, excerpt, details)
+    val currentDelete = rememberUpdatedState(onDelete)
+    val currentCopy = rememberUpdatedState(listOfNotNull(source, title, excerpt, details, translationStatus)
         .filter(String::isNotBlank).joinToString("\n\n"))
     AndroidView(
         modifier = modifier.fillMaxWidth(),
@@ -56,6 +61,15 @@ internal fun MaterialFurtherReadingListItem(
                 MaterialR.style.Theme_Material3Expressive_DayNight_NoActionBar)
             val layout = LayoutInflater.from(themed).inflate(R.layout.home_further_reading_item, null) as ListItemLayout
             val card = layout.findViewById<ListItemCardView>(R.id.reading_card)
+            // Move the existing 48dp action closer to the edge; give that space to the excerpt.
+            val endPadding = (4 * themed.resources.displayMetrics.density).roundToInt()
+            val rtl = themed.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            card.setContentPadding(
+                if (rtl) endPadding else card.contentPaddingLeft,
+                card.contentPaddingTop,
+                if (rtl) card.contentPaddingRight else endPadding,
+                card.contentPaddingBottom,
+            )
             val end = layout.findViewById<MaterialButton>(R.id.reading_end)
             val start = layout.findViewById<MaterialButton>(R.id.reading_start)
             val copy = layout.findViewById<MaterialButton>(R.id.reading_copy)
@@ -75,6 +89,11 @@ internal fun MaterialFurtherReadingListItem(
             }
             layout.findViewById<MaterialButton>(R.id.reading_primary).setOnClickListener { read() }
             layout.findViewById<MaterialButton>(R.id.reading_open).setOnClickListener { read() }
+            layout.findViewById<MaterialButton>(R.id.reading_delete).setOnClickListener {
+                layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END, false)
+                currentExpanded.value(false)
+                currentDelete.value?.invoke()
+            }
             copy.setOnClickListener {
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText(title, currentCopy.value))
@@ -101,7 +120,16 @@ internal fun MaterialFurtherReadingListItem(
             layout.tag = title
             layout.findViewById<TextView>(R.id.reading_title).apply { text = title; setTextColor(colors.onSurface.toArgb()) }
             layout.findViewById<TextView>(R.id.reading_source).apply { text = source; setTextColor(colors.onSurfaceVariant.toArgb()) }
-            layout.findViewById<TextView>(R.id.reading_reference).apply { text = details; setTextColor(colors.onSurfaceVariant.toArgb()) }
+            layout.findViewById<TextView>(R.id.reading_reference).apply {
+                text = details
+                isVisible = !details.isNullOrBlank()
+                setTextColor(colors.onSurfaceVariant.toArgb())
+            }
+            layout.findViewById<TextView>(R.id.reading_translation_status).apply {
+                text = translationStatus
+                isVisible = !translationStatus.isNullOrBlank()
+                setTextColor(colors.onSurfaceVariant.toArgb())
+            }
             layout.findViewById<TextView>(R.id.reading_excerpt).apply { text = excerpt.orEmpty(); setTextColor(colors.onSurfaceVariant.toArgb()) }
             val card = layout.findViewById<ListItemCardView>(R.id.reading_card)
             card.setCardBackgroundColor(colors.surface.toArgb())
@@ -119,6 +147,12 @@ internal fun MaterialFurtherReadingListItem(
                 isEnabled = !excerpt.isNullOrBlank()
                 backgroundTintList = ColorStateList.valueOf(colors.secondaryContainer.toArgb())
                 iconTint = ColorStateList.valueOf(colors.onSecondaryContainer.toArgb())
+            }
+            layout.findViewById<MaterialButton>(R.id.reading_delete).apply {
+                isVisible = onDelete != null
+                contentDescription = "Delete recommendation: $title"
+                backgroundTintList = ColorStateList.valueOf(colors.errorContainer.toArgb())
+                iconTint = ColorStateList.valueOf(colors.onErrorContainer.toArgb())
             }
             for (id in listOf(R.id.reading_open, R.id.reading_primary)) {
                 layout.findViewById<MaterialButton>(id).apply {

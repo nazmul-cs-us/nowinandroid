@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.IntSize
@@ -39,7 +40,8 @@ class PrayerScheduleRevealTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.fillMaxSize()) {
-                PrayerScheduleReveal(expanded.value, Modifier.testTag("schedule")) {
+                PrayerScheduleReveal(expanded.value, Modifier.testTag("schedule"),
+                    header = { Box(Modifier.height(40.dp)) }) {
                     Box(Modifier.height(200.dp)) { Text("Prayer times") }
                 }
             }
@@ -49,9 +51,14 @@ class PrayerScheduleRevealTest {
         compose.runOnIdle { expanded.value = true }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(700)
+        compose.waitForIdle()
+        val midpointBounds = compose.onNodeWithTag("schedule").getUnclippedBoundsInRoot()
+        val midpointHeight = (midpointBounds.bottom - midpointBounds.top).value
+        assertTrue("The reveal should still be unfolding at 700 ms", midpointHeight > 0f && midpointHeight < 240f)
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitForIdle()
-        compose.onNodeWithTag("schedule").assertHeightIsEqualTo(200.dp)
+        compose.onNodeWithTag("schedule").assertHeightIsEqualTo(240.dp)
         compose.onNodeWithText("Prayer times").assertIsDisplayed()
     }
 
@@ -60,7 +67,8 @@ class PrayerScheduleRevealTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Box(Modifier.fillMaxSize()) {
-                PrayerScheduleReveal(expanded.value, Modifier.testTag("schedule")) {
+                PrayerScheduleReveal(expanded.value, Modifier.testTag("schedule"),
+                    header = { Box(Modifier.height(40.dp)) }) {
                     Box(Modifier.height(200.dp)) { Text("Prayer times") }
                 }
             }
@@ -78,6 +86,32 @@ class PrayerScheduleRevealTest {
         compose.waitForIdle()
         compose.onNodeWithTag("schedule").assertHeightIsEqualTo(0.dp)
         compose.onNodeWithText("Prayer times").assertDoesNotExist()
+    }
+
+    @Test fun openingNeverPullsTheScheduleBackUpBeforeSettling() {
+        val expanded = mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Box(Modifier.fillMaxSize()) {
+                PrayerScheduleReveal(expanded.value, Modifier.testTag("schedule"),
+                    header = { Box(Modifier.height(40.dp)) }) {
+                    Box(Modifier.fillMaxWidth().height(200.dp))
+                }
+            }
+        }
+        compose.runOnIdle { expanded.value = true }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        var previousHeight = 0f
+        repeat(20) {
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+            val bounds = compose.onNodeWithTag("schedule").getUnclippedBoundsInRoot()
+            val height = (bounds.bottom - bounds.top).value
+            assertTrue("Opening pulled content back up: $previousHeight → $height", height + .5f >= previousHeight)
+            previousHeight = height
+        }
+        compose.onNodeWithTag("schedule").assertHeightIsEqualTo(240.dp)
     }
 
     @Test fun cardsKeepTheirMeasuredSizeThroughoutTheMorph() {

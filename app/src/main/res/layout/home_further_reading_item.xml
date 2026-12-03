@@ -20,7 +20,8 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingEnd="12dp">
                 <TextView
                     android:id="@+id/reading_source"
                     style="@style/Widget.Material3.TextView.ListItem.Overline"
@@ -32,9 +33,9 @@
                 <TextView
                     android:id="@+id/reading_reference"
                     style="@style/Widget.Material3.TextView.ListItem.Overline"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
                     android:gravity="end"
                     android:maxLines="1"
                     android:ellipsize="end" />
@@ -79,36 +80,55 @@
                     android:layout_height="48dp"
                     app:icon="@drawable/ic_reading_arrow_forward" />
             </LinearLayout>
+            <TextView
+                android:id="@+id/reading_translation_status"
+                style="@style/Widget.Material3.TextView.ListItem.Overline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="end"
+                android:paddingEnd="12dp"
+                android:visibility="gone" />
         </LinearLayout>
     </com.google.android.material.listitem.ListItemCardView>
 
     <com.google.android.material.listitem.ListItemRevealLayout
+        style="@style/Widget.Material3Expressive.ListItemRevealLayout"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         app:primaryActionSwipeMode="indirect">
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/reading_delete"
+            style="@style/Widget.Material3Expressive.Button.IconButton.Tonal.ListItemRevealLayout"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="2dp"
+            android:visibility="gone"
+            app:icon="@drawable/ic_reading_delete" />
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_copy"
-            style="?attr/materialIconButtonFilledTonalStyle"
+            style="@style/Widget.Material3Expressive.Button.IconButton.Tonal.ListItemRevealLayout"
             android:layout_width="64dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="2dp"
             app:icon="@drawable/ic_reading_copy" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_open"
-            style="?attr/materialIconButtonFilledStyle"
+            style="@style/Widget.Material3Expressive.Button.IconButton.Filled.ListItemRevealLayout"
             android:layout_width="64dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="2dp"
             app:icon="@drawable/ic_reading_book" />
     </com.google.android.material.listitem.ListItemRevealLayout>
     <com.google.android.material.listitem.ListItemRevealLayout
+        style="@style/Widget.Material3Expressive.ListItemRevealLayout"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         app:primaryActionSwipeMode="direct">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_primary"
-            style="?attr/materialIconButtonFilledStyle"
+            style="@style/Widget.Material3Expressive.Button.IconButton.Filled.ListItemRevealLayout"
             android:layout_width="64dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="2dp"

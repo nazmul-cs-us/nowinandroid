@@ -21,10 +21,19 @@ class HomeWindowLayoutTest {
             assertTrue(layout.contentWidth + layout.gutter * 2 <= width)
             assertTrue(layout.headerWidth + layout.gutter * 2 <= width)
             assertTrue(layout.readerWidth <= width)
-            assertTrue(layout.contentWidth <= 1100f)
-            assertTrue(layout.readerWidth <= 960f)
+            assertTrue(layout.contentWidth <= 960f)
+            assertEquals(width, layout.readerWidth)
+            assertEquals(layout.contentWidth, layout.headerWidth)
         }
         assertEquals(1, homeWindowLayout(540f, 2f).prayerColumns)
+    }
+    @Test fun desktopContentUsesWideWindowsWithoutOverflowingNarrowOnes() {
+        assertEquals(1200f, homeWindowLayout(1600f, desktop = true).contentWidth)
+        for (width in listOf(400f, 600f, 900f, 1440f, 2400f)) {
+            val layout = homeWindowLayout(width, desktop = true)
+            assertTrue(layout.contentWidth + layout.gutter * 2 <= width)
+            assertEquals(layout.contentWidth, layout.headerWidth)
+        }
     }
     @Test fun greetingMatchesAndroidSignedInAndSignedOutPresentation() {
         assertEquals("Sign In", homeAccountGreetingLabel(null, "Reader"))

@@ -2,11 +2,9 @@ package com.starception.submission.feature.prayertimes
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,12 +26,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,7 +47,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -56,12 +54,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -71,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.starception.submission.core.designsystem.animation.NiaMotion
 import com.starception.submission.core.designsystem.component.MorphingDisclosureIcon
 import kotlin.math.abs
@@ -97,9 +92,11 @@ fun FurtherReadingListItem(
     headlineStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     captionStyle: TextStyle = MaterialTheme.typography.labelSmall,
     bodyStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    translationStatus: String? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
-    val revealWidth = 134.dp
+    val revealWidth = if (onDelete != null) 198.dp else 134.dp
     val revealPx = with(density) { revealWidth.toPx() }
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val offset = remember { Animatable(0f) }
@@ -128,9 +125,14 @@ fun FurtherReadingListItem(
     }
     val clipboard = LocalClipboardManager.current
     val copy = {
-        clipboard.setText(AnnotatedString(listOfNotNull(source, title, excerpt, details)
+        clipboard.setText(AnnotatedString(listOfNotNull(source, title, excerpt, details, translationStatus)
             .filter(String::isNotBlank).joinToString("\n\n")))
         onExpandedChange(false)
+    }
+    val delete = {
+        onExpandedChange(false)
+        onDelete?.invoke()
+        Unit
     }
     LaunchedEffect(expanded, dragging, revealPx, primaryReadInProgress) {
         if (!dragging && !primaryReadInProgress) offset.animateTo(if (expanded) -revealPx else 0f, NiaMotion.gentleTween())
@@ -144,7 +146,7 @@ fun FurtherReadingListItem(
     Box(modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width.toFloat() }.clipToBounds()) {
         if (currentOffset > 0f) {
             Row(Modifier.matchParentSize().clearAndSetSemantics {}, horizontalArrangement = Arrangement.Start) {
-                ReadingAction("Read", Icons.AutoMirrored.Outlined.MenuBook, "Open $title", false,
+                ReadingAction(Icons.AutoMirrored.Outlined.MenuBook, "Open $title", false,
                     Modifier.width(with(density) { currentOffset.toDp() }).fillMaxHeight(), primary = true) {}
             }
         }
@@ -155,13 +157,17 @@ fun FurtherReadingListItem(
                 horizontalArrangement = Arrangement.End,
             ) {
                 Row(Modifier.width(revealWidth).fillMaxHeight().padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (onDelete != null) ReadingAction(
+                        Icons.Outlined.Delete, "Delete recommendation: $title", actionsReady,
+                        Modifier.weight(1f).fillMaxHeight(), primary = false, destructive = true, onClick = delete,
+                    )
                     ReadingAction(
-                        "Copy", Icons.Outlined.ContentCopy,
+                        Icons.Outlined.ContentCopy,
                         "Copy excerpt from $title", actionsReady && !excerpt.isNullOrBlank(),
                         Modifier.weight(1f).fillMaxHeight(), primary = false, onClick = copy,
                     )
                     ReadingAction(
-                        "Read", Icons.AutoMirrored.Outlined.MenuBook, "Open $title", actionsReady,
+                        Icons.AutoMirrored.Outlined.MenuBook, "Open $title", actionsReady,
                         Modifier.weight(1f).fillMaxHeight(), primary = true,
                     ) { onExpandedChange(false); onOpen() }
                 }
@@ -210,17 +216,18 @@ fun FurtherReadingListItem(
                     customActions = buildList {
                         add(CustomAccessibilityAction("Read $title") { onOpen(); true })
                         if (!excerpt.isNullOrBlank()) add(CustomAccessibilityAction("Copy excerpt") { copy(); true })
+                        if (onDelete != null) add(CustomAccessibilityAction("Delete recommendation") { delete(); true })
                         add(CustomAccessibilityAction(if (expanded) "Hide actions" else "Show actions") {
                             onExpandedChange(!expanded); true
                         })
                     }
                 },
         ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(source, Modifier.weight(1f), style = captionStyle, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!details.isNullOrBlank()) Text(details, Modifier.weight(1f), style = captionStyle,
+                    if (!details.isNullOrBlank()) Text(details, style = captionStyle,
                         color = colors.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,6 +252,13 @@ fun FurtherReadingListItem(
                             null, tint = colors.onSurfaceVariant)
                     }
                 }
+                if (!translationStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        translationStatus, Modifier.fillMaxWidth().padding(end = 12.dp),
+                        style = captionStyle, color = colors.onSurfaceVariant, textAlign = TextAlign.End,
+                    )
+                }
             }
         }
     }
@@ -252,28 +266,30 @@ fun FurtherReadingListItem(
 
 @Composable
 private fun ReadingAction(
-    label: String,
     icon: ImageVector,
     description: String,
     enabled: Boolean,
     modifier: Modifier,
     primary: Boolean,
+    destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        modifier.clip(RoundedCornerShape(50))
-            .background(if (primary) colors.primary else colors.secondaryContainer)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-                if (label == "Copied") liveRegion = LiveRegionMode.Polite
-            }
-            .padding(horizontal = 4.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    val (container, ink) = when {
+        destructive -> colors.errorContainer to colors.onErrorContainer
+        primary -> colors.primary to colors.onPrimary
+        else -> colors.secondaryContainer to colors.onSecondaryContainer
+    }
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = container, contentColor = ink,
+            disabledContainerColor = container, disabledContentColor = ink,
+        ),
     ) {
-        val ink = if (primary) colors.onPrimary else colors.onSecondaryContainer
-        Icon(icon, null, Modifier.size(24.dp), tint = ink)
+        Icon(icon, description, Modifier.size(24.dp))
     }
 }

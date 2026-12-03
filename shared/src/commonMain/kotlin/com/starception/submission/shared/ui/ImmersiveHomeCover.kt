@@ -136,7 +136,7 @@ internal fun homeCoverScrim(
 )
 
 @Composable
-private fun HomeCoverArtworkImages(lowerPage: Int, swipeProgress: Float, useNightArtwork: Boolean) {
+internal fun HomeCoverArtworkImages(lowerPage: Int, swipeProgress: Float, useNightArtwork: Boolean) {
     val nextPage = (lowerPage + 1) % 5
     for (layer in 0..1) {
         if (layer == 1 && swipeProgress <= .001f) continue
@@ -161,7 +161,10 @@ internal fun HomeCoverArtworkBackdrop(
     coverHeightPx: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+    val sceneHeight = if (maxWidth >= 1000.dp && coverHeightPx > 0 && !isExpanded) {
+        minOf(maxHeight, with(androidx.compose.ui.platform.LocalDensity.current) { coverHeightPx.toDp() } + 220.dp)
+    } else maxHeight
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
     val scrollPosition = position.value
     val lowerPage = scrollPosition.toInt().coerceIn(0, 4)
@@ -171,7 +174,9 @@ internal fun HomeCoverArtworkBackdrop(
         4 -> swipeProgress
         else -> 0f
     }
-    HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork)
+    Box(Modifier.fillMaxWidth().height(sceneHeight).clipToBounds()) {
+        HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork)
+    }
     // Keep bright skies from erasing the greeting, weather and system icons.
     // Shade only the header region; the photograph's focal area remains untouched.
     if (!isExpanded) Box(Modifier.fillMaxWidth().height(224.dp).background(homeHeaderArtworkScrim()))

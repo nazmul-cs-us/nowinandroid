@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,12 +62,20 @@ fun FluidReveal(
     cornerRadius: Dp = 24.dp,
     separation: Dp = 28.dp,
     bringContentIntoView: Boolean = true,
+    contentPadding: Dp = 16.dp,
+    bottomPadding: Dp = 8.dp,
+    expandDurationMillis: Int = 760,
+    collapseDurationMillis: Int = 760,
+    transientSurface: Boolean = false,
+    originColor: Color = containerColor,
     header: @Composable () -> Unit,
     content: @Composable (enabled: Boolean, collapse: () -> Unit) -> Unit,
 ) {
     val transition = updateTransition(expanded, label = "fluidReveal")
     val progress by transition.animateFloat(
-        transitionSpec = { tween(760, easing = LinearEasing) },
+        transitionSpec = {
+            tween(if (targetState) expandDurationMillis else collapseDurationMillis, easing = LinearEasing)
+        },
         label = "fluidSeparation",
     ) { if (it) 1f else 0f }
     val bringIntoView = remember { BringIntoViewRequester() }
@@ -98,7 +107,10 @@ fun FluidReveal(
                 val header = headerHeight * if (headerVisibleWhenCollapsed) 1f else fluidPhase(progress, 0f, .42f)
                 if (header <= 0f || (!headerVisibleWhenCollapsed && progress <= 0f)) return@drawBehind
                 val radius = cornerRadius.toPx()
-                val gap = if (progress > 0f) fluidGap(progress) * separation.toPx() else 0f
+                val gap = if (progress > 0f) {
+                    fluidGap(progress) * separation.toPx() *
+                        (if (transientSurface) 1f - fluidPhase(progress, .82f, 1f) else 1f)
+                } else 0f
                 val lowerTop = header + gap
                 val lowerHeight = bodyHeight * fluidPhase(progress, .18f, .76f)
                 // The first material appears at the arrow on the divider, then
@@ -163,8 +175,12 @@ fun FluidReveal(
                         )
                     }
                 }
-                drawPath(outline, containerColor)
-                drawPath(outline, outlineColor, style = Stroke(1.dp.toPx()))
+                // A disclosure may borrow the material only while it morphs. Its settled
+                // content then owns its surfaces, without a second background behind it.
+                val surfaceAlpha = if (transientSurface) 1f - fluidPhase(progress, .86f, 1f) else 1f
+                val materialColor = lerp(originColor, containerColor, fluidPhase(progress, 0f, .38f))
+                drawPath(outline, materialColor.copy(alpha = materialColor.alpha * surfaceAlpha))
+                drawPath(outline, outlineColor.copy(alpha = outlineColor.alpha * surfaceAlpha), style = Stroke(1.dp.toPx()))
             },
         content = {
             Box(
@@ -185,14 +201,17 @@ fun FluidReveal(
                             val outline = Path().apply {
                                 addRoundRect(RoundRect(
                                     Rect(0f, 0f, size.width, visibleHeight),
-                                    CornerRadius(min(cornerRadius.toPx(), visibleHeight / 2f)),
+                                    CornerRadius(min(
+                                        cornerRadius.toPx() * (if (transientSurface) 1f - fluidPhase(progress, .7f, 1f) else 1f),
+                                        visibleHeight / 2f,
+                                    )),
                                 ))
                             }
                             clipPath(outline) { this@drawWithContent.drawContent() }
                         }
                     }
                     .then(if (actionable) Modifier else Modifier.clearAndSetSemantics { })
-                    .padding(16.dp),
+                    .padding(contentPadding),
             ) {
                 CompositionLocalProvider(LocalContentColor provides contentColor) {
                     content(actionable) { onExpandedChange(false) }
@@ -204,12 +223,17 @@ fun FluidReveal(
         val childConstraints = Constraints(minWidth = width, maxWidth = width)
         val header = measurables[0].measure(childConstraints)
         val body = measurables[1].measure(childConstraints)
-        val gap = if (progress > 0f) fluidGap(progress) * separation.toPx() else 0f
+        val gap = if (progress > 0f) {
+                    fluidGap(progress) * separation.toPx() *
+                        (if (transientSurface) 1f - fluidPhase(progress, .82f, 1f) else 1f)
+                } else 0f
         val visibleHeader = header.height * if (headerVisibleWhenCollapsed) 1f else fluidPhase(progress, 0f, .42f)
-        val bodyTop = visibleHeader + gap
+        // The neck can stretch independently of the settled content. Adding its temporary
+        // gap to layout makes the schedule overshoot, then jump upward as the neck disappears.
+        val bodyTop = visibleHeader + if (transientSurface) 0f else gap
         val height = if (progress > 0f) {
             max(visibleHeader, bodyTop + body.height * fluidPhase(progress, .18f, .76f)) +
-                8.dp.toPx() * fluidPhase(progress, 0f, .5f)
+                bottomPadding.toPx() * fluidPhase(progress, 0f, .5f)
         } else visibleHeader
         layout(width, constraints.constrainHeight(height.roundToInt())) {
             header.placeRelative(0, 0)

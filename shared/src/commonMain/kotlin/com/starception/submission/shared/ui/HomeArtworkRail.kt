@@ -261,6 +261,11 @@ internal fun HomeReflectionPrompt(
     val haptics = LocalHapticFeedback.current
     val arrowRotation by animateFloatAsState(
         targetValue = if (exploreExpanded) 180f else 0f,
+        animationSpec = tween(
+            if (exploreExpanded) com.starception.submission.feature.prayertimes.PrayerScheduleExpandDurationMillis
+            else com.starception.submission.feature.prayertimes.PrayerScheduleCollapseDurationMillis,
+            easing = com.starception.submission.feature.prayertimes.PrayerScheduleEasing,
+        ),
         label = "homeExploreDividerArrow",
     )
     Column(

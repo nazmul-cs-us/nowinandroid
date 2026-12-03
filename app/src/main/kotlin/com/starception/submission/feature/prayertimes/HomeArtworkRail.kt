@@ -64,6 +64,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
@@ -144,6 +145,7 @@ internal fun isHomeFeaturedRecommendation(slot: Int): Boolean =
 
 @Composable
 internal fun HomeReadingRecommendations(
+    day: String,
     page: Int,
     candidates: Map<Int, NowNudgeKnowledgeCandidate>,
     additionalRecommendations: List<NowNudgeKnowledgeCandidate>,
@@ -156,11 +158,14 @@ internal fun HomeReadingRecommendations(
     modelAvailable: Boolean = false,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
+    val context = LocalContext.current.applicationContext
+    val store = remember(context) { HomePageRecommendationStore(context) }
+    var dismissed by remember(store, day) { mutableStateOf(store.dismissedReadings(day)) }
     val recommendations = (homeRecommendationKinds(page).mapNotNull { kind ->
         candidates[homeRecommendationSlot(page, kind)]
             ?.takeIf { kind != KnowledgeSourceKind.SURAH || homeReflectionMatchesReading(page, readingSurahNumber, it.target) }
     } + additionalRecommendations).distinctBy(NowNudgeKnowledgeCandidate::sourceId)
-        .filterNot { it.sourceId == featuredSourceId }
+        .filterNot { it.sourceId == featuredSourceId || it.sourceId in dismissed }
     val initialSources = remember(page) { recommendations.mapTo(mutableSetOf()) { it.sourceId } }
     var expandedReading by remember(page) { mutableStateOf<String?>(null) }
     val ink = MaterialTheme.colorScheme.onBackground
@@ -197,6 +202,10 @@ internal fun HomeReadingRecommendations(
                                 if (open) expandedReading = candidate.sourceId
                                 else if (expandedReading == candidate.sourceId) expandedReading = null
                             },
+                            onDelete = {
+                                if (expandedReading == candidate.sourceId) expandedReading = null
+                                dismissed = store.dismissReading(day, candidate.sourceId)
+                            },
                             onOpen = onOpen,
                         )
                     }
@@ -225,6 +234,7 @@ private fun HomeReadingRecommendation(
     last: Boolean,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     var readingVisible by remember { mutableStateOf(false) }
@@ -237,7 +247,7 @@ private fun HomeReadingRecommendation(
         is NowNudgeKnowledgeTarget.Hadith -> Triple(
             candidate.hadithChapter(target) ?: candidate.nudge.label.takeIf {
                 candidate.modelGenerated && it.isNotBlank()
-            } ?: "Hadith", target.collectionName, null,
+            } ?: "Hadith", target.collectionName, "Record #${target.hadithNumber}",
         )
         is NowNudgeKnowledgeTarget.FortressDua -> Triple(
             target.dua.chapterTitle.ifBlank { "Dua" }, "Fortress of the Muslim", "Dua ${target.dua.position}",
@@ -269,11 +279,11 @@ private fun HomeReadingRecommendation(
         quranPassage?.let { "${target.surahNumber}:${it.ayahRange}" }
     } ?: reference
     val referenceText = if (bengaliQuran) passageReference?.toBengaliReferenceDigits() else passageReference
-    val details = listOfNotNull(referenceText, status).joinToString(" · ")
     MaterialFurtherReadingListItem(
         title = title,
         source = citation,
-        details = details,
+        details = referenceText,
+        translationStatus = status,
         excerpt = excerpt,
         modifier = Modifier.padding(bottom = if (last) 0.dp else 12.dp)
             .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { readingVisible = it },
@@ -281,6 +291,7 @@ private fun HomeReadingRecommendation(
         last = last,
         expanded = expanded,
         onExpandedChange = onExpandedChange,
+        onDelete = onDelete,
         onOpen = { onOpen(candidate) },
     )
 }
@@ -457,9 +468,9 @@ internal fun HomeReflectionPrompt(
     val haptics = LocalHapticFeedback.current
     val arrowProgress by animateFloatAsState(
         targetValue = if (exploreExpanded) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        animationSpec = tween(
+            durationMillis = if (exploreExpanded) PrayerScheduleExpandDurationMillis else PrayerScheduleCollapseDurationMillis,
+            easing = PrayerScheduleEasing,
         ),
         label = "homeExploreDividerArrow",
     )
@@ -487,13 +498,7 @@ internal fun HomeReflectionPrompt(
                     onExploreToggle()
                 },
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = (-8).dp)
-                    .testTag("homeExploreDividerToggle")
-                    .graphicsLayer {
-                        val stretch = kotlin.math.sin(arrowProgress.coerceIn(0f, 1f) * kotlin.math.PI).toFloat()
-                        scaleX = 1f + .08f * stretch
-                        scaleY = 1f - .06f * stretch
-                        translationY = 3.dp.toPx() * stretch
-                    },
+                    .testTag("homeExploreDividerToggle"),
             ) {
                 Box(
                     Modifier.width(40.dp).height(40.dp)

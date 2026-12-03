@@ -171,6 +171,7 @@ fun SharedNavHost(
     resetToPrayerTimes: Boolean = false,
     onSelectTopLevel: ((Int) -> Unit)? = null,
     externalVoiceSearchRequests: Flow<Int>? = null,
+    externalToolbarRequests: Flow<Boolean>? = null,
     onExternalVoiceSearchHandled: (() -> Unit)? = null,
     externalPrayerTimesRequests: Flow<Unit>? = null,
     latitude: Double,
@@ -220,6 +221,12 @@ fun SharedNavHost(
                 popUpTo(navController.graph.startDestinationId) { inclusive = true }
                 launchSingleTop = true
             }
+        }
+    }
+    LaunchedEffect(externalToolbarRequests) {
+        externalToolbarRequests?.collect { settings ->
+            if (settings) navController.navigate(PrayerSettingsRoute) { launchSingleTop = true }
+            else searchController.open()
         }
     }
     LaunchedEffect(externalVoiceSearchRequests, startBottomIndex) {

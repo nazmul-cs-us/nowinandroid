@@ -58,9 +58,14 @@ struct iOSApp: App {
     }
 
     init() {
+        IosComposeRootKt.SetHomeHeaderEntranceReady(ready:
+            ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--start-") })
         CelestialNativeBridgeKt.RegisterCelestialNativeViewProvider(
             provider: CelestialNativeViewProvider.shared
         )
+        if #available(iOS 26.0, *) {
+            DesktopGlass_iosKt.RegisterDesktopGlassViewProvider(provider: DesktopGlassViewProvider())
+        }
         // Proves the framework is linked and shared code executes, before any UI
         // draws. Appears in the Xcode console via NSLog.
         SharedFramework.shared.logSmokeTest()
@@ -77,6 +82,9 @@ struct iOSApp: App {
                 if showingStartup {
                     StartupSparkView {
                         withAnimation(.easeOut(duration: 0.25)) { showingStartup = false }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            IosComposeRootKt.SetHomeHeaderEntranceReady(ready: true)
+                        }
                     }
                     .ignoresSafeArea(.container)
                     .transition(.opacity)
@@ -112,6 +120,17 @@ struct iOSApp: App {
                     }
                 }
         }
+    }
+}
+
+@available(iOS 26.0, *)
+@MainActor
+private final class DesktopGlassViewProvider: NSObject, @preconcurrency DesktopGlassViewProviding {
+    func createGlass(cornerRadius: Double) -> UIView {
+        let view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        view.cornerConfiguration = .corners(radius: .fixed(cornerRadius))
+        view.isUserInteractionEnabled = false
+        return view
     }
 }
 

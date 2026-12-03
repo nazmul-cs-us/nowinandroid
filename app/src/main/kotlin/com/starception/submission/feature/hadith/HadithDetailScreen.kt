@@ -1539,6 +1539,13 @@ private fun HadithContent(
         }
     }
 
+    val readerCollectionName = hadith.collectionNameEnglish.ifBlank { collectionName }
+    val readerBookName = bukhariBook?.nameEnglish
+        ?: if (databaseFile.contains("shamay", ignoreCase = true)) {
+            com.starception.submission.core.model.data.ShamayelBooks.findByHadithId(hadithNumber)?.nameEnglish
+        } else null
+    val readerTitle = readerBookName ?: readerCollectionName
+
     Box(modifier = Modifier.fillMaxSize()) {
         // No status bar padding - immersive mode hides status bar
         val lazyListState = rememberLazyListState()
@@ -1749,7 +1756,7 @@ private fun HadithContent(
                                     ) {
                                         Column {
                                             Text(
-                                                text = hadith.collectionNameEnglish.ifEmpty { collectionName },
+                                                text = readerTitle,
                                                 style = MaterialTheme.typography.headlineMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1778,35 +1785,18 @@ private fun HadithContent(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 NiaTopicTag(
+                                                    modifier = Modifier.weight(1f, fill = false),
                                                     followed = true,
                                                     onClick = { },
                                                     enabled = true,
                                                     text = {
                                                         Text(
-                                                            text = "Local record ${hadithNumber.toLocalizedDigits(selectedLanguage)}"
-                                                                .uppercase(Locale.getDefault()),
+                                                            text = readerCollectionName.uppercase(Locale.getDefault()),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
                                                         )
                                                     },
                                                 )
-
-                                                if (bukhariBook != null) {
-                                                    NiaTopicTag(
-                                                        modifier = Modifier.widthIn(
-                                                            max = if (courseCompletionInfo == null) 220.dp else 150.dp,
-                                                        ),
-                                                        followed = false,
-                                                        onClick = { },
-                                                        enabled = true,
-                                                        text = {
-                                                            Text(
-                                                                text = "Book ${bukhariBook.id} · ${bukhariBook.nameEnglish}"
-                                                                    .uppercase(Locale.getDefault()),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                        },
-                                                    )
-                                                }
 
                                                 if (courseCompletionInfo != null) {
                                                     NiaVerifiedTag(

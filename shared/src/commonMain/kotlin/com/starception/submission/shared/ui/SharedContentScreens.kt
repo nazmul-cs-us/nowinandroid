@@ -3406,7 +3406,7 @@ internal fun BukhariHadithDetailScreen(
                                     readingSettingsAction,
                                 ),
                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                toolbarTitle = "Sahih al-Bukhari · Local record ${currentHadith.id}",
+                                toolbarTitle = book?.nameEnglish ?: "Sahih al-Bukhari",
                             )
                         }
                     },
@@ -3425,7 +3425,7 @@ internal fun BukhariHadithDetailScreen(
                     HadithDetailPage(
                         collectionTitle = "Sahih al-Bukhari",
                         hadith = hadiths[index],
-                        bookTag = book?.let { "BOOK ${it.id} · ${it.nameEnglish.uppercase()}" },
+                        bookTitle = book?.nameEnglish,
                         arabicFont = selectedArabicFont,
                         arabicFontSize = arabicFontSize,
                         textAlignment = textAlignment,
@@ -3457,7 +3457,7 @@ internal fun BukhariHadithDetailScreen(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        "Local record ${currentHadith.id} · ${pagerState.currentPage + 1} of ${hadiths.size}",
+                        "Reading ${pagerState.currentPage + 1} of ${hadiths.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3497,7 +3497,7 @@ internal fun BukhariHadithDetailScreen(
 private fun HadithDetailPage(
     hadith: SharedHadith,
     collectionTitle: String,
-    bookTag: String?,
+    bookTitle: String?,
     arabicFont: String,
     arabicFontSize: Float,
     textAlignment: String,
@@ -3516,13 +3516,10 @@ private fun HadithDetailPage(
     ) {
         item {
             Column {
-                Text(collectionTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(bookTitle ?: collectionTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReaderTag("LOCAL RECORD ${hadith.id}")
-                    if (bookTag != null) {
-                        ReaderTag(bookTag, selected = false)
-                    }
+                    ReaderTag(collectionTitle.uppercase())
                 }
             }
         }
@@ -3902,7 +3899,7 @@ internal fun ShamayelHadithDetailScreen(
                                     readingSettingsAction,
                                 ),
                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                toolbarTitle = "Shama'il At-Tirmidhi · Local record ${currentHadith.id}",
+                                toolbarTitle = book?.nameEnglish ?: "Shama'il At-Tirmidhi",
                             )
                         }
                     },
@@ -3921,7 +3918,7 @@ internal fun ShamayelHadithDetailScreen(
                     HadithDetailPage(
                         collectionTitle = "Shama'il At-Tirmidhi",
                         hadith = hadiths[index],
-                        bookTag = book?.let { "BOOK ${it.id} · ${it.nameEnglish.uppercase()}" },
+                        bookTitle = book?.nameEnglish,
                         arabicFont = selectedArabicFont,
                         arabicFontSize = arabicFontSize,
                         textAlignment = textAlignment,
@@ -3953,7 +3950,7 @@ internal fun ShamayelHadithDetailScreen(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        "Local record ${currentHadith.id} · ${pagerState.currentPage + 1} of ${hadiths.size}",
+                        "Reading ${pagerState.currentPage + 1} of ${hadiths.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

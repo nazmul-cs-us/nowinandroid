@@ -29,6 +29,17 @@ internal object HomePageReflections {
     private val readingAttempts = mutableSetOf<String>()
     private var readingDay: LocalDate? = null
     @Serializable private data class StoredReadings(val day: String, val cards: List<DeenlyKnowledgeCard>)
+    @Serializable private data class DismissedReadings(val day: LocalDate, val targets: Set<DeenlyKnowledgeTarget>)
+
+    fun dismissedReadings(day: LocalDate): Set<DeenlyKnowledgeTarget> = runCatching {
+        Json.decodeFromString<DismissedReadings>(store.getString("dismissed_further_readings").orEmpty())
+    }.getOrNull()?.takeIf { it.day == day }?.targets.orEmpty()
+
+    fun dismissReading(day: LocalDate, target: DeenlyKnowledgeTarget): Set<DeenlyKnowledgeTarget> {
+        val targets = dismissedReadings(day) + target
+        store.putString("dismissed_further_readings", Json.encodeToString(DismissedReadings(day, targets)))
+        return targets
+    }
 
     fun prepareReadings(day: LocalDate, page: Int, more: Boolean = false) {
         if (readingDay != day) {

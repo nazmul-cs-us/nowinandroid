@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,7 +114,11 @@ fun PrayerNowTile(
     expandedContent: (@Composable () -> Unit)? = null,
     backgroundPageOffset: () -> Float = { 0f },
 ) {
-    val readerSafeTop = if (fluidFullBleed && isExpanded) WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() else 0.dp
+    val readerInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val immersiveReader = fluidFullBleed && isExpanded
+    val readerSafeTop = if (immersiveReader) maxOf(24.dp, readerInsets.calculateTopPadding()) else 0.dp
+    val readerSidePadding = if (immersiveReader) 24.dp else 18.dp
+    val readerBottomPadding = if (immersiveReader) maxOf(24.dp, readerInsets.calculateBottomPadding() + 12.dp) else 20.dp
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isNight = !forceSunForTesting && (
         forceMoonForTesting || nowMinute < sunriseMinute || nowMinute >= maghribMinute ||
@@ -160,6 +167,7 @@ fun PrayerNowTile(
         ) {
         // The complete generated scene counter-scrolls as one layer, matching
         // Android's Prayer Now depth so the sky does not feel static mid-swipe.
+        val controlInset = if (immersiveReader) ((maxWidth - 768.dp) / 2).coerceAtLeast(0.dp) else 0.dp
         val sceneBaseScale = 1.14f
         Box(
             modifier = Modifier
@@ -220,9 +228,10 @@ fun PrayerNowTile(
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(
-                start = 11.dp, top = readerSafeTop + 12.dp, bottom = 11.dp,
-                end = if (fluidFullBleed && isExpanded) 64.dp else 11.dp,
-            ),
+                start = if (immersiveReader) readerSidePadding + controlInset else 11.dp,
+                top = readerSafeTop + 12.dp, bottom = 11.dp,
+                end = if (fluidFullBleed && isExpanded) 64.dp + controlInset else 11.dp,
+            ).heightIn(min = if (immersiveReader) 48.dp else 0.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -237,7 +246,7 @@ fun PrayerNowTile(
                 shape = CircleShape,
                 color = Color.Black.copy(alpha = 0.38f),
                 contentColor = Color.White,
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.height(40.dp).testTag("prayerNowCompass"),
             ) {
                 Row(
                     modifier = Modifier.padding(start = 11.dp, end = 7.dp),
@@ -263,8 +272,11 @@ fun PrayerNowTile(
         Column(
             modifier = if (isExpanded) {
                 Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 768.dp)
                     .fillMaxSize()
-                    .padding(start = 18.dp, top = readerSafeTop + 68.dp, end = 18.dp, bottom = 20.dp)
+                    .padding(start = readerSidePadding, top = readerSafeTop + 68.dp,
+                        end = readerSidePadding, bottom = readerBottomPadding)
             } else {
                 Modifier
                     .align(Alignment.BottomStart)
@@ -321,6 +333,7 @@ fun PrayerNowTile(
             }
             Text(
                 text = headline,
+                modifier = Modifier.testTag("prayerNowHeadline"),
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
                 letterSpacing = (-0.2).sp,
@@ -355,7 +368,7 @@ fun PrayerNowTile(
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("prayerNowFooter"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -400,8 +413,8 @@ fun PrayerNowTile(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = "Forecast",
-                            fontSize = 9.5.sp,
-                            lineHeight = 12.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
                             letterSpacing = 0.3.sp,
                             color = Color.White.copy(alpha = 0.78f),
                             fontWeight = FontWeight.Bold,
@@ -409,8 +422,8 @@ fun PrayerNowTile(
                         )
                         Text(
                             text = it,
-                            fontSize = 12.5.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 13.25.sp,
+                            lineHeight = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,

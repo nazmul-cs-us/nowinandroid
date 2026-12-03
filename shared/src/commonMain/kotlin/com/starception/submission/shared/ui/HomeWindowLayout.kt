@@ -12,17 +12,16 @@ internal data class HomeWindowLayout(
 )
 
 /** Bound text and cards by the actual window, rather than the device's full screen. */
-internal fun homeWindowLayout(width: Float, fontScale: Float = 1f): HomeWindowLayout {
+internal fun homeWindowLayout(width: Float, fontScale: Float = 1f, desktop: Boolean = false): HomeWindowLayout {
     val available = width.coerceAtLeast(0f)
     val gutter = minOf(if (available >= 840f) 32f else 24f, available / 4f)
-    val content = (available - 2f * gutter).coerceIn(0f, 1100f)
+    val content = (available - 2f * gutter).coerceIn(0f, if (desktop) 1200f else 960f)
     val columns = when {
         content / fontScale.coerceAtLeast(1f) >= 900f -> 3
         content / fontScale.coerceAtLeast(1f) >= 300f -> 2
         else -> 1
     }
-    return HomeWindowLayout(content, minOf(available - 2f * gutter, 1200f),
-        minOf(available, 960f), gutter, columns)
+    return HomeWindowLayout(content, content, available, gutter, columns)
 }
 
 internal fun homeAccountGreetingLabel(account: String?, displayName: String): String =

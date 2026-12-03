@@ -1,8 +1,5 @@
 package com.starception.submission.shared.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.FurtherReadingKind
 import com.starception.submission.feature.prayertimes.FurtherReadingListItem
 import com.starception.submission.feature.quran.QuranData
+import kotlinx.datetime.LocalDate
 
 internal enum class HomeReadingKind { Quran, Hadith, Dua }
 internal fun homeReadingKind(target: DeenlyKnowledgeTarget): HomeReadingKind = when (target) {
@@ -45,12 +43,15 @@ internal fun homeReadingCitation(card: DeenlyKnowledgeCard): Pair<String, String
 
 @Composable
 internal fun HomeReadingRecommendations(
+    day: LocalDate,
     cards: List<DeenlyKnowledgeCard>, preparing: Boolean,
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
     modifier: Modifier = Modifier, onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
-    if (cards.isEmpty() && !preparing) return
+    var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
+    val visibleCards = cards.filterNot { it.target in dismissed }
+    if (visibleCards.isEmpty() && !preparing) return
     val quranLanguage = remember { SharedContentStore() }.quranTranslationLanguage().ifBlank { "ar" }
     val ink = MaterialTheme.colorScheme.onBackground
     var expandedReading by remember(page) { mutableStateOf<DeenlyKnowledgeTarget?>(null) }
@@ -59,7 +60,7 @@ internal fun HomeReadingRecommendations(
         Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
             style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
         Column(Modifier.fillMaxWidth()) {
-        cards.forEachIndexed { index, card ->
+        visibleCards.forEachIndexed { index, card ->
             key(card.target) {
                 val title = when (val target = card.target) {
                     is DeenlyKnowledgeTarget.Surah -> QuranData.surahs
@@ -74,35 +75,45 @@ internal fun HomeReadingRecommendations(
                     val localized = if (passage.languageCode == "bn") raw.map { char ->
                         if (char in '0'..'9') '\u09e6' + (char - '0') else char
                     }.joinToString("") else raw
-                    val notice = if (passage.languageCode == "en" && quranLanguage != "en") " · English" else ""
-                    (if (passage.languageCode == "bn") "কুরআন" else "Quran") to (localized + notice)
+                    (if (passage.languageCode == "bn") "কুরআন" else "Quran") to localized
                 } else homeReadingCitation(card)
+                val hadithRecord = when (val target = card.target) {
+                    is DeenlyKnowledgeTarget.BukhariHadith -> target.hadithId
+                    is DeenlyKnowledgeTarget.ShamayelBook -> card.reference
+                        .substringBefore(" · ").removePrefix("Local record ").toIntOrNull()
+                    else -> null
+                }
                 val excerpt = passage?.text ?: remember(card.sourceText) { homeEvidencePreview(card.sourceText, maxCharacters = null) }
                 FurtherReadingListItem(
                     title = title,
                     source = source,
-                    details = reference,
+                    details = hadithRecord?.let { "Record #$it" } ?: reference,
+                    translationStatus = "English".takeIf { passage?.languageCode == "en" && quranLanguage != "en" },
                     excerpt = excerpt,
                     kind = when (homeReadingKind(card.target)) {
                         HomeReadingKind.Quran -> FurtherReadingKind.Quran
                         HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
                         HomeReadingKind.Dua -> FurtherReadingKind.Dua
                     },
-                    modifier = Modifier.padding(bottom = if (index == cards.lastIndex) 0.dp else 12.dp)
+                    modifier = Modifier.padding(bottom = if (index == visibleCards.lastIndex) 0.dp else 12.dp)
                         .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
                     first = index == 0,
-                    last = index == cards.lastIndex,
+                    last = index == visibleCards.lastIndex,
                     expanded = expandedReading == card.target,
                     onExpandedChange = { open ->
                         if (open) expandedReading = card.target
                         else if (expandedReading == card.target) expandedReading = null
+                    },
+                    onDelete = {
+                        if (expandedReading == card.target) expandedReading = null
+                        dismissed = HomePageReflections.dismissReading(day, card.target)
                     },
                     onOpen = { onOpen(card) },
                 )
             }
         }
         }
-        if (preparing && cards.isEmpty()) Text("Preparing recommendations…", modifier = Modifier.padding(vertical = 8.dp),
+        if (preparing && visibleCards.isEmpty()) Text("Preparing recommendations…", modifier = Modifier.padding(vertical = 8.dp),
             style = HomeTypography.caption, color = ink.copy(alpha = .72f))
     }
 }

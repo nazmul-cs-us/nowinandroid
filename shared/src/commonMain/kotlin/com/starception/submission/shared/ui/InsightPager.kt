@@ -81,10 +81,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -901,7 +901,8 @@ fun InsightPager(
                                         shape = CircleShape,
                                         color = Color.Black.copy(alpha = 0.35f),
                                         contentColor = Color.White,
-                                        modifier = Modifier.size(if (isExpanded) 44.dp else 40.dp),
+                                        modifier = Modifier.size(if (isExpanded) 44.dp else 40.dp)
+                                            .testTag("todayQuranPlayback"),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             if (readingPlayback.preparing) {
@@ -1177,7 +1178,8 @@ fun InsightPager(
             // Android's immersive reader keeps its close control on the artwork,
             // in the top-right control slot, instead of a separate heading row.
             if (immersiveHome && isExpanded) {
-                Box(Modifier.align(Alignment.TopEnd).padding(top = maxOf(24.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) + 12.dp, end = 12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.TopEnd).padding(top = maxOf(24.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) + 12.dp,
+                    end = 12.dp + ((maxWidth - if (expandedLogicalPage == 0) 768.dp else 684.dp) / 2).coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
                     AppActionSurround(onDarkArtwork = true, paired = false, modifier = Modifier.matchParentSize())
                     AppActionButton(onClick = { onExpansionExtentChange(0f) }, showSurround = false) {
                         Icon(Icons.Filled.Close, contentDescription = "Collapse insight", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -2677,7 +2679,9 @@ private fun ArtworkTile(
     onCompactContentHeightChange: (Dp) -> Unit = {},
     content: @Composable (() -> Unit)? = null,
 ) {
-    val readerSafeTop = if (fluidFullBleed && isExpanded) WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() else 0.dp
+    val readerInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val readerSafeTop = if (fluidFullBleed && isExpanded) maxOf(24.dp, readerInsets.calculateTopPadding()) else 0.dp
+    val readerSafeBottom = if (fluidFullBleed && isExpanded) readerInsets.calculateBottomPadding() else 0.dp
     val readerChrome = rememberInsightReaderChrome(isExpanded)
     val chromeProgress = insightReaderChromeProgress(readerChrome, isExpanded)
     val density = LocalDensity.current
@@ -2716,7 +2720,7 @@ private fun ArtworkTile(
         color = Color(0xFF635A56),
         shadowElevation = shadowElevation,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(shape)
@@ -2731,6 +2735,8 @@ private fun ArtworkTile(
                     },
                 ),
         ) {
+            val controlInset = if (fluidFullBleed && isExpanded)
+                ((maxWidth - 684.dp) / 2).coerceAtLeast(0.dp) else 0.dp
             Image(
                 painter = if (onlinePage != null) com.starception.submission.core.images.currentHomeArtworkPainter(onlinePage)
                     else painterResource(artwork),
@@ -2810,7 +2816,9 @@ private fun ArtworkTile(
                             alpha = 1f - chromeProgress
                             translationY = -12.dp.toPx() * chromeProgress
                         }
-                        .padding(start = 22.dp, end = 70.dp, top = readerSafeTop + 20.dp)
+                        .padding(start = 22.dp + controlInset, end = 70.dp + controlInset,
+                            top = readerSafeTop + if (controlInset > 0.dp) 28.dp else 20.dp)
+                        .testTag("insight-reader-title")
                         .onSizeChanged { expandedLabelHeight = with(density) { it.height.toDp() } }
                         .semantics { heading() },
                 )
@@ -2846,13 +2854,15 @@ private fun ArtworkTile(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .graphicsLayer { alpha = 1f - chromeProgress }
-                        .padding(top = readerSafeTop + 12.dp, end = if (fluidFullBleed && isExpanded) 64.dp else 11.dp),
+                        .padding(top = readerSafeTop + 12.dp, end = if (fluidFullBleed && isExpanded) 64.dp + controlInset else 11.dp)
+                        .heightIn(min = if (fluidFullBleed && isExpanded) 48.dp else 0.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     trailing()
                 }
             }
             if (isExpanded) {
-                InsightReaderControlsButton(readerChrome, Modifier.align(Alignment.TopEnd).padding(end = 8.dp))
+                InsightReaderControlsButton(readerChrome, Modifier.align(Alignment.TopEnd).padding(end = 8.dp + controlInset))
                 InsightContentLayout(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2860,7 +2870,7 @@ private fun ArtworkTile(
                             start = 22.dp, end = 22.dp,
                             top = readerSafeTop + maxOf(64.dp, expandedLabelHeight + 40.dp) * (1f - chromeProgress) +
                                 48.dp * chromeProgress,
-                            bottom = (24f - 16f * chromeProgress).dp,
+                            bottom = maxOf((24f - 16f * chromeProgress).dp, readerSafeBottom + 12.dp),
                         ),
                     spacing = 12.dp,
                     minimumStageHeight = minimumExpandedContentHeight,
@@ -2875,8 +2885,10 @@ private fun ArtworkTile(
                         content?.let { expandedContent ->
                             Box(
                                 modifier = Modifier
+                                    .wrapContentWidth(Alignment.CenterHorizontally)
                                     .widthIn(max = 640.dp)
                                     .fillMaxSize()
+                                    .testTag("insight-expanded-content")
                                     .then(
                                         if (expandedContentEntrance < 0.999f) {
                                             Modifier.graphicsLayer {
