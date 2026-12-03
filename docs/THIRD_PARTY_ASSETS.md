@@ -49,6 +49,12 @@ MIT license when redistributing them.
 The icon is used at the user's explicit request. Retain this source attribution when replacing,
 redistributing, or reviewing the asset under Flaticon's applicable license terms.
 
+## Further Reading Open icon
+
+- Asset: [Open Email by juicy_fish on Flaticon](https://www.flaticon.com/free-icon/open-email_5804404)
+- Local file: `app/src/main/res/drawable-nodpi/flaticon_open_email_5804404.png`
+- License: Flaticon License with attribution. Credit is bundled in `app/src/main/assets/licenses/flaticon_open_email.txt`.
+
 ## Shamai'l At-Tirmidhi topic icon
 
 - Asset: Quran icon (`4556746`)

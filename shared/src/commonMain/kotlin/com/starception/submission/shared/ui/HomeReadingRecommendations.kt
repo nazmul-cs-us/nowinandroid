@@ -19,6 +19,8 @@ import com.starception.submission.shared.content.SharedContentStore
 import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.FurtherReadingKind
 import com.starception.submission.feature.prayertimes.FurtherReadingListItem
+import com.starception.submission.feature.prayertimes.HadithReadingPreview
+import com.starception.submission.feature.prayertimes.hadithReadingPreview
 import com.starception.submission.feature.quran.QuranData
 import kotlinx.datetime.LocalDate
 
@@ -84,13 +86,17 @@ internal fun HomeReadingRecommendations(
                     else -> null
                 }
                 val excerpt = passage?.text ?: remember(card.sourceText) { homeEvidencePreview(card.sourceText, maxCharacters = null) }
+                val kind = homeReadingKind(card.target)
+                val readingPreview = if (kind == HomeReadingKind.Hadith) hadithReadingPreview(title, excerpt)
+                    else HadithReadingPreview(title, excerpt)
                 FurtherReadingListItem(
-                    title = title,
+                    title = readingPreview.title,
                     source = source,
                     details = hadithRecord?.let { "Record #$it" } ?: reference,
                     translationStatus = "English".takeIf { passage?.languageCode == "en" && quranLanguage != "en" },
-                    excerpt = excerpt,
-                    kind = when (homeReadingKind(card.target)) {
+                    excerpt = readingPreview.excerpt,
+                    copyExcerpt = excerpt,
+                    kind = when (kind) {
                         HomeReadingKind.Quran -> FurtherReadingKind.Quran
                         HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
                         HomeReadingKind.Dua -> FurtherReadingKind.Dua

@@ -27,6 +27,7 @@
   <string name="home_option_quran">Quran</string>
   <string name="home_option_quran_detail">Today’s reading</string>
   <string name="home_option_hadith">Hadith</string>
+  <string name="further_reading_type_dua">Dua</string>
   <string name="home_option_hadith_detail">For this prayer</string>
   <string name="home_option_qibla">Qibla</string>
   <string name="home_option_qibla_detail">Find your direction</string>

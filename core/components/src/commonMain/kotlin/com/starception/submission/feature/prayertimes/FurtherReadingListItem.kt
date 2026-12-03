@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -94,6 +94,7 @@ fun FurtherReadingListItem(
     bodyStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     translationStatus: String? = null,
     onDelete: (() -> Unit)? = null,
+    copyExcerpt: String? = excerpt,
 ) {
     val density = LocalDensity.current
     val revealWidth = if (onDelete != null) 198.dp else 134.dp
@@ -125,7 +126,9 @@ fun FurtherReadingListItem(
     }
     val clipboard = LocalClipboardManager.current
     val copy = {
-        clipboard.setText(AnnotatedString(listOfNotNull(source, title, excerpt, details, translationStatus)
+        clipboard.setText(AnnotatedString(listOfNotNull(
+            source, title.takeUnless { copyExcerpt?.startsWith(it) == true }, copyExcerpt, details, translationStatus,
+        )
             .filter(String::isNotBlank).joinToString("\n\n")))
         onExpandedChange(false)
     }
@@ -163,7 +166,7 @@ fun FurtherReadingListItem(
                     )
                     ReadingAction(
                         Icons.Outlined.ContentCopy,
-                        "Copy excerpt from $title", actionsReady && !excerpt.isNullOrBlank(),
+                        "Copy excerpt from $title", actionsReady && !copyExcerpt.isNullOrBlank(),
                         Modifier.weight(1f).fillMaxHeight(), primary = false, onClick = copy,
                     )
                     ReadingAction(
@@ -215,7 +218,7 @@ fun FurtherReadingListItem(
                     stateDescription = if (expanded) "Actions shown" else "Actions hidden"
                     customActions = buildList {
                         add(CustomAccessibilityAction("Read $title") { onOpen(); true })
-                        if (!excerpt.isNullOrBlank()) add(CustomAccessibilityAction("Copy excerpt") { copy(); true })
+                        if (!copyExcerpt.isNullOrBlank()) add(CustomAccessibilityAction("Copy excerpt") { copy(); true })
                         if (onDelete != null) add(CustomAccessibilityAction("Delete recommendation") { delete(); true })
                         add(CustomAccessibilityAction(if (expanded) "Hide actions" else "Show actions") {
                             onExpandedChange(!expanded); true
@@ -233,7 +236,7 @@ fun FurtherReadingListItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = headlineStyle, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        AnimatedContent(
+                        if (!excerpt.isNullOrBlank()) AnimatedContent(
                             targetState = excerpt,
                             modifier = Modifier.fillMaxWidth(),
                             transitionSpec = { (fadeIn(NiaMotion.gentleTween(300)) togetherWith fadeOut(NiaMotion.gentleTween(180))).using(null) },
@@ -248,7 +251,7 @@ fun FurtherReadingListItem(
                             contentDescription = "${if (expanded) "Hide" else "Show"} actions for $title"
                         },
                     ) {
-                        Icon(if (expanded) Icons.AutoMirrored.Filled.ArrowBack else Icons.AutoMirrored.Filled.ArrowForward,
+                        Icon(if (expanded) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.MoreHoriz,
                             null, tint = colors.onSurfaceVariant)
                     }
                 }

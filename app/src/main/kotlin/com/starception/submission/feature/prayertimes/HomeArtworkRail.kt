@@ -61,6 +61,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset as offsetConstraints
 import androidx.compose.ui.unit.sp
 import com.starception.submission.R
 import com.starception.submission.feature.quran.QuranData
@@ -153,6 +155,7 @@ internal fun HomeReadingRecommendations(
     translationLanguage: String,
     preparing: Boolean,
     isScrolling: () -> Boolean,
+    cardOutset: Dp,
     modifier: Modifier = Modifier,
     featuredSourceId: String? = null,
     modelAvailable: Boolean = false,
@@ -179,11 +182,21 @@ internal fun HomeReadingRecommendations(
             HorizontalDivider(color = ink.copy(alpha = .16f))
             Text(
                 "Further reading",
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
                 style = HomeTypography.eyebrow,
                 color = ink.copy(alpha = .72f),
             )
-            Column(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.layout { measurable, constraints ->
+                    // Extend the card surfaces past the reflection column by their text inset.
+                    // The title, preview, and footer can then share the reflection's text edges.
+                    val outset = cardOutset.roundToPx()
+                    val cards = measurable.measure(constraints.offsetConstraints(horizontal = 2 * outset))
+                    layout(cards.width - 2 * outset, cards.height) {
+                        cards.placeRelative(-outset, 0)
+                    }
+                }.fillMaxWidth(),
+            ) {
             recommendations.forEachIndexed { index, candidate ->
                 key(page, candidate.sourceId) {
                     val visibility = remember {
@@ -279,12 +292,25 @@ private fun HomeReadingRecommendation(
         quranPassage?.let { "${target.surahNumber}:${it.ayahRange}" }
     } ?: reference
     val referenceText = if (bengaliQuran) passageReference?.toBengaliReferenceDigits() else passageReference
+    val readingPreview = if (candidate.target is NowNudgeKnowledgeTarget.Hadith) {
+        hadithReadingPreview(title, excerpt)
+    } else HadithReadingPreview(title, excerpt)
     MaterialFurtherReadingListItem(
-        title = title,
+        title = readingPreview.title,
         source = citation,
+        itemType = stringResource(
+            when (candidate.target) {
+                is NowNudgeKnowledgeTarget.QuranAyah -> R.string.home_option_quran
+                is NowNudgeKnowledgeTarget.Hadith -> R.string.home_option_hadith
+                is NowNudgeKnowledgeTarget.FortressDua -> R.string.further_reading_type_dua
+            },
+        ),
         details = referenceText,
         translationStatus = status,
-        excerpt = excerpt,
+        excerpt = readingPreview.excerpt,
+        copyExcerpt = excerpt,
+        inlinePassage = excerpt?.takeIf { candidate.target is NowNudgeKnowledgeTarget.Hadith }
+            ?.normalizePreviewSpacing()?.takeIf(String::isNotEmpty),
         modifier = Modifier.padding(bottom = if (last) 0.dp else 12.dp)
             .onVisibilityChanged(minDurationMs = 180, minFractionVisible = .2f) { readingVisible = it },
         first = first,
@@ -582,9 +608,16 @@ internal fun HomeReflectionPrompt(
                                     ?: homePreviewText(generatedCandidate.target, it.text, translationLanguage)
                             }
                             val fallbackToEnglish = translationLanguage != "en" && localizedExcerpt == null
-                            val preview = localizedExcerpt ?: if (generatedCandidate.target is NowNudgeKnowledgeTarget.Hadith) {
+                            val hadith = generatedCandidate.target is NowNudgeKnowledgeTarget.Hadith
+                            val sourcePreview = localizedExcerpt ?: if (hadith) {
                                 generatedCandidate.homeHadithExcerpt()
                             } else homeEvidencePreview(sourceText)
+                            val verse = sourcePreview?.takeIf { hadith }?.let { trailingVerseReference.find(it) }
+                            val preview = sourcePreview?.let { text ->
+                                if (hadith) text.substring(0, verse?.range?.first ?: text.length)
+                                    .trim().trim('"', '“', '”').trim()
+                                else text
+                            }?.takeIf(String::isNotBlank)
                             Column(
                                 modifier = if (featuredDailyReflection != null && page == focusedPage) {
                                     Modifier.fillMaxWidth().clickable(role = Role.Button) {
@@ -599,7 +632,8 @@ internal fun HomeReflectionPrompt(
                                         maxLines = 3, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                homeReflectionSourceLabel(generatedCandidate)?.let { reference ->
+                                homeReflectionSourceLabel(generatedCandidate)?.let { source ->
+                                    val reference = listOfNotNull(source, verse?.value?.trim()).joinToString(" · ")
                                     val citation = homeTranslationReference(
                                         generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
                                     )
@@ -643,11 +677,16 @@ private fun NowNudgeKnowledgeCandidate.homeHadithExcerpt(): String? =
 
 private fun String.normalizePreviewSpacing(): String = replace(Regex("\\s+"), " ").trim()
 
+private val trailingVerseReference = Regex("""\s+(?:(?:তা[-– ]?হা|[ṬT]a[-– ]?Ha)\s+)?\p{Nd}{1,3}:\p{Nd}{1,3}[.।]?\s*$""")
+
 internal fun homeReflectionMatchesReading(page: Int, surahNumber: Int, target: NowNudgeKnowledgeTarget): Boolean =
     page != 2 || (target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == surahNumber
 
 internal fun homeReflectionHeading(fallback: String, candidate: NowNudgeKnowledgeCandidate?): String =
-    candidate?.takeIf { it.modelGenerated }?.nudge?.label?.takeIf(String::isNotBlank) ?: fallback
+    when (val target = candidate?.target) {
+        is NowNudgeKnowledgeTarget.Hadith -> candidate.hadithChapter(target) ?: fallback
+        else -> candidate?.takeIf { it.modelGenerated }?.nudge?.label?.takeIf(String::isNotBlank) ?: fallback
+    }
 
 private fun NowNudgeKnowledgeCandidate.hadithChapter(target: NowNudgeKnowledgeTarget.Hadith): String? =
     topic.trim().takeIf { it.isNotEmpty() && !it.equals(target.collectionName, ignoreCase = true) }

@@ -956,13 +956,20 @@ fun PrayerTimesScreen(
                                       )
                                   }
 
+                                  val bannerFeedGap = if (showHomeCover)
+                                      (syncState.heldContentInsetNetTop * .4f).coerceAtMost(12.dp) else 0.dp
+                                  val minimumFeedHeight = if (showHomeCover && revealAtNavigation)
+                                      (maxHeight - bannerFeedGap).coerceAtLeast(0.dp) else 0.dp
                                   Column(
                                       modifier = Modifier.fillMaxSize()
                                           .testTag("home-artwork-feed")
+                                          .padding(top = bannerFeedGap)
+                                          .clipToBounds()
                                           .then(if (revealAtNavigation) Modifier.homeNavigationReveal(homeFeed.background, bottomNavigationClearance) else Modifier)
                                           .onGloballyPositioned { prayerViewportTopInWindow = it.positionInWindow().y }
                                           .nestedScroll(prayerCollapseConnection)
                                           .verticalScroll(homePortraitScroll)
+                                          .heightIn(min = minimumFeedHeight)
                                           .padding(
                                               start = windowLayout.gutter.dp,
                                               end = windowLayout.gutter.dp,
@@ -1095,6 +1102,7 @@ fun PrayerTimesScreen(
                                       }
                                     if (!isInsightImmersive) {
                                         if (!usesArtworkHome) renderPrayerSchedule(null)
+                                        if (minimumFeedHeight > 0.dp) Spacer(Modifier.weight(1f))
                                         // Keep location in normal flow directly below
                                         // the reduced schedule while resizing.
                                         AnimatedVisibility(

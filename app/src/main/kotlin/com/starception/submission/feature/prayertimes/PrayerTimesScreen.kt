@@ -3085,6 +3085,7 @@ fun PrayerTimesScreen(
                 var insightHeightPx by remember { mutableIntStateOf(0) }
                 var prayerHeaderHeightPx by remember { mutableIntStateOf(0) }
                 var homeFooterHeightPx by remember { mutableIntStateOf(0) }
+                var homeFooterBottomInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
                 var homeReflectionHeightPx by remember { mutableIntStateOf(0) }
                 var prayerScheduleRevealHeightPx by remember { mutableIntStateOf(0) }
                 var prayerArrowTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
@@ -3121,6 +3122,8 @@ fun PrayerTimesScreen(
                 val homeViewportBottomInWindowPx = homeViewportTopInWindowPx + homeViewport.height
                 val dynamicTopInset = statusBarInset * (1f - (syncState.wobbleIntensity * 2f).coerceAtMost(1f))
                 val darkHome = LocalDarkTheme.current
+                val bannerFeedGap = if (outerIsLandscape || insightTileExpanded) 0.dp else
+                    (syncState.heldContentInsetNetTop * .4f).coerceAtMost(12.dp)
                 val homeFeed = homeFeedPalette(MaterialTheme.colorScheme)
                 var coverPage by rememberSaveable { mutableIntStateOf(0) }
                 var exploreExpanded by rememberSaveable { mutableStateOf(false) }
@@ -3526,12 +3529,17 @@ fun PrayerTimesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(top = bannerFeedGap)
                             .clipToBounds()
                             .then(if (floatingNavigationClearance > 0.dp) {
                                 Modifier.homeNavigationReveal(homeFeed.background, floatingNavigationClearance)
                             } else Modifier)
                             .onSizeChanged { measuredHomeViewport = it }
                             .onGloballyPositioned { homeViewportTopInWindowPx = it.positionInWindow().y }
+                            // The floating dock overlays the window, so end the scroll viewport at
+                            // its top. Keeping the same clearance as content padding leaves a
+                            // second dock-sized gap after the final Home card.
+                            .padding(bottom = floatingNavigationClearance)
                             .then(syncState.pullModifier)
                             .then(
                                 if (!outerIsLandscape) {
@@ -4036,6 +4044,10 @@ fun PrayerTimesScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            // Short feeds still fill the space above the floating dock.
+                                            .heightIn(min = if (insightTileExpanded) 0.dp else homeViewport.height.let {
+                                                with(LocalDensity.current) { it.toDp() }
+                                            })
                                             .drawBehind {
                                                 if (!insightTileExpanded && insightHeightPx > 0) {
                                                     val coverBottom = insightHeightPx.toFloat() + 8.dp.toPx()
@@ -4058,7 +4070,7 @@ fun PrayerTimesScreen(
                                             .padding(horizontal = feedGutter)
                                             .padding(
                                                 top = feedTopPadding,
-                                                bottom = if (floatingNavigationClearance > 0.dp) floatingNavigationClearance + 8.dp else 0.dp,
+                                                bottom = if (floatingNavigationClearance > 0.dp) 8.dp else 0.dp,
                                             ),
                                         verticalArrangement = Arrangement.Top,
                                     ) {
@@ -4729,10 +4741,7 @@ fun PrayerTimesScreen(
                                                 else feedPageRequest = coverPage to ((feedPageRequest?.second ?: 0) + 1)
                                             }
                                             Box(
-                                                Modifier.requiredWidth(
-                                                    with(morphDensity) { homeViewport.width.toDp() }
-                                                        .takeIf { it > 0.dp } ?: configuration.screenWidthDp.dp,
-                                                ).align(Alignment.CenterHorizontally).onGloballyPositioned {
+                                                Modifier.fillMaxWidth().onGloballyPositioned {
                                                     restingRecommendationBottom =
                                                         it.positionInWindow().y + it.size.height + portraitScrollState.value
                                                 },
@@ -4749,15 +4758,33 @@ fun PrayerTimesScreen(
                                                             homePageGeneration.needsSource(homeRecommendationSlot(coverPage, kind))
                                                         },
                                                     isScrolling = homeIsScrolling,
+                                                    cardOutset = feedGutter.coerceAtMost(16.dp),
                                                     modelAvailable = homeModelAvailable,
                                                     featuredSourceId = dailyReflectionCandidate?.sourceId.takeIf { coverPage == 2 },
                                                     onOpen = openExpandedAiCandidate,
                                                 )
                                             }
-                                            Spacer(Modifier.height(28.dp))
+                                            Spacer(Modifier.height(16.dp))
+                                            Spacer(Modifier.weight(1f))
                                             // Location and weather remain at the bottom of Home in either prayer state.
                                             BoxWithConstraints(
-                                                modifier = Modifier.fillMaxWidth().onSizeChanged { homeFooterHeightPx = it.height },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onSizeChanged { homeFooterHeightPx = it.height }
+                                                    .onGloballyPositioned {
+                                                        homeFooterBottomInWindowPx = it.positionInWindow().y + it.size.height
+                                                    }
+                                                    .offset {
+                                                        val feedAtEnd = portraitScrollState.value >= portraitScrollState.maxValue &&
+                                                            !homeIsScrolling() && !insightTileExpanded
+                                                        val targetBottom = homeViewportTopInWindowPx + homeViewport.height -
+                                                            with(this) { 8.dp.roundToPx() }
+                                                        val adjustment = if (feedAtEnd && homeFooterBottomInWindowPx.isFinite() &&
+                                                            homeViewportTopInWindowPx.isFinite()) {
+                                                            (targetBottom - homeFooterBottomInWindowPx).roundToInt()
+                                                        } else 0
+                                                        androidx.compose.ui.unit.IntOffset(0, adjustment)
+                                                    },
                                             ) {
                                                 val collapseLocation = false
                                                 val locationControlHeight = 52.dp
