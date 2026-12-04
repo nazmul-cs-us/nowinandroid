@@ -11,7 +11,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +26,8 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import com.starception.submission.core.model.deenly.DeenlyNudge
+import com.starception.submission.core.model.deenly.DeenlyNudgeAction
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -103,5 +107,31 @@ class HomeReflectionSwipeTest {
         compose.runOnIdle { assertEquals(0, pageChanges) }
         assertEquals(1, homeReflectionSwipeTarget(0, -12f, 32f, false, -900f, 500f, 6f))
         assertNull(homeReflectionSwipeTarget(0, -3f, 32f, false, -900f, 500f, 6f))
+    }
+
+    @Test fun lateReflectionHeadingCrossfadesFromThePrompt() {
+        var insights by mutableStateOf(emptyMap<Int, NowNudgeKnowledgeCandidate>())
+        compose.setContent {
+            MaterialTheme { HomeReflectionPrompt(generatedInsights = insights, onClick = {}) }
+        }
+        val prompt = homeFeedPage(0).prompt
+        compose.onNodeWithText(prompt).assertExists()
+        compose.mainClock.autoAdvance = false
+        val heading = "Make prayer a steady practice"
+        compose.runOnIdle {
+            insights = mapOf(0 to NowNudgeKnowledgeCandidate(
+                DeenlyNudge(id = "prayer-reading", action = DeenlyNudgeAction.OPEN_CONTEXTUAL_RECOMMENDATION,
+                    label = heading, supportingText = "Establish prayer."),
+                NowNudgeKnowledgeTarget.QuranAyah(2, 43), "quran-2-43", "Quran", "Prayer", 1f,
+                modelGenerated = true,
+            ))
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(96)
+        compose.onNodeWithText(prompt, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(heading, useUnmergedTree = true).assertExists()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText(prompt).assertDoesNotExist()
+        compose.onNodeWithText(heading).assertExists()
     }
 }

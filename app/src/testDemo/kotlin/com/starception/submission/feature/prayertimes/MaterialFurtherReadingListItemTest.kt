@@ -149,6 +149,7 @@ private fun CatalogReadingFixture(dark: Boolean = false, single: Boolean = false
                 MaterialFurtherReadingListItem(
                     title = title,
                     source = when (index) { 0 -> "Quran"; 1 -> "Jami' at-Tirmidhi"; else -> "Fortress of the Muslim" },
+                    itemType = when (index) { 0 -> "Quran"; 1 -> "Hadith"; else -> "Dua" },
                     details = if (index == 0) "70:22 · English" else "English",
                     excerpt = when (index) {
                         0 -> "Except the observers of prayer"

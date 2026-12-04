@@ -146,6 +146,28 @@ class HomeScreenBugFixTest {
         bitmap.recycle()
     }
 
+    @Test fun navigationBackdropCoversArtworkWithAFadeAboveTheDock() {
+        val feed = Color(0xFF352C28)
+        compose.setContent {
+            Box(Modifier.size(width = 200.dp, height = 88.dp)
+                .testTag("dock-backdrop").homeNavigationReveal(feed, 44.dp, fadeAbove = 20.dp)) {
+                Box(Modifier.matchParentSize().background(Color.White))
+            }
+        }
+        val file = temporary.newFile("dock-backdrop.png")
+        compose.onNodeWithTag("dock-backdrop").captureRoboImage(file.absolutePath,
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+        val x = bitmap.width / 2
+        assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(x, bitmap.height / 5))
+        val blended = bitmap.getPixel(x, bitmap.height * 2 / 5)
+        assertNotEquals(android.graphics.Color.WHITE, blended)
+        assertNotEquals(0xff352c28.toInt(), blended)
+        assertEquals(0xff352c28.toInt(), bitmap.getPixel(x, bitmap.height / 2 + 2))
+        assertEquals(0xff352c28.toInt(), bitmap.getPixel(x, bitmap.height - 2))
+        bitmap.recycle()
+    }
+
     @Test fun coverShrinksToKeepReflectionAndWrappedCitationAboveNavigation() {
         assertEquals(428f, homeRestingCoverHeight(660f, 560f, 200f, 32f), .01f)
         for (reflection in listOf(148f, 180f, 240f, 300f)) {
@@ -158,7 +180,7 @@ class HomeScreenBugFixTest {
 
     @Test fun brightSkyIsDarkenedOnlyWhereHeaderNeedsReadableWhiteInk() {
         compose.setContent {
-            Box(Modifier.size(224.dp).background(Color.White).testTag("header-contrast")) {
+            Box(Modifier.size(256.dp).background(Color.White).testTag("header-contrast")) {
                 Box(Modifier.fillMaxSize().background(homeHeaderArtworkScrim()))
             }
         }
@@ -167,7 +189,7 @@ class HomeScreenBugFixTest {
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
         assertTrue(android.graphics.Color.red(pixels.getPixel(5, 5)) < 102)
-        assertTrue(android.graphics.Color.red(pixels.getPixel(5, (pixels.height * .45f).toInt())) < 115)
+        assertTrue(android.graphics.Color.red(pixels.getPixel(5, (pixels.height * .39f).toInt())) < 120)
         assertTrue(android.graphics.Color.red(pixels.getPixel(5, pixels.height - 2)) > 242)
         pixels.recycle()
     }
@@ -233,8 +255,10 @@ class HomeScreenBugFixTest {
         compose.setContent {
             MaterialTheme {
                 HomeReadingRecommendations(
+                    day = "2026-12-04",
                     page = 0, candidates = emptyMap(), additionalRecommendations = listOf(first, second),
-                    readingSurahNumber = 107, translationLanguage = "en", preparing = false, isScrolling = { false },
+                    readingSurahNumber = 107, translationLanguage = "en", preparing = false, loadingMore = false,
+                    isScrolling = { false }, cardOutset = 0.dp,
                     onOpen = { opened = it },
                 )
             }

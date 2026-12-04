@@ -63,9 +63,14 @@ data class MediaPlaybackState(
     val source: MediaSource = MediaSource.None,
     val reciterName: String? = null,
 ) {
-    val bannerTitle: String get() = if (source is MediaSource.Quran) {
-        listOf(subtitle, title).filter(String::isNotBlank).distinct().joinToString(" · ")
-    } else title
+    val bannerTitle: String get() = when (source) {
+        is MediaSource.Quran -> listOf(subtitle, title).filter(String::isNotBlank).distinct().joinToString(" · ")
+        is MediaSource.Hadith -> if (
+            title.isBlank() ||
+            title == com.starception.submission.core.model.data.HadithSourceIdentity.recordLabel(source.hadithNumber)
+        ) "Hadith narration" else title
+        else -> title
+    }
 
     fun bannerSubtitle(statusText: String?, preparingAudio: Boolean): String = listOfNotNull(
         reciterName?.takeIf(String::isNotBlank),

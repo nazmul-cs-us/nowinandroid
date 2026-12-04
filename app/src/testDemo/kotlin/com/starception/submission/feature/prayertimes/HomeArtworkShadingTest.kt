@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
@@ -128,7 +129,7 @@ class HomeArtworkShadingTest {
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         val original = requireNotNull(BitmapFactory.decodeFile(rawOutput.absolutePath))
         val rendered = requireNotNull(BitmapFactory.decodeFile(output.absolutePath))
-        for (position in listOf(.01f, .10f, .25f, .35f, .5f, .6f)) {
+        for (position in listOf(.35f, .45f, .5f, .6f)) {
             val x = original.width / 2
             val y = (original.height * position).toInt()
             val before = original.getPixel(x, y)
@@ -137,6 +138,30 @@ class HomeArtworkShadingTest {
                 abs(AndroidColor.red(before) - AndroidColor.red(after)) <= 2 &&
                     abs(AndroidColor.green(before) - AndroidColor.green(after)) <= 2 &&
                     abs(AndroidColor.blue(before) - AndroidColor.blue(after)) <= 2)
+        }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun headerShadeEasesIntoTheUnfilteredPhoto() {
+        compose.setContent {
+            Box(Modifier.width(240.dp).height(280.dp).background(Color.White)) {
+                Box(Modifier.fillMaxWidth().height(256.dp).background(homeHeaderArtworkScrim()))
+            }
+        }
+        val output = File.createTempFile("home-header-shade", ".png")
+        try {
+            compose.onRoot().captureRoboImage(output.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val bitmap = requireNotNull(BitmapFactory.decodeFile(output.absolutePath))
+            fun brightness(y: Int) = AndroidColor.red(bitmap.getPixel(120, y))
+            assertTrue(brightness(55) < 125)
+            assertTrue(brightness(115) > brightness(55) + 30)
+            assertTrue(brightness(180) > brightness(115) + 30)
+            assertTrue(brightness(254) >= 252)
+            assertTrue(brightness(267) == 255)
+            bitmap.recycle()
+        } finally {
+            output.delete()
         }
     }
 }

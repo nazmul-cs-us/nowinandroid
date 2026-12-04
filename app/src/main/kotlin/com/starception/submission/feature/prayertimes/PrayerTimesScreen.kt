@@ -3115,7 +3115,7 @@ fun PrayerTimesScreen(
                         homeNavigationOverlapPx(viewportBottomPx, navigationTopInWindowPx)?.toDp()
                             ?: (WindowInsets.navigationBars.getBottom(this).toDp() +
                                 com.starception.submission.ui.FloatingNavigationDimensions.controlSize +
-                                com.starception.submission.ui.FloatingNavigationDimensions.bottomGap)
+                                com.starception.submission.ui.FloatingNavigationDimensions.homeBottomGap)
                     }
                 } else 0.dp
                 val clearancePx = with(LocalDensity.current) { floatingNavigationClearance.roundToPx() }
@@ -3513,6 +3513,10 @@ fun PrayerTimesScreen(
                 Box(Modifier.fillMaxSize().then(
                     if (darkHome || !outerIsLandscape) Modifier.background(homeFeed.background)
                     else Modifier.background(mainPageBackgroundBrush()),
+                ).then(
+                    if (floatingNavigationClearance > 0.dp) {
+                        Modifier.homeNavigationReveal(homeFeed.background, floatingNavigationClearance, fadeAbove = 24.dp)
+                    } else Modifier,
                 ).drawWithContent {
                     drawContent()
                     if (insightTileExpanded && !outerIsLandscape) {
@@ -3563,9 +3567,6 @@ fun PrayerTimesScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .clipToBounds()
-                            .then(if (floatingNavigationClearance > 0.dp) {
-                                Modifier.homeNavigationReveal(homeFeed.background, floatingNavigationClearance)
-                            } else Modifier)
                             .onSizeChanged { measuredHomeViewport = it }
                             .onGloballyPositioned { homeViewportTopInWindowPx = it.positionInWindow().y }
                             // The floating dock overlays the window, so end the scroll viewport at
@@ -4333,7 +4334,7 @@ fun PrayerTimesScreen(
                                             ]
                                              HomeReflectionPrompt(
                                                  focusedPage = coverPage,
-                                                 scrollPosition = coverScrollPosition.floatValue,
+                                                 swipePosition = { coverScrollPosition.floatValue },
                                                 onDarkCover = !darkHome,
                                                 exploreExpanded = exploreExpanded,
                                                 onExploreToggle = { exploreExpanded = !exploreExpanded },

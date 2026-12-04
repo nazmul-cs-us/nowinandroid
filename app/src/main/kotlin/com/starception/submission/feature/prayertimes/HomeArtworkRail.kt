@@ -98,6 +98,8 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.animateDpAsState
@@ -481,6 +483,7 @@ internal fun HomeReflectionPrompt(
     modifier: Modifier = Modifier,
     translationLanguage: String = "en",
     isScrolling: () -> Boolean = { false },
+    swipePosition: (() -> Float)? = null,
     modelAvailable: Boolean = false,
     onSwipePage: (Int) -> Unit = {},
     dailyReflectionCandidate: NowNudgeKnowledgeCandidate? = null,
@@ -490,8 +493,9 @@ internal fun HomeReflectionPrompt(
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
+    val currentSwipePosition by rememberUpdatedState(swipePosition ?: { scrollPosition })
     val dailyReadingExcerpt =
-        rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, focusedPage == 2, isScrolling)
+        rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, isScrolling)
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val dragThreshold = with(density) { 32.dp.toPx() }
@@ -552,11 +556,11 @@ internal fun HomeReflectionPrompt(
         }
         // Retain all scenes/translations, but reserve space only for the settled page.
         // Freeze the selected measurement during a gesture, then fit it smoothly afterward.
-        val position = ((scrollPosition % 5f) + 5f) % 5f
         val heights = remember { mutableStateMapOf<Int, Int>() }
         var layoutPage by remember { mutableIntStateOf(focusedPage) }
-        LaunchedEffect(position, focusedPage) {
-            if (abs(homeSwipePageOffset(position, focusedPage)) < .001f) layoutPage = focusedPage
+        LaunchedEffect(focusedPage) {
+            snapshotFlow { abs(homeSwipePageOffset(currentSwipePosition(), focusedPage)) < .001f }
+                .collect { settled -> if (settled) layoutPage = focusedPage }
         }
         val activeHeight = heights[layoutPage]
         val heightModifier = if (activeHeight != null) {
@@ -567,7 +571,6 @@ internal fun HomeReflectionPrompt(
         Box(Modifier.fillMaxWidth().then(heightModifier).clipToBounds()) {
             repeat(5) { page ->
                 key(page) {
-                    val offset = homeSwipePageOffset(position, page)
                     val feed = homeFeedPage(page)
                     val featuredDailyReflection = dailyReflectionCandidate.takeIf { page == 2 }
                     val generatedCandidate = featuredDailyReflection ?: generatedInsights[page]?.takeIf {
@@ -584,7 +587,8 @@ internal fun HomeReflectionPrompt(
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
                             .onSizeChanged { if (heights[page] != it.height) heights[page] = it.height }
                             .graphicsLayer {
-                                translationX = -offset * 16.dp.toPx()
+                                val offset = homeSwipePageOffset(currentSwipePosition(), page)
+                                translationX = -offset * 16.dp.toPx() * if (direction == LayoutDirection.Rtl) -1f else 1f
                                 translationY = abs(offset) * 8.dp.toPx()
                                 alpha = homeCoverCopyOpacity(offset)
                             }
@@ -594,21 +598,17 @@ internal fun HomeReflectionPrompt(
                     ) {
                         Text(feed.eyebrow, style = HomeTypography.eyebrow,
                             color = ink.copy(alpha = .72f))
-                        Text(
-                            homeReflectionHeading(feed.prompt, generatedCandidate.takeUnless { page == 2 && dailyReadingExcerpt != null }),
-                            style = HomeTypography.reflection,
-                            color = ink,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (page == 2 && dailyReadingExcerpt != null) {
-                            Text(
-                                dailyReadingExcerpt.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                maxLines = 7, overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(dailyReadingExcerpt.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                        AnimatedContent(
+                            targetState = homeReflectionHeading(feed.prompt,
+                                generatedCandidate.takeUnless { page == 2 && dailyReadingExcerpt != null }),
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+                            label = "reflectionHeading",
+                        ) { heading ->
+                            Text(heading, style = HomeTypography.reflection, color = ink,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        generatedCandidate?.nudge?.supportingText?.takeIf {
+                        val dailyReading = dailyReadingExcerpt.takeIf { page == 2 }
+                        val passage = generatedCandidate?.nudge?.supportingText?.takeIf {
                             it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null || featuredDailyReflection != null)
                         }?.let { sourceText ->
                             val localizedExcerpt = localized?.let {
@@ -626,33 +626,54 @@ internal fun HomeReflectionPrompt(
                                     .trim().trim('"', '“', '”').trim()
                                 else text
                             }?.takeIf(String::isNotBlank)
-                            Column(
-                                modifier = if (featuredDailyReflection != null && page == focusedPage) {
-                                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                                        onOpenDailyReflection(featuredDailyReflection)
-                                    }.padding(vertical = 4.dp)
-                                } else Modifier,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (preview != null) {
-                                    Text(
-                                        preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                        maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                    )
+                            val citation = homeReflectionSourceLabel(generatedCandidate)?.let { source ->
+                                val reference = listOfNotNull(source, verse?.value?.trim()).joinToString(" · ")
+                                val localizedReference = homeTranslationReference(
+                                    generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
+                                )
+                                when {
+                                    fallbackToEnglish && preview != null -> "$localizedReference · English"
+                                    localized?.machineTranslated == true -> "$localizedReference · Machine translation · May contain errors"
+                                    else -> localizedReference
                                 }
-                                homeReflectionSourceLabel(generatedCandidate)?.let { source ->
-                                    val reference = listOfNotNull(source, verse?.value?.trim()).joinToString(" · ")
-                                    val citation = homeTranslationReference(
-                                        generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
-                                    )
-                                    Text(
-                                        when {
-                                            fallbackToEnglish && preview != null -> "$citation · English"
-                                            localized?.machineTranslated == true -> "$citation · Machine translation · May contain errors"
-                                            else -> citation
-                                        },
-                                        style = HomeTypography.caption, color = ink.copy(alpha = .76f),
-                                    )
+                            }
+                            preview to citation
+                        }
+                        AnimatedVisibility(
+                            visible = dailyReading != null || passage != null,
+                            enter = fadeIn(tween(220)),
+                            exit = fadeOut(tween(160)),
+                        ) {
+                            AnimatedContent(
+                                targetState = dailyReading to passage,
+                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+                                label = "reflectionPassage",
+                            ) { (reading, evidence) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (reading != null) {
+                                        Text(reading.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                            maxLines = 7, overflow = TextOverflow.Ellipsis)
+                                        Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                                    }
+                                    if (evidence != null) Column(
+                                        modifier = if (featuredDailyReflection != null && page == focusedPage) {
+                                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                                onOpenDailyReflection(featuredDailyReflection)
+                                            }.padding(vertical = 4.dp)
+                                        } else Modifier,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        val (preview, citation) = evidence
+                                        if (preview != null) {
+                                            Text(
+                                                preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                                maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (citation != null) {
+                                            Text(citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                                        }
+                                    }
                                 }
                             }
                         }

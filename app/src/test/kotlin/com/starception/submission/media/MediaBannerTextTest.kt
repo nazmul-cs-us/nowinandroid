@@ -24,4 +24,13 @@ class MediaBannerTextTest {
         assertEquals("Hadith 2354", hadith.bannerTitle)
         assertEquals("Sahih al-Bukhari", hadith.bannerSubtitle(null, false))
     }
+
+    @Test fun hadithBannerUsesANarrationLabelForAnInternalRecordId() {
+        val hadith = MediaPlaybackState(
+            title = "Local record 1", subtitle = "Muwatta Malik", source = MediaSource.Hadith(1, "Muwatta Malik"),
+        )
+        assertEquals("Hadith narration", hadith.bannerTitle)
+        assertEquals("Muwatta Malik", hadith.bannerSubtitle(null, false))
+        assertEquals("Prayer in congregation", hadith.copy(title = "Prayer in congregation").bannerTitle)
+    }
 }

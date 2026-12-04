@@ -48,18 +48,17 @@ private val dailyReadingPreviewAyahs = 1..4
 
 @Composable
 internal fun rememberHomeDailyReadingExcerpt(
-    surah: Int, language: String, isFocused: Boolean, isScrolling: () -> Boolean,
+    surah: Int, language: String, isScrolling: () -> Boolean,
 ): HomeDailyReadingExcerpt? =
     key(surah, language) {
         val context = LocalContext.current.applicationContext
         val latestIsScrolling by rememberUpdatedState(isScrolling)
-        produceState<HomeDailyReadingExcerpt?>(null, context, isFocused) {
-            if (isFocused && value == null) {
-                val excerpt = withContext(Dispatchers.IO) { loadHomeDailyReadingExcerpt(context, surah, language) }
-                if (excerpt != null) {
-                    awaitHomeLayoutIdle(latestIsScrolling)
-                    value = excerpt
-                }
+        produceState<HomeDailyReadingExcerpt?>(null, context) {
+            if (surah !in 1..114) return@produceState
+            val excerpt = withContext(Dispatchers.IO) { loadHomeDailyReadingExcerpt(context, surah, language) }
+            if (excerpt != null) {
+                awaitHomeLayoutIdle(latestIsScrolling)
+                value = excerpt
             }
         }.value
     }
