@@ -101,135 +101,58 @@ final class AndroidParityUITests: XCTestCase {
         }
     }
 
-    func testDesktopHomeFloatsSidebarOverArtwork() throws {
+    func testDesktopHomePlacesPrayerTimesBesideInsights() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["--start-home", "--desktop-navigation"]
         app.launch()
-        let toolbar = app.descendants(matching: .any)["desktopNavigation"].firstMatch
-        let workspace = app.descendants(matching: .any)["desktop-home"].firstMatch
-        XCTAssertTrue(toolbar.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertTrue(workspace.waitForExistence(timeout: 10), app.debugDescription)
         let window = app.windows.firstMatch.frame
-        guard window.width >= 1300 else { throw XCTSkip("Use a wide iPad simulator for the Mac layout.") }
-        XCTAssertGreaterThan(toolbar.frame.height, toolbar.frame.width * 2)
-        XCTAssertLessThanOrEqual(toolbar.frame.width, 54)
-        XCTAssertEqual(window.maxX - toolbar.frame.maxX, 12, accuracy: 2)
-        let sidebar = app.descendants(matching: .any)["desktop-home-sidebar"].firstMatch
+        guard window.width >= 800 else { throw XCTSkip("Use a wide iPad simulator for the Mac layout.") }
+        let rail = app.descendants(matching: .any)["desktopNavigation"].firstMatch
         let artwork = app.descendants(matching: .any)["desktop-home-canvas"].firstMatch
-        XCTAssertTrue(sidebar.exists && artwork.exists, app.debugDescription)
-        XCTAssertGreaterThan(sidebar.frame.minX, artwork.frame.minX)
-        XCTAssertGreaterThan(sidebar.frame.minY, artwork.frame.minY)
-        XCTAssertLessThan(sidebar.frame.width, window.width / 3)
-        XCTAssertGreaterThan(artwork.frame.width, window.width - 4)
-        XCTAssertEqual(artwork.frame.maxY, window.maxY, accuracy: 2)
-        XCTAssertGreaterThan(toolbar.frame.minX, sidebar.frame.maxX)
-        XCTAssertFalse(app.descendants(matching: .any)["home-artwork-cover"].firstMatch.exists)
-        XCTAssertFalse(app.tabBars.firstMatch.exists)
-        let toggle = app.descendants(matching: .any)["desktop-prayer-toggle"].firstMatch
-        XCTAssertFalse(app.descendants(matching: .any)["home-prayer-schedule"].firstMatch.exists)
-        toggle.tap()
         let schedule = app.descendants(matching: .any)["home-prayer-schedule"].firstMatch
-        XCTAssertTrue(schedule.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertLessThanOrEqual(schedule.frame.width, sidebar.frame.width)
         let location = app.descendants(matching: .any)["home-location-weather"].firstMatch
-        XCTAssertLessThanOrEqual(location.frame.maxY, sidebar.frame.maxY)
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(artwork.exists && schedule.exists && location.exists, app.debugDescription)
+        XCTAssertLessThan(rail.frame.maxX, artwork.frame.minX)
+        XCTAssertLessThan(artwork.frame.maxX, schedule.frame.minX)
+        XCTAssertGreaterThan(location.frame.minY, artwork.frame.maxY)
+        XCTAssertEqual(location.frame.minX, artwork.frame.minX, accuracy: 2)
+        XCTAssertEqual(artwork.frame.width, schedule.frame.width, accuracy: 2)
         let voice = app.buttons["nowNudgeVoiceButton"].firstMatch
-        if voice.exists { XCTAssertFalse(location.frame.intersects(voice.frame)) }
-        let image = XCTAttachment(screenshot: app.screenshot())
-        image.name = "Desktop Home floating sidebar"
-        image.lifetime = .keepAlways
-        add(image)
-        let reading = app.descendants(matching: .any)["desktop-action-Today's reading"].firstMatch
-        reading.tap()
-        let collapse = app.buttons["Collapse insight"].firstMatch
-        XCTAssertTrue(collapse.waitForExistence(timeout: 10), app.debugDescription)
-        collapse.tap()
-        XCTAssertTrue(workspace.waitForExistence(timeout: 10), app.debugDescription)
-        app.descendants(matching: .any)["desktopToolbarSearch"].firstMatch.tap()
-        for _ in 0..<8 {
-            let dismiss = app.buttons["appGuideTipDismiss"]
-            if !dismiss.waitForExistence(timeout: 1) { break }
-            dismiss.tap()
-        }
-        let closeSearch = app.buttons["Close search"].firstMatch
-        XCTAssertTrue(closeSearch.waitForExistence(timeout: 10), app.debugDescription)
-        closeSearch.tap()
-        XCTAssertTrue(closeSearch.waitForNonExistence(timeout: 10), app.debugDescription)
-        app.buttons["desktopNavigationTab-2"].tap()
-        XCTAssertTrue(app.buttons["desktopNavigationTab-2"].isSelected)
-        app.buttons["desktopNavigationTab-0"].tap()
-        XCTAssertTrue(workspace.waitForExistence(timeout: 10), app.debugDescription)
-        app.descendants(matching: .any)["desktopToolbarSettings"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(voice.exists)
+        XCTAssertLessThan(voice.frame.maxX, artwork.frame.minX)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        artwork.swipeLeft()
+        XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
-    func testHomeUsesTheAvailableWideWindow() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let app = XCUIApplication()
-        app.launchArguments = []
-        app.launch()
-        let cover = app.descendants(matching: .any)["home-artwork-cover"].firstMatch
-        XCTAssertTrue(cover.waitForExistence(timeout: 30), app.debugDescription)
-        let window = app.windows.firstMatch.frame
-        guard window.width >= 1300 else {
-            throw XCTSkip("Run on a landscape iPad or Mac window at least 1300 points wide.")
-        }
-        // Artwork uses the window; the text and prayer grid have readable widths.
-        XCTAssertGreaterThan(cover.frame.width, window.width - 48)
-        XCTAssertGreaterThanOrEqual(cover.frame.minX, window.minX)
-        XCTAssertLessThanOrEqual(cover.frame.maxX, window.maxX)
-        let image = XCTAttachment(screenshot: app.screenshot())
-        image.name = "Home wide window"
-        image.lifetime = .keepAlways
-        add(image)
-    }
-
-    func testIPadUsesCurrentArtworkHomeInBothOrientations() throws {
+    func testIPadUsesDashboardInBothOrientations() throws {
         continueAfterFailure = false
         defer { XCUIDevice.shared.orientation = .portrait }
         for orientation: UIDeviceOrientation in [.landscapeLeft, .portrait] {
             XCUIDevice.shared.orientation = orientation
             let app = XCUIApplication()
-            app.launchArguments = []
             app.launch()
             let skip = app.buttons["Skip for now"]
             if skip.waitForExistence(timeout: 5) { skip.tap() }
-            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30), app.debugDescription)
-            for _ in 0..<8 {
-                let dismiss = app.buttons["appGuideTipDismiss"]
-                if !dismiss.waitForExistence(timeout: 1) { break }
-                dismiss.tap()
-            }
             let window = app.windows.firstMatch.frame
-            guard min(window.width, window.height) >= 600 else {
-                throw XCTSkip("Run this Home design check on an iPad.")
-            }
-            let cover = app.descendants(matching: .any)["home-artwork-cover"].firstMatch
-            XCTAssertTrue(cover.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertFalse(app.staticTexts["Insights"].exists, "The old tablet dashboard must not be used.")
-            XCTAssertLessThanOrEqual(cover.frame.maxY, window.maxY)
+            guard min(window.width, window.height) >= 600 else { throw XCTSkip("Run on an iPad.") }
+            let home = app.descendants(matching: .any)["desktop-home"].firstMatch
+            XCTAssertTrue(home.waitForExistence(timeout: 30), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Insights"].exists)
+            XCTAssertTrue(app.staticTexts["Prayer times"].exists)
             let image = XCTAttachment(screenshot: app.screenshot())
-            image.name = orientation == .portrait ? "Current iPad Home portrait" : "Current iPad Home landscape"
+            image.name = orientation == .portrait ? "iPad Home portrait" : "iPad Home landscape"
             image.lifetime = .keepAlways
             add(image)
-            let reflection = app.descendants(matching: .any)["homeReflectionSwipeArea"].firstMatch
-            let location = app.descendants(matching: .any)["home-location-weather"].firstMatch
-            XCTAssertTrue(reflection.exists && location.exists, app.debugDescription)
-            XCTAssertEqual(reflection.frame.minX, location.frame.minX, accuracy: 2)
-            XCTAssertEqual(reflection.frame.width, location.frame.width, accuracy: 2)
-            XCTAssertLessThanOrEqual(location.frame.width, 961)
-            cover.swipeLeft()
-            XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
             app.terminate()
         }
     }
 
-    func testHomeFitsTheWindowAndScrollsToItsLocationRow() {
+    func testHomeFitsTheWindowAndScrollsToItsLocationRow() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = []
@@ -243,6 +166,7 @@ final class AndroidParityUITests: XCTestCase {
             dismiss.tap()
         }
         let window = app.windows.firstMatch.frame
+        guard min(window.width, window.height) < 600 else { throw XCTSkip("Run this phone layout test on an iPhone.") }
         XCTAssertFalse(app.staticTexts["Prayer times"].exists, "Prayer times starts inside the closed disclosure.")
         let toggle = app.descendants(matching: .any)["homeExploreDividerToggle"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)

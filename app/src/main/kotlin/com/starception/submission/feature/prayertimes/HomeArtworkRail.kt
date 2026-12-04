@@ -163,6 +163,8 @@ internal fun HomeReadingRecommendations(
     modifier: Modifier = Modifier,
     featuredSourceId: String? = null,
     modelAvailable: Boolean = false,
+    showModelDownload: Boolean = false,
+    onModelDownloadComplete: () -> Unit = {},
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -177,7 +179,7 @@ internal fun HomeReadingRecommendations(
     var expandedReading by remember(page) { mutableStateOf<String?>(null) }
     val ink = MaterialTheme.colorScheme.onBackground
     AnimatedVisibility(
-        visible = recommendations.isNotEmpty() || preparing || loadingMore,
+        visible = recommendations.isNotEmpty() || preparing || loadingMore || showModelDownload,
         modifier = modifier.fillMaxWidth(),
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(130)),
@@ -190,6 +192,13 @@ internal fun HomeReadingRecommendations(
                 style = HomeTypography.eyebrow,
                 color = ink.copy(alpha = .72f),
             )
+            if (showModelDownload) {
+                com.starception.submission.download.MissingAiModelCards(
+                    tasks = setOf(com.starception.submission.ml.DeenlyKnowledgeTask.KNOWLEDGE),
+                    onDownloadComplete = onModelDownloadComplete,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             Column(Modifier.expandHomeCardWidth(cardOutset).fillMaxWidth()) {
             recommendations.forEachIndexed { index, candidate ->
                 key(page, candidate.sourceId) {

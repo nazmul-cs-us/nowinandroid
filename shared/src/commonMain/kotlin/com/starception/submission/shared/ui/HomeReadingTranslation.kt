@@ -100,7 +100,7 @@ internal fun rememberFurtherReadingQuranPassage(
     isScrolling: () -> Boolean,
 ): com.starception.submission.feature.prayertimes.QuranReadingPassage? {
     val target = card.target as? DeenlyKnowledgeTarget.Surah ?: return null
-    return androidx.compose.runtime.key(target, language) {
+    return androidx.compose.runtime.key(target, card.reference, language) {
         val latestVisible by androidx.compose.runtime.rememberUpdatedState(visible)
         val latestScrolling by androidx.compose.runtime.rememberUpdatedState(isScrolling)
         androidx.compose.runtime.produceState<com.starception.submission.feature.prayertimes.QuranReadingPassage?>(null) {
@@ -109,13 +109,14 @@ internal fun rememberFurtherReadingQuranPassage(
                 val preferred = if (language == "ar" || language.isBlank()) QuranTranslationLanguage.None
                     else QuranTranslationLanguage.fromCode(language)
                 val repository = createQuranVerseRepository()
+                val startAyah = card.reference.substringAfter("Quran ${target.number}:", "").toIntOrNull() ?: 1
                 var result: com.starception.submission.feature.prayertimes.QuranReadingPassage? = null
                 for (selection in listOf(preferred, QuranTranslationLanguage.English).distinct()) {
                     val verses = repository.getVersesBySurah(target.number, selection)
                         .filter { it.surahNumber == target.number }
                         .associate { it.numberInSurah to if (selection == QuranTranslationLanguage.None) it.arabicText else it.translation }
                     result = com.starception.submission.feature.prayertimes.selectQuranReadingPassage(
-                        verses, 1, if (selection == QuranTranslationLanguage.None) "ar" else selection.code,
+                        verses, startAyah, if (selection == QuranTranslationLanguage.None) "ar" else selection.code,
                     )
                     if (result != null) break
                 }

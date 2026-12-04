@@ -197,10 +197,13 @@ internal class NowNudgeKnowledgeProvider(
                     (it.target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == requiredSurahNumber
                 }
             } else if (requiredTopic != null && sourceKind != null) {
+                val contextualQueries = requiredTopic.contextualQueries(date, rankingContext)
                 suspend fun searchTopic(skippedSources: Set<String>): List<GroundedKnowledgeSource> {
-                    for (topicQuery in requiredTopic.queries) {
+                    for (topicQuery in contextualQueries + requiredTopic.queries) {
                         val matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
-                            it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matches(it)
+                            it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matches(it) &&
+                                (topicQuery !in contextualQueries ||
+                                    containsWordBoundary("${it.topic} ${it.sourceText}".lowercase().replace('’', '\''), topicQuery))
                         }
                         if (matches.isNotEmpty()) return matches
                     }

@@ -1099,6 +1099,7 @@ fun InsightPager(
                                             modelMissing -> MissingModelDownloadCard(
                                                 downloading = downloadProgress != null,
                                                 downloadFraction = downloadProgress ?: 0f,
+                                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                                 onDownload = {
                                                     DeenlyKnowledgeRuntime.startModelDownload()
                                                 },
@@ -2582,41 +2583,40 @@ private fun ModelSuggestionStage(
  * downloader fetches the GGUF, then the tile regenerates.
  */
 @Composable
-private fun MissingModelDownloadCard(
+internal fun MissingModelDownloadCard(
     downloading: Boolean,
     downloadFraction: Float,
     onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = Color.White,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
             text = "On-device AI model",
             style = MaterialTheme.typography.titleSmall,
-            color = Color.White,
+            color = contentColor,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = "Creates source-grounded suggestions locally without " +
                 "sending content off-device.",
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-            color = Color.White.copy(alpha = 0.82f),
+            color = contentColor.copy(alpha = 0.82f),
         )
         if (downloading) {
             LinearProgressIndicator(
                 progress = { downloadFraction },
                 color = ReadingPreviewGold,
-                trackColor = Color.White.copy(alpha = 0.18f),
+                trackColor = contentColor.copy(alpha = 0.18f),
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = "Downloading… ${(downloadFraction * 100).roundToInt()}%",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f),
+                color = contentColor.copy(alpha = 0.6f),
             )
         } else {
             Row(
@@ -2627,7 +2627,7 @@ private fun MissingModelDownloadCard(
                 Text(
                     text = "940 MB",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = contentColor.copy(alpha = 0.6f),
                 )
                 CupertinoSurface(
                     onClick = onDownload,

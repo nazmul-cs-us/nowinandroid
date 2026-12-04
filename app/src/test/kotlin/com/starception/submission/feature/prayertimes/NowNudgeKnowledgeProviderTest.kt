@@ -34,6 +34,56 @@ class NowNudgeKnowledgeProviderTest {
     )
 
     @Test
+    fun homePrayerReadingsUseTheLocalDateAndTheDisplayedPrayer() = runBlocking {
+        val friday = source.copy(id = "friday", sourceText = "When the call is made for prayer on Friday, hasten to remember Allah.")
+        val midday = source.copy(id = "dhuhr", sourceText = "He performed the Dhuhr prayer.")
+        val sunset = source.copy(id = "maghrib", sourceText = "He performed the Maghrib prayer after sunset.")
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int) = error("Expected a topical search")
+
+                override suspend fun search(query: String, limit: Int) = listOf(friday, midday, sunset)
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Source selection should not run inference") },
+        )
+
+        suspend fun select(localDate: LocalDate, prayer: String) = provider.load(
+            date = localDate, query = "salah prayer", sourceKind = KnowledgeSourceKind.SURAH,
+            rankingContext = NowNudgeKnowledgeRankingContext(nextPrayer = prayer),
+            requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false,
+        )?.sourceId
+
+        val localFriday = LocalDate.of(2026, 12, 4)
+        assertEquals(friday.id, select(localFriday, "Dhuhr"))
+        assertEquals(midday.id, select(localFriday.minusDays(1), "Dhuhr"))
+        assertEquals(sunset.id, select(localFriday, "Maghrib"))
+    }
+
+    @Test
+    fun momentReadingsPreferTimeOfDayAndFallBackToTopicalEvidence() = runBlocking {
+        val morning = source.copy(id = "morning", sourceText = "Seek Allah's forgiveness in the morning.")
+        val evening = source.copy(id = "evening", sourceText = "Remember Allah's mercy in the evening.")
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int) = error("Expected a topical search")
+
+                override suspend fun search(query: String, limit: Int) = listOf(morning, evening)
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Source selection should not run inference") },
+        )
+
+        suspend fun select(hour: Int) = provider.load(
+            date = date, query = "guidance faith", sourceKind = KnowledgeSourceKind.SURAH,
+            rankingContext = NowNudgeKnowledgeRankingContext(nowMinute = hour * 60),
+            requiredTopic = HomeRecommendationTopic.GUIDANCE, generateHeading = false,
+        )?.sourceId
+
+        assertEquals(morning.id, select(8))
+        assertEquals(evening.id, select(18))
+        assertTrue(select(12) in setOf(morning.id, evening.id))
+    }
+
+    @Test
     fun prayerTileSkipsFuneralAndPilgrimageReadingsAndUsesARelevantAlternative() = runBlocking {
         val funeral = source.copy(id = "funeral", topic = "Invocations for a child in the Funeral prayer")
         val pilgrimage = source.copy(id = "hajj", topic = "Hajj (Pilgrimage)", sourceText = "He prayed before entering Makkah.")

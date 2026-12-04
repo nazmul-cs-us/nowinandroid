@@ -27,8 +27,9 @@ internal object HomePageReflections {
     val readings = mutableStateMapOf<Int, List<DeenlyKnowledgeCard>>()
     val loadingReadings = mutableStateMapOf<Int, Boolean>()
     private val readingAttempts = mutableSetOf<String>()
+    private val readingContexts = mutableMapOf<Int, String>()
     private var readingDay: LocalDate? = null
-    @Serializable private data class StoredReadings(val day: String, val cards: List<DeenlyKnowledgeCard>)
+    @Serializable private data class StoredReadings(val context: String, val cards: List<DeenlyKnowledgeCard>)
     @Serializable private data class DismissedReadings(val day: LocalDate, val targets: Set<DeenlyKnowledgeTarget>)
 
     fun dismissedReadings(day: LocalDate): Set<DeenlyKnowledgeTarget> = runCatching {
@@ -44,6 +45,8 @@ internal object HomePageReflections {
     suspend fun prepareReadings(
         day: LocalDate,
         page: Int,
+        context: HomeReadingContext,
+        modelAvailable: Boolean = false,
         more: Boolean = false,
         awaitIdle: suspend () -> Unit = {},
     ) {
@@ -52,41 +55,42 @@ internal object HomePageReflections {
             readings.clear()
             loadingReadings.clear()
             readingAttempts.clear()
+            readingContexts.clear()
         }
-        if (page !in 0..4 || loadingReadings[page] == true) return
-        val storageKey = "home_further_readings_local_record_v2_$page"
+        if (page !in 0..4) return
+        val readingKey = "$day:$page:$context:$modelAvailable"
+        if (readingContexts.put(page, readingKey) != readingKey) {
+            readings.remove(page)
+            loadingReadings.remove(page)
+            readingAttempts.removeAll { it.startsWith("$day:$page:") }
+        }
+        if (loadingReadings[page] == true) return
+        val storageKey = "home_further_readings_context_v1_$page"
         if (readings[page] == null) runCatching {
             Json.decodeFromString<StoredReadings>(store.getString(storageKey).orEmpty())
-        }.getOrNull()?.takeIf { it.day == day.toString() }?.let { readings[page] = it.cards }
+        }.getOrNull()?.takeIf { it.context == readingKey }?.let { readings[page] = it.cards }
         val current = readings[page].orEmpty()
         if ((!more && current.isNotEmpty()) || current.size >= 18) return
-        val key = "$day:$page:${current.size}"
+        val key = "$readingKey:${current.size}"
         if (!readingAttempts.add(key)) return
         loadingReadings[page] = true
         try {
-            val kinds = if (current.isEmpty()) HomeReadingKind.entries else {
-                listOf(HomeReadingKind.entries[(current.size - 3).coerceAtLeast(0) % HomeReadingKind.entries.size])
-            }
-            val batch = kinds.mapNotNull { kind ->
+            val excluded = current.mapTo(mutableSetOf()) { it.target } + dismissedReadings(day)
+            val batch = HomeReadingKind.entries.mapNotNull { kind ->
                 awaitIdle()
-                if (readingDay != day) return
+                if (readingContexts[page] != readingKey) return
                 withContext(Dispatchers.Default) {
-                    generateInsightKnowledgeCard(
-                        day, homeFeedKnowledgeQuery(page), emptyMap(),
-                        variation = page * 19 + current.size * 31 + kind.ordinal,
-                        sourceKind = kind,
-                        readingSurah = if (page == 2 && kind == HomeReadingKind.Quran)
-                            com.starception.submission.feature.quran.dailyReading(day).number else null,
-                        generateHeading = false,
-                    )
+                    try { contextualHomeReading(day, page, context, kind, excluded, modelAvailable) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
                 }
             }
-            val updated = (current + batch).distinctBy { it.target }
+            val updated = (current + batch).distinctBy { it.target }.take(18)
             val encoded = withContext(Dispatchers.Default) {
-                Json.encodeToString(StoredReadings(day.toString(), updated))
+                Json.encodeToString(StoredReadings(readingKey, updated))
             }
             awaitIdle()
-            if (readingDay == day && updated != current) {
+            if (readingContexts[page] == readingKey && updated != current) {
                 readings[page] = updated
                 store.putString(storageKey, encoded)
             }
@@ -97,7 +101,7 @@ internal object HomePageReflections {
             readingAttempts.remove(key)
             awaitIdle()
         } finally {
-            if (readingDay == day) loadingReadings[page] = false
+            if (readingContexts[page] == readingKey) loadingReadings[page] = false
         }
     }
 

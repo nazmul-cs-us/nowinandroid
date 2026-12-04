@@ -868,9 +868,6 @@ private fun NiaFloatingBottomBar(
             voiceButton(Modifier)
         }
     } else {
-        val bottomGap = if (appState.currentTopLevelDestination == TopLevelDestination.HOME) {
-            FloatingNavigationDimensions.homeBottomGap
-        } else FloatingNavigationDimensions.bottomGap
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -881,7 +878,7 @@ private fun NiaFloatingBottomBar(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = bottomGap)
+                    .padding(start = 12.dp, end = 12.dp, bottom = FloatingNavigationDimensions.bottomGap)
                     .then(glassAppearance.samplingModifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -892,7 +889,7 @@ private fun NiaFloatingBottomBar(
                 Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = bottomGap),
+                    .padding(end = 12.dp, bottom = FloatingNavigationDimensions.bottomGap),
             )
         }
     }
@@ -916,7 +913,6 @@ internal object FloatingNavigationDimensions {
     val controlSize = 56.dp
     val controlGap = 8.dp
     val bottomGap = 8.dp
-    val homeBottomGap = 16.dp
 }
 
 private enum class VoiceAssistantSurface {

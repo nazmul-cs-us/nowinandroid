@@ -3115,7 +3115,7 @@ fun PrayerTimesScreen(
                         homeNavigationOverlapPx(viewportBottomPx, navigationTopInWindowPx)?.toDp()
                             ?: (WindowInsets.navigationBars.getBottom(this).toDp() +
                                 com.starception.submission.ui.FloatingNavigationDimensions.controlSize +
-                                com.starception.submission.ui.FloatingNavigationDimensions.homeBottomGap)
+                                com.starception.submission.ui.FloatingNavigationDimensions.bottomGap)
                     }
                 } else 0.dp
                 val clearancePx = with(LocalDensity.current) { floatingNavigationClearance.roundToPx() }
@@ -3161,10 +3161,14 @@ fun PrayerTimesScreen(
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
                     HomePageRecommendationStore(screenContext.applicationContext)
                 }
+                val homeDate = remember(nudgeDay) { LocalDate.parse(nudgeDay) }
+                val homeRecommendationContextKey = with(latestExpandedKnowledgeContext) {
+                    "$suggestionContextKey|home-temporal-v1|$homePrayerName|$homeReadingTime"
+                }
                 val homeSessionId by HomeRecommendationSession.id.collectAsStateWithLifecycle()
-                val homePageGeneration = remember(nudgeDay, suggestionContextKey, homeSessionId) {
-                    HomePageGenerationCache.forDay(nudgeDay, "$suggestionContextKey|$homeSessionId").also {
-                        homeRecommendationStore.restore(nudgeDay, it, suggestionContextKey, homeSessionId)
+                val homePageGeneration = remember(nudgeDay, homeRecommendationContextKey, homeSessionId) {
+                    HomePageGenerationCache.forDay(nudgeDay, "$homeRecommendationContextKey|$homeSessionId").also {
+                        homeRecommendationStore.restore(nudgeDay, it, homeRecommendationContextKey, homeSessionId)
                     }
                 }
                 val generatedHomePages = homePageGeneration.generated
@@ -3212,6 +3216,7 @@ fun PrayerTimesScreen(
 
                 fun homeRecommendationSituation(page: Int): String = listOfNotNull(
                     latestExpandedAppSituation,
+                    "Local date: $homeDate. Time of day: ${latestExpandedKnowledgeContext.homeReadingTime}.",
                     "Home tile: ${homeFeedPage(page).eyebrow}. ${homeFeedPage(page).prompt}",
                 ).joinToString(" ")
 
@@ -3235,7 +3240,7 @@ fun PrayerTimesScreen(
                     val rankingContext = latestExpandedKnowledgeContext
                     return runHomeRecommendationWork {
                         nowNudgeKnowledgeProvider.load(
-                            date = LocalDate.parse(nudgeDay),
+                            date = homeDate,
                             variation = variation,
                             query = topic.queries.first(),
                             appSituation = situation,
@@ -3309,7 +3314,7 @@ fun PrayerTimesScreen(
                                         } else awaitReadingLayoutIdle()
                                         generatedHomePages[slot] = candidate
                                         homePageGeneration.resolvedSlots[slot] = true
-                                        homeRecommendationStore.save(nudgeDay, slot, candidate, suggestionContextKey, homeSessionId)
+                                        homeRecommendationStore.save(nudgeDay, slot, candidate, homeRecommendationContextKey, homeSessionId)
                                     } else {
                                         // The tile has no eligible source of this kind in the local corpus.
                                         homePageGeneration.resolvedSlots[slot] = true
@@ -3370,7 +3375,7 @@ fun PrayerTimesScreen(
                                 attempted += batch.map { it.sourceId }
                                 val updated = homePageGeneration.additionalRecommendations[page].orEmpty() + batch
                                 homePageGeneration.additionalRecommendations[page] = updated
-                                homeRecommendationStore.saveAdditional(nudgeDay, page, updated, suggestionContextKey)
+                                homeRecommendationStore.saveAdditional(nudgeDay, page, updated, homeRecommendationContextKey)
                             } else {
                                 awaitHomeLayoutIdle(homeIsScrolling)
                             }
@@ -3411,13 +3416,13 @@ fun PrayerTimesScreen(
                                 if (slot != null) {
                                     generatedHomePages[slot] = enriched
                                     homePageGeneration.attempted[slot] = true
-                                    homeRecommendationStore.save(nudgeDay, slot, enriched, suggestionContextKey, homeSessionId)
+                                    homeRecommendationStore.save(nudgeDay, slot, enriched, homeRecommendationContextKey, homeSessionId)
                                 } else {
                                     val updated = homePageGeneration.additionalRecommendations[page].orEmpty().map {
                                         if (it.sourceId == candidate.sourceId) enriched else it
                                     }
                                     homePageGeneration.additionalRecommendations[page] = updated
-                                    homeRecommendationStore.saveAdditional(nudgeDay, page, updated, suggestionContextKey)
+                                    homeRecommendationStore.saveAdditional(nudgeDay, page, updated, homeRecommendationContextKey)
                                 }
                             }
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -4793,6 +4798,8 @@ fun PrayerTimesScreen(
                                                     isScrolling = homeIsScrolling,
                                                     cardOutset = homeCardOutset,
                                                     modelAvailable = homeModelAvailable,
+                                                    showModelDownload = homeScrollEngaged && !homeModelAvailable,
+                                                    onModelDownloadComplete = { aiModelDownloadTick++ },
                                                     featuredSourceId = dailyReflectionCandidate?.sourceId.takeIf { coverPage == 2 },
                                                     onOpen = openExpandedAiCandidate,
                                                 )

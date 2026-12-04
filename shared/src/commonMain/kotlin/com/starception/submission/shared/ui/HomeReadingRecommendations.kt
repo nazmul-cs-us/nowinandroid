@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +29,7 @@ import com.starception.submission.feature.prayertimes.hadithReadingPreview
 import com.starception.submission.feature.prayertimes.readingCardEnter
 import com.starception.submission.feature.prayertimes.readingPlaceholderExit
 import com.starception.submission.feature.quran.QuranData
+import com.starception.submission.shared.ml.DeenlyKnowledgeRuntime
 import kotlinx.datetime.LocalDate
 
 internal enum class HomeReadingKind { Quran, Hadith, Dua }
@@ -54,12 +57,13 @@ internal fun HomeReadingRecommendations(
     cards: List<DeenlyKnowledgeCard>, preparing: Boolean,
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
+    showModelDownload: Boolean = false,
     modifier: Modifier = Modifier, onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
     var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
     val visibleCards = remember(cards, dismissed) { cards.filterNot { it.target in dismissed } }
     val initialTargets = remember(day, page) { visibleCards.mapTo(mutableSetOf()) { it.target } }
-    if (visibleCards.isEmpty() && !preparing) return
+    if (visibleCards.isEmpty() && !preparing && !showModelDownload) return
     val quranLanguage = remember { SharedContentStore() }.quranTranslationLanguage().ifBlank { "ar" }
     val ink = MaterialTheme.colorScheme.onBackground
     var expandedReading by remember(page) { mutableStateOf<DeenlyKnowledgeTarget?>(null) }
@@ -67,6 +71,18 @@ internal fun HomeReadingRecommendations(
         HorizontalDivider(color = ink.copy(alpha = .16f))
         Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
             style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
+        if (showModelDownload) {
+            val progress by DeenlyKnowledgeRuntime.downloadProgress.collectAsState()
+            OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                MissingModelDownloadCard(
+                    downloading = progress != null,
+                    downloadFraction = progress ?: 0f,
+                    onDownload = DeenlyKnowledgeRuntime::startModelDownload,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         Column(Modifier.fillMaxWidth()) {
         visibleCards.forEachIndexed { index, card ->
             key(day, page, card.target) {

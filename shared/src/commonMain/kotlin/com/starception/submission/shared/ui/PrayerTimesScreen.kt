@@ -114,6 +114,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -184,6 +185,8 @@ import io.github.alexzhirkevich.cupertino.adaptive.AdaptiveWidget
 import io.github.alexzhirkevich.cupertino.adaptive.ExperimentalAdaptiveApi
 import io.github.alexzhirkevich.cupertino.theme.CupertinoTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
@@ -272,7 +275,6 @@ fun PrayerTimesScreen(
 ) {
     val prayerContentHeights = remember(LocalDensity.current.fontScale) { mutableStateMapOf<String, Dp>() }
     var homeHeaderEntrancePlayed by rememberSaveable { mutableStateOf(false) }
-    var desktopSidebarExpanded by rememberSaveable { mutableStateOf(true) }
     var showAllPrayers by remember { mutableStateOf(initialShowAllPrayers) }
     var expandedInsightPage by remember { mutableStateOf<Int?>(initialExpandedInsight) }
     var insightExpansionExtent by rememberSaveable(initialExpandedInsight) {
@@ -308,6 +310,14 @@ fun PrayerTimesScreen(
     var prayerViewportTopInWindow by remember { mutableFloatStateOf(0f) }
     val homeReflectionEvidence = HomePageReflections.evidence
     val reflectionModelRevision by com.starception.submission.shared.ml.DeenlyKnowledgeRuntime.downloadCompleted.collectAsState()
+    val modelStorageAvailable = LocalContentDownloadState.current.categories
+        .firstOrNull { it.categoryKey == "model_now_nudge" }?.isAvailable
+    val homeModelInstalled by produceState<Boolean?>(null, reflectionModelRevision, modelStorageAvailable) {
+        value = withContext(Dispatchers.Default) {
+            com.starception.submission.shared.ml.DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()
+        }
+    }
+    val readingContext = HomeReadingContext(day.currentPrayer ?: day.nextPrayer, homeReadingPeriod(day.nowMinute))
     LaunchedEffect(today, coverPage, reflectionModelRevision) {
         HomePageReflections.prepare(today, coverPage)
     }
@@ -586,7 +596,7 @@ fun PrayerTimesScreen(
                     }
                 }
 
-                LaunchedEffect(coverPage, today) {
+                LaunchedEffect(coverPage, today, readingContext, homeModelInstalled) {
                     suspend fun awaitReadingIdle() {
                         do {
                             snapshotFlow { !homePortraitScroll.isScrollInProgress }.first { it }
@@ -604,6 +614,8 @@ fun PrayerTimesScreen(
                             HomePageReflections.prepareReadings(
                                 today,
                                 coverPage,
+                                readingContext,
+                                modelAvailable = homeModelInstalled == true,
                                 more = homePortraitScroll.maxValue - settledOffset < 360,
                                 awaitIdle = ::awaitReadingIdle,
                             )
@@ -862,38 +874,31 @@ fun PrayerTimesScreen(
                                       surface = homeFeed.primarySurface,
                                   )
                                   if (desktopHome) {
-                                      LaunchedEffect(today, coverPage) { HomePageReflections.prepareReadings(today, coverPage) }
+                                      LaunchedEffect(today, coverPage, readingContext, homeModelInstalled) {
+                                          HomePageReflections.prepareReadings(today, coverPage, readingContext,
+                                              modelAvailable = homeModelInstalled == true)
+                                      }
                                       DesktopHome(
-                                          today = today,
-                                          greeting = homeAccountGreetingLabel(familyAccount(), contentStore.profile().displayName),
+                                          page = coverPage,
+                                          onPageChange = { coverPage = it },
+                                          currentPrayer = day.currentPrayer.orEmpty(),
                                           nextPrayer = day.nextPrayer.orEmpty(),
                                           countdown = day.countdown,
+                                          prayerAlert = nextPrayerState,
                                           readingSurah = coverReadingSurah.nameEnglish,
-                                          completedPrayers = salah.completed.size,
-                                          reflectionTitle = HomePageReflections.cards[coverPage]?.title ?: "Make time for reflection",
-                                          reflectionText = HomePageReflections.cards[coverPage]?.sourceText
-                                              ?: "Explore today's reading and its published source.",
-                                          reflectionReference = HomePageReflections.cards[coverPage]?.let { card ->
-                                              val (source, reference) = homeReadingCitation(card)
-                                              listOfNotNull(source, reference).joinToString(" · ")
-                                          }.orEmpty(),
+                                          readingSurahNumber = coverReadingSurah.number,
+                                          profileLabel = homeAccountGreetingLabel(familyAccount(), contentStore.profile().displayName),
                                           useNightArtwork = coverNightArtwork,
-                                          sidebarExpanded = desktopSidebarExpanded,
-                                          onSidebarExpandedChange = { desktopSidebarExpanded = it },
                                           onOpenSearch = { searchController?.open() ?: onOpenSearch() },
                                           onOpenSettings = onOpenSettings,
-                                          onOpenReflection = {
-                                              when (val target = HomePageReflections.cards[coverPage]?.target) {
-                                                  is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                  is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
-                                                  is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
-                                                  is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
-                                                  null -> openHomeInsight(4)
-                                              }
-                                          },
                                           onOpenProfile = { showProfileSheet = true },
                                           onOpenInsight = ::openHomeInsight,
-                                          schedule = {
+                                          onOpenQibla = onOpenQibla,
+                                          onLoadMore = {
+                                              HomePageReflections.prepareReadings(today, coverPage, readingContext,
+                                                  modelAvailable = homeModelInstalled == true, more = true)
+                                          },
+                                          schedule = { columns ->
                                               PrayerScheduleSection(
                                                   day = day, offsets = offsets, showAllPrayers = true,
                                                   onToggleExpanded = {}, onAdjustPrayer = onAdjustPrayer,
@@ -903,8 +908,7 @@ fun PrayerTimesScreen(
                                                   onTogglePrayerAdhan = onTogglePrayerAdhan,
                                                   onAdhanVolumeChange = onAdhanVolumeChange,
                                                   onOpenAdhanVolume = { prayer, volume -> activeAdhanVolume = prayer to volume },
-                                                  showExpandControl = false, compact = true, columns = 2,
-                                                  showScheduleTitle = false,
+                                                  showExpandControl = false, compact = true, columns = columns,
                                                   modifier = Modifier.fillMaxWidth().testTag("home-prayer-schedule"),
                                               )
                                           },
@@ -914,6 +918,7 @@ fun PrayerTimesScreen(
                                                   page = coverPage,
                                                   cards = HomePageReflections.readings[coverPage].orEmpty(),
                                                   preparing = HomePageReflections.loadingReadings[coverPage] == true,
+                                                  showModelDownload = homeModelInstalled == false,
                                                   modifier = Modifier.fillMaxWidth(),
                                               ) { card ->
                                                   when (val target = card.target) {
@@ -1105,6 +1110,7 @@ fun PrayerTimesScreen(
                                               isScrolling = { homePortraitScroll.isScrollInProgress },
                                               cards = HomePageReflections.readings[coverPage].orEmpty(),
                                               preparing = HomePageReflections.loadingReadings[coverPage] == true,
+                                              showModelDownload = homeModelInstalled == false,
                                               modifier = Modifier.requiredWidth(readingListWidth)
                                                   .testTag("home-further-reading"),
                                           ) { card ->

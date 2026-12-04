@@ -364,6 +364,8 @@ private let nowNudgeVoiceButtonSize: CGFloat = 60
 private struct NowNudgeBotLayer<Leading: View>: View {
     @ObservedObject var model: NowNudgeBotModel
     let showsVoice: Bool
+    var showsVoiceButton = true
+    var showsVoicePanel = true
     @ViewBuilder let leading: () -> Leading
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var containerNamespace
@@ -399,7 +401,7 @@ private struct NowNudgeBotLayer<Leading: View>: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            if showsVoice {
+            if showsVoice && showsVoicePanel {
                 switch model.surface {
                 case .button:
                     EmptyView()
@@ -419,7 +421,7 @@ private struct NowNudgeBotLayer<Leading: View>: View {
             }
             HStack(alignment: .center, spacing: 8) {
                 leading()
-                if showsVoice { voiceButton }
+                if showsVoice && showsVoiceButton { voiceButton }
             }
         }
         .animation(.easeInOut(duration: 0.42), value: model.surface)
@@ -847,6 +849,7 @@ private extension View {
 }
 
 struct NativePrayerTabsView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ObservedObject private var familyStore = FamilyStore.shared
     @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("--start-family") ? 7 : 0
     @State private var morePath: [Int] = []
@@ -867,8 +870,12 @@ struct NativePrayerTabsView: View {
         return ProcessInfo.processInfo.isiOSAppOnMac
         #endif
     }
-    private var hidesNativeTabBar: Bool { usesPhoneDock || usesDesktopNavigation || !showsNavigation }
-    private var showsDesktopRail: Bool { usesDesktopNavigation && showsNavigation }
+    private var usesWideHome: Bool {
+        usesDesktopNavigation || (UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular)
+    }
+    private var showsWideHome: Bool { usesWideHome && selectedTab == 0 && showsNavigation }
+    private var hidesNativeTabBar: Bool { usesPhoneDock || usesDesktopNavigation || showsWideHome || !showsNavigation }
+    private var showsDesktopRail: Bool { (usesDesktopNavigation || showsWideHome) && showsNavigation }
 
     private let dockSidePadding: CGFloat = 16
     private let dockBottomPadding: CGFloat = 6
@@ -913,9 +920,19 @@ struct NativePrayerTabsView: View {
                 ProcessInfo.processInfo.isiOSAppOnMac ? .all : .container,
                 edges: contentIgnoredEdges
             )
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: showsWideHome ? .topLeading : .topTrailing) {
                 if showsDesktopRail {
-                    desktopNavigation.padding(desktopRailMargin)
+                    if showsWideHome {
+                        ViewThatFits(in: .vertical) {
+                            wideHomeRail(spacing: 4, buttonSize: 44)
+                            wideHomeRail(spacing: 1, buttonSize: 32)
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("desktopNavigation")
+                        .padding(desktopRailMargin)
+                    } else {
+                        desktopNavigation.padding(desktopRailMargin)
+                    }
                 }
             }
             if usesPhoneDock && showsNavigation && (selectedTab != 7 || !familyStore.signedIn) {
@@ -923,7 +940,7 @@ struct NativePrayerTabsView: View {
                     .padding(.horizontal, dockSidePadding)
                     .padding(.bottom, dockBottomPadding)
             } else if showsVoice {
-                NowNudgeBotLayer(model: bot, showsVoice: true) { EmptyView() }
+                NowNudgeBotLayer(model: bot, showsVoice: true, showsVoiceButton: !showsWideHome) { EmptyView() }
                     .padding(.trailing, dockSidePadding)
                     .padding(.bottom, voiceBottomPadding)
             }
@@ -959,6 +976,36 @@ struct NativePrayerTabsView: View {
         .onChange(of: selectedTab) { _ in
             NativeAppearanceBridge.shared.select(activeOwner)
         }
+    }
+
+    private func wideHomeRail(spacing: CGFloat, buttonSize: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            VStack(spacing: spacing) {
+                wideHomeTab("Home", symbol: "house.fill", tab: 0, size: buttonSize)
+                wideHomeTab("Saved", symbol: "bookmark.fill", tab: 2, size: buttonSize)
+                wideHomeTab("Course", symbol: "play.rectangle.fill", tab: 3, size: buttonSize)
+                wideHomeTab("Family", symbol: "person.crop.circle.fill", tab: 7, size: buttonSize)
+                wideHomeTab("Interests", symbol: "number", tab: 4, size: buttonSize)
+            }
+            .padding(6)
+            .systemControlGlass(in: Capsule())
+            NowNudgeBotLayer(model: bot, showsVoice: showsVoice, showsVoicePanel: false) { EmptyView() }
+        }
+    }
+
+    private func wideHomeTab(_ title: String, symbol: String, tab: Int, size: CGFloat) -> some View {
+        Button { selectContentTab(tab) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.primary)
+                .frame(width: size, height: size)
+                .background(selectedTab == tab ? Color.primary.opacity(0.09) : .clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+        .accessibilityIdentifier("desktopNavigationTab-\(tab)")
     }
 
     private var desktopNavigation: some View {
@@ -1105,7 +1152,9 @@ struct NativePrayerTabsView: View {
     }
 
     @ViewBuilder private func tabContent(_ index: Int) -> some View {
-        let content = ComposePrayerTimesTabView(tabIndex: index, usesDesktopNavigation: usesDesktopNavigation, onSelectTab: selectContentTab)
+        let usesWideLayout = usesDesktopNavigation || (index == 0 && usesWideHome)
+        let content = ComposePrayerTimesTabView(tabIndex: index, usesDesktopNavigation: usesWideLayout, onSelectTab: selectContentTab)
+            .id(usesWideLayout)
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
             .toolbarBackground(.hidden, for: .tabBar)
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)

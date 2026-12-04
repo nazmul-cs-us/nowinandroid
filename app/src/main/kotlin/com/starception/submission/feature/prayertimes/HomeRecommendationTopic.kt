@@ -1,5 +1,8 @@
 package com.starception.submission.feature.prayertimes
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+
 /** Home requires topical evidence in the passage or chapter, independent of general ranking. */
 internal enum class HomeRecommendationTopic(
     val queries: List<String>,
@@ -8,7 +11,7 @@ internal enum class HomeRecommendationTopic(
 ) {
     PRAYER(
         listOf("salah prayer", "adhan", "prostration", "mosque"),
-        Regex("""\b(?:salah|salat|prayers?|pray(?:s|ed|ing)?|adh[ae]an|azaan|prostrat\w*|sujud|ruku|mosque|masjid)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:salah|salat|prayers?|pray(?:s|ed|ing)?|adh[ae]an|azaan|prostrat\w*|sujud|ruku|mosque|masjid|jumu['’]?ah|jummah)\b""", RegexOption.IGNORE_CASE),
         Regex(
             """\b(?:funeral|janazah|burial|pilgrimage|hajj|umrah|ihram|tawaf)\b|""" +
                 // Salah is also a place name in the frontier-outpost narration.
@@ -36,7 +39,20 @@ internal enum class HomeRecommendationTopic(
 
     fun excludes(text: String): Boolean = unrelated?.containsMatchIn(text) == true
 
+    fun contextualQueries(date: LocalDate, context: NowNudgeKnowledgeRankingContext): List<String> = when (this) {
+        PRAYER -> when (val prayer = context.homePrayerName) {
+            "jummah" -> fridayPrayerQueries
+            "dhuhr", "zuhr" -> if (date.dayOfWeek == DayOfWeek.FRIDAY) fridayPrayerQueries + prayer else listOf(prayer)
+            "fajr", "asr", "maghrib", "isha" -> listOf(prayer)
+            else -> emptyList()
+        }
+        GUIDANCE -> listOf(context.homeReadingTime)
+        READING, QIBLA -> emptyList()
+    }
+
     companion object {
+        private val fridayPrayerQueries = listOf("friday", "jumu'ah", "jummah")
+
         fun forPage(page: Int): HomeRecommendationTopic = when (page) {
             2 -> READING
             3 -> QIBLA
@@ -45,3 +61,16 @@ internal enum class HomeRecommendationTopic(
         }
     }
 }
+
+internal val NowNudgeKnowledgeRankingContext.homePrayerName: String?
+    get() = (currentPrayer ?: nextPrayer)?.trim()?.lowercase()?.let { name ->
+        if (name.replace("'", "").replace("’", "") in setOf("jumuah", "jummah")) "jummah" else name
+    }
+
+internal val NowNudgeKnowledgeRankingContext.homeReadingTime: String
+    get() = when (nowMinute / 60) {
+        in 4..10 -> "morning"
+        in 11..15 -> "midday"
+        in 16..20 -> "evening"
+        else -> "night"
+    }
