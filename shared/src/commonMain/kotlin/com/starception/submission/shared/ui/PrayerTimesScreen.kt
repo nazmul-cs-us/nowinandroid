@@ -18,7 +18,6 @@ package com.starception.submission.shared.ui
 
 import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
-import com.starception.submission.feature.prayertimes.homeNavigationReveal
 import com.starception.submission.feature.prayertimes.homeHeaderLocation
 import com.starception.submission.feature.prayertimes.HomeHeaderDetail
 import com.starception.submission.feature.prayertimes.HomeHeaderDetailKind
@@ -761,7 +760,7 @@ fun PrayerTimesScreen(
                     val hasBottomNavigation = LocalNativeBottomNavigationOverlay.current ||
                         (LocalShowBottomNavigation.current && !useSideNavigation)
                     val bottomNavigationClearance = if (hasBottomNavigation && !isInsightImmersive) 72.dp else 0.dp
-                    val revealAtNavigation = usesArtworkHome && bottomNavigationClearance > 0.dp
+                    val navigationOverlaysArtwork = usesArtworkHome && bottomNavigationClearance > 0.dp
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -775,12 +774,11 @@ fun PrayerTimesScreen(
                             } else {
                                 Modifier.safeDrawingPadding()
                             })
-                            .padding(bottom = if (revealAtNavigation) 0.dp else bottomNavigationClearance)
+                            .padding(bottom = if (navigationOverlaysArtwork) 0.dp else bottomNavigationClearance)
                             .clipToBounds()
                             .padding(
-                                // Phone feed shading paints before its own
-                                // gutters, like Android. Tablet/rail layouts
-                                // retain their existing outer content margins.
+                                // Artwork fills the phone viewport. Rail layouts
+                                // reserve horizontal space for navigation.
                                 start = if (sideNavigationVisible) 80.dp else if (usesArtworkHome || desktopHome) 0.dp else 24.dp,
                                 end = if (usesArtworkHome || desktopHome) 0.dp else 24.dp,
                             )
@@ -832,7 +830,7 @@ fun PrayerTimesScreen(
                                     preferred = preferredCoverHeight.value,
                                     reflection = (homeReflectionHeight - prayerRevealHeight).coerceAtLeast(0.dp).value,
                                     spacing = 24f,
-                                    navigationClearance = if (revealAtNavigation) bottomNavigationClearance.value else 0f,
+                                    navigationClearance = if (navigationOverlaysArtwork) bottomNavigationClearance.value else 0f,
                                 ).dp
                                 var phoneInsightHeight by remember { mutableStateOf(0.dp) }
                                 var phoneLocationHeight by remember { mutableStateOf(58.dp) }
@@ -980,13 +978,12 @@ fun PrayerTimesScreen(
                                       )
                                   }
 
-                                  val minimumFeedHeight = if (showHomeCover && revealAtNavigation)
+                                  val minimumFeedHeight = if (showHomeCover && navigationOverlaysArtwork)
                                       maxHeight else 0.dp
                                   Column(
                                       modifier = Modifier.fillMaxSize()
                                           .testTag("home-artwork-feed")
                                           .clipToBounds()
-                                          .then(if (revealAtNavigation) Modifier.homeNavigationReveal(homeFeed.background, bottomNavigationClearance) else Modifier)
                                           .onGloballyPositioned { prayerViewportTopInWindow = it.positionInWindow().y }
                                           .nestedScroll(prayerCollapseConnection)
                                           .verticalScroll(homePortraitScroll)
@@ -994,7 +991,7 @@ fun PrayerTimesScreen(
                                           .padding(
                                               start = windowLayout.gutter.dp,
                                               end = windowLayout.gutter.dp,
-                                              bottom = if (revealAtNavigation) bottomNavigationClearance + 12.dp else 0.dp,
+                                              bottom = if (navigationOverlaysArtwork) bottomNavigationClearance + 12.dp else 0.dp,
                                           ),
                                       horizontalAlignment = Alignment.CenterHorizontally,
                                       verticalArrangement = Arrangement.spacedBy(sectionGap),

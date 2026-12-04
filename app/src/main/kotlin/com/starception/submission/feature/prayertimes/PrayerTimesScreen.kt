@@ -3518,10 +3518,6 @@ fun PrayerTimesScreen(
                 Box(Modifier.fillMaxSize().then(
                     if (darkHome || !outerIsLandscape) Modifier.background(homeFeed.background)
                     else Modifier.background(mainPageBackgroundBrush()),
-                ).then(
-                    if (floatingNavigationClearance > 0.dp) {
-                        Modifier.homeNavigationReveal(homeFeed.background, floatingNavigationClearance, fadeAbove = 24.dp)
-                    } else Modifier,
                 ).drawWithContent {
                     drawContent()
                     if (insightTileExpanded && !outerIsLandscape) {

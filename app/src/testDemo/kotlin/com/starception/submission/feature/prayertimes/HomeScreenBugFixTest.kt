@@ -126,48 +126,6 @@ class HomeScreenBugFixTest {
         assertNull(homeNavigationOverlapPx(840f, null))
     }
 
-    @Test fun foregroundContentBlendsIntoTheNavigationSurface() {
-        val feed = Color(0xFF352C28)
-        compose.setContent {
-            Box(Modifier.size(width = 200.dp, height = 88.dp)
-                .testTag("navigation-reveal").homeNavigationReveal(feed, 44.dp).background(Color.White))
-        }
-        val file = temporary.newFile("navigation-reveal.png")
-        compose.onNodeWithTag("navigation-reveal").captureRoboImage(file.absolutePath,
-            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
-        val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
-        val x = bitmap.width / 2
-        assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(x, 2))
-        val nearBottom = bitmap.getPixel(x, bitmap.height - 2)
-        assertTrue(android.graphics.Color.red(nearBottom) in 0x35..0x49)
-        val blended = bitmap.getPixel(x, bitmap.height * 3 / 4)
-        assertNotEquals(android.graphics.Color.WHITE, blended)
-        assertNotEquals(0xff352c28.toInt(), blended)
-        bitmap.recycle()
-    }
-
-    @Test fun navigationBackdropCoversArtworkWithAFadeAboveTheDock() {
-        val feed = Color(0xFF352C28)
-        compose.setContent {
-            Box(Modifier.size(width = 200.dp, height = 88.dp)
-                .testTag("dock-backdrop").homeNavigationReveal(feed, 44.dp, fadeAbove = 20.dp)) {
-                Box(Modifier.matchParentSize().background(Color.White))
-            }
-        }
-        val file = temporary.newFile("dock-backdrop.png")
-        compose.onNodeWithTag("dock-backdrop").captureRoboImage(file.absolutePath,
-            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
-        val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
-        val x = bitmap.width / 2
-        assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(x, bitmap.height / 5))
-        val blended = bitmap.getPixel(x, bitmap.height * 2 / 5)
-        assertNotEquals(android.graphics.Color.WHITE, blended)
-        assertNotEquals(0xff352c28.toInt(), blended)
-        assertEquals(0xff352c28.toInt(), bitmap.getPixel(x, bitmap.height / 2 + 2))
-        assertEquals(0xff352c28.toInt(), bitmap.getPixel(x, bitmap.height - 2))
-        bitmap.recycle()
-    }
-
     @Test fun coverShrinksToKeepReflectionAndWrappedCitationAboveNavigation() {
         assertEquals(428f, homeRestingCoverHeight(660f, 560f, 200f, 32f), .01f)
         for (reflection in listOf(148f, 180f, 240f, 300f)) {
