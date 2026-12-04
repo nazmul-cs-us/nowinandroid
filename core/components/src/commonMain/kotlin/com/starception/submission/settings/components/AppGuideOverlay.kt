@@ -1,6 +1,7 @@
 package com.starception.submission.settings.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -47,10 +48,12 @@ internal fun AppGuideOverlay(
 ) {
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val target = targetInWindow.translate(-origin)
+    val target by animateRectAsState(
+        targetInWindow.translate(-origin), NiaMotion.gentleTween(480), label = "guideSpotlight",
+    )
     val colors = MaterialTheme.colorScheme
-    val entrance = remember(section) { Animatable(0f) }
-    LaunchedEffect(section) { entrance.animateTo(1f, NiaMotion.gentleTween(500)) }
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { entrance.animateTo(1f, NiaMotion.gentleTween(500)) }
     val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
     val safeTop = safeInsets.getTop(density)
     val safeBottom = safeInsets.getBottom(density)
@@ -173,7 +176,9 @@ internal fun AppGuideOverlay(
         val rawX = if (beside) {
             if (right >= left) hole.right.roundToInt() + gap else hole.left.roundToInt() - gap - card.width
         } else (target.center.x - card.width / 2).roundToInt()
-        val x = rawX.coerceIn(0, (width - card.width).coerceAtLeast(0))
+        val minX = minOf(edge, (width - card.width).coerceAtLeast(0))
+        val maxX = (width - edge - card.width).coerceAtLeast(minX)
+        val x = rawX.coerceIn(minX, maxX)
         val rawY = if (beside) (hole.center.y - card.height / 2).roundToInt()
             else if (below >= card.height || below >= above) hole.bottom.roundToInt() + gap
             else hole.top.roundToInt() - gap - card.height

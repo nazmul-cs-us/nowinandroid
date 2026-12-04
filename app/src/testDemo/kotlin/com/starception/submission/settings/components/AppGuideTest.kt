@@ -5,11 +5,18 @@ import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.*
 import org.junit.Before
@@ -20,8 +27,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import java.io.File
 import java.util.concurrent.TimeUnit
 
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w390dp-h844dp-mdpi", sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -40,78 +49,132 @@ class AppGuideTest {
         override fun setTipsEnabled(enabled: Boolean) { tips = enabled }
     }
     @Before fun clearPersistedVisits() {
-        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("deenly_app_guide", Context.MODE_PRIVATE).edit().clear().commit()
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("deenly_app_guide", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+    }
+    private fun settle() {
+        compose.waitForIdle()
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+        compose.mainClock.advanceTimeBy(1500)
+        compose.waitForIdle()
     }
     private fun waitForTip() {
-        compose.waitForIdle()
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
-        compose.mainClock.advanceTimeBy(1000)
+        settle()
         compose.waitUntil(3_000) { compose.onAllNodesWithTag("appGuideTip").fetchSemanticsNodes().isNotEmpty() }
     }
-
-    @Test fun firstVisitTipDoesNotBlockThePageOrRepeatOnReturning() {
-        val store = Store()
-        var section by mutableStateOf(GuideSection.HOME)
-        var taps = 0
-        compose.setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(24.dp)) {
-                Text("Home", style = MaterialTheme.typography.headlineLarge)
-                Button(modifier = Modifier.appGuideAnchor(section), onClick = { taps++ }) { Text("Use the page") }
+    @Composable private fun HomeControls() {
+        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Welcome to Deenly", style = MaterialTheme.typography.headlineMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Button({}, Modifier.appGuideAnchor(GuideSection.HOME)) { Text("Search") }
+                Button({}, Modifier.appGuideAnchor(GuideSection.SETTINGS)) { Text("Settings") }
             }
-            AppGuideHost(section, store = store)
-        } } }
-        waitForTip()
-        compose.onAllNodes(isPopup()).assertCountEquals(0)
-        compose.onNodeWithTag("appGuideTip").assertIsDisplayed()
-        compose.onNodeWithText("Use the page").performClick()
-        assertEquals(1, taps)
-        compose.onNodeWithTag("appGuideTip").captureRoboImage("src/testDemo/screenshots/app_guide_tip_light.png")
-        compose.onNodeWithTag("appGuideTipDismiss").performClick()
-        compose.runOnIdle { section = GuideSection.SAVED }
-        waitForTip()
-        compose.runOnIdle { section = GuideSection.HOME }
-        compose.waitForIdle()
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
-        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
-        assertEquals(setOf(GuideSection.HOME, GuideSection.SAVED), store.visits)
+            Button({}, Modifier.appGuideAnchor(GuideSection.PRAYER_SCHEDULE)) { Text("Tune schedule") }
+            Text("Your prayers and readings, together.")
+        }
+    }
+    private fun capture(name: String) {
+        val output = File("build/outputs/app-guide").apply { mkdirs() }
+        compose.onRoot().captureRoboImage(File(output, "$name.png").path,
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
     }
 
-    @Test fun tipSitsAboveItsControlAndLeavesTheControlTappable() {
+    @Test fun nextBackAndDoneAcknowledgeEachStep() {
         val store = Store()
-        var taps = 0
         compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
-            Button(modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                .appGuideAnchor(GuideSection.SAVED), onClick = { taps++ }) { Text("Open Saved") }
-            AppGuideHost(GuideSection.SAVED, store = store)
+            HomeControls()
+            AppGuideHost(GuideSection.HOME, store = store)
         } } }
         waitForTip()
-        val control = compose.onNodeWithText("Open Saved")
-        val tip = compose.onNodeWithTag("appGuideTip").fetchSemanticsNode().boundsInRoot
-        assertTrue(tip.bottom <= control.fetchSemanticsNode().boundsInRoot.top)
-        compose.onRoot().captureRoboImage("src/testDemo/screenshots/app_guide_spotlight.png")
-        control.performTouchInput { click() }
-        assertEquals(1, taps)
+        assertTrue(store.seenTips.isEmpty())
+        compose.onNodeWithText("1 of 3").assertIsDisplayed()
+        val firstCard = compose.onNodeWithTag("appGuideTip").fetchSemanticsNode().boundsInRoot
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue(firstCard.left >= screen.left + 16 && firstCard.right <= screen.right - 16)
+        capture("home-light")
+        compose.onNodeWithTag("appGuideNext").performClick()
+        compose.onNodeWithText("2 of 3").assertIsDisplayed()
+        assertEquals(setOf(GuideSection.HOME), store.seenTips)
+        compose.onNodeWithTag("appGuideBack").performClick()
+        compose.onNodeWithText("1 of 3").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideNext").performClick()
+        compose.onNodeWithTag("appGuideNext").performClick()
+        compose.onNodeWithText("3 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Done").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideNext").performClick()
+        settle()
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+        assertEquals(setOf(GuideSection.HOME, GuideSection.SETTINGS, GuideSection.PRAYER_SCHEDULE), store.seenTips)
     }
 
-    @Test fun waitsForTheControlBeforeShowingTheTip() {
+    @Test fun spotlightPassesRealTouchesAndBlocksOtherControls() {
+        val store = Store()
+        var targetTaps = 0
+        var otherTaps = 0
+        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
+            Button({ targetTaps++ }, Modifier.align(Alignment.TopCenter).appGuideAnchor(GuideSection.SEARCH)) {
+                Text("Find reading")
+            }
+            Button({ otherTaps++ }, Modifier.align(Alignment.BottomCenter)) { Text("Other control") }
+            AppGuideHost(GuideSection.SEARCH, store = store)
+        } } }
+        waitForTip()
+        compose.onNodeWithText("Other control").performTouchInput { click() }
+        assertEquals(0, otherTaps)
+        compose.onNodeWithText("Find reading").performTouchInput { click() }
+        assertEquals(1, targetTaps)
+        assertTrue(store.tipSeen(GuideSection.SEARCH))
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+    }
+
+    @Test fun skipDismissesRemainingHomeSteps() {
+        val store = Store()
+        var generation by mutableIntStateOf(0)
+        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
+            HomeControls()
+            key(generation) { AppGuideHost(GuideSection.HOME, store = store) }
+        } } }
+        waitForTip()
+        compose.onNodeWithTag("appGuideTipDismiss").performClick()
+        compose.runOnIdle { generation++ }
+        settle()
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+        assertEquals(3, store.seenTips.size)
+    }
+
+    @Test fun recreationAndTemporaryOverlayDoNotConsumeUnreadStep() {
+        val store = Store()
+        var generation by mutableIntStateOf(0)
+        var enabled by mutableStateOf(true)
+        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
+            Button({}, Modifier.appGuideAnchor(GuideSection.SEARCH)) { Text("Search") }
+            key(generation) { AppGuideHost(GuideSection.SEARCH, enabled = enabled, store = store) }
+        } } }
+        waitForTip()
+        compose.runOnIdle { enabled = false }
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+        assertTrue(store.seenTips.isEmpty())
+        compose.runOnIdle { enabled = true; generation++ }
+        waitForTip()
+        assertTrue(store.seenTips.isEmpty())
+    }
+
+    @Test fun waitsForVisibleControlAndRecoversWhenItDisappears() {
         val store = Store()
         var showControl by mutableStateOf(false)
         compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
-            if (showControl) Button(
-                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).appGuideAnchor(GuideSection.SEARCH),
-                onClick = {},
-            ) { Text("Search") }
+            if (showControl) Button({}, Modifier.appGuideAnchor(GuideSection.SEARCH)) { Text("Search") }
             AppGuideHost(GuideSection.SEARCH, store = store)
         } } }
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+        settle()
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+        compose.runOnIdle { showControl = true }
+        waitForTip()
+        compose.runOnIdle { showControl = false }
         compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
         assertFalse(store.tipSeen(GuideSection.SEARCH))
         compose.runOnIdle { showControl = true }
         waitForTip()
-        compose.onNodeWithTag("appGuideTip").assertIsDisplayed()
-        compose.onNodeWithText("Show steps").assertDoesNotExist()
-        compose.runOnIdle { showControl = false }
-        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
     }
 
     @Test fun existingOptOutStillPreventsTips() {
@@ -120,7 +183,7 @@ class AppGuideTest {
             Box(Modifier.size(48.dp).appGuideAnchor(GuideSection.SEARCH))
             AppGuideHost(GuideSection.SEARCH, store = store)
         } } }
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+        settle()
         compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
         assertTrue(store.visited(GuideSection.SEARCH))
     }
@@ -152,55 +215,112 @@ class AppGuideTest {
         assertEquals(setOf(GuideSection.SETTINGS, GuideSection.RECITERS), store.visits)
     }
 
-    @Test fun existingHomeUsersSeeTheNewSearchTip() {
+    @Test fun oldSeenFlagsDoNotConsumeTheRedesignedGuide() {
         val preferences = ApplicationProvider.getApplicationContext<Context>()
             .getSharedPreferences("deenly_app_guide", Context.MODE_PRIVATE)
-        preferences.edit().putBoolean("tip_seen_HOME", true).putBoolean("tip_seen_HOME_TUNE_SCHEDULE", true).commit()
-        var section by mutableStateOf<GuideSection?>(GuideSection.HOME)
+        preferences.edit().putBoolean("tip_seen_HOME_SEARCH", true).commit()
         compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
-            com.starception.submission.ui.AppHeaderActions(
-                onDarkArtwork = true,
-                onSearchClick = {},
-                onSettingsClick = {},
-                guideHomeActions = true,
-            )
-            AppGuideHost(section)
+            HomeControls()
+            AppGuideHost(GuideSection.HOME)
         } } }
         waitForTip()
-        compose.onNodeWithText(GuideSection.HOME.tip).assertIsDisplayed()
-        assertTrue(preferences.getBoolean("tip_seen_HOME_SEARCH", false))
-        compose.onNodeWithText(GuideSection.SETTINGS.tip).assertDoesNotExist()
-        compose.runOnIdle { section = null }
-        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
-        compose.runOnIdle { section = GuideSection.HOME }
+        assertFalse(preferences.getBoolean("walkthrough_v2_seen_HOME_SEARCH", false))
+        compose.onNodeWithTag("appGuideNext").performClick()
+        assertTrue(preferences.getBoolean("walkthrough_v2_seen_HOME_SEARCH", false))
+    }
+
+    @Test fun settingsReplayClearsSeenProgressAndPreservesVisits() {
+        val store = Store().apply { visits += GuideSection.FAMILY; seenTips += GuideSection.entries; tips = false }
+        var showSettings by mutableStateOf(true)
+        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
+            if (showSettings) AppGuideSettings(onShowWalkthrough = { showSettings = false }, store = store)
+            else {
+                HomeControls()
+                AppGuideHost(GuideSection.HOME, store = store)
+            }
+        } } }
+        compose.onNodeWithTag("appGuideRestart").performClick()
         waitForTip()
-        compose.onNodeWithText(GuideSection.SETTINGS.tip).assertIsDisplayed()
+        assertTrue(store.tips)
+        assertTrue(store.seenTips.isEmpty())
+        assertTrue(store.visited(GuideSection.FAMILY))
     }
 
     @Test fun readerGuidesBookmarkWhenTafsirControlIsUnavailable() {
         val store = Store()
         compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
-            Button(onClick = {}, modifier = Modifier.appGuideAnchor(GuideSection.BOOKMARK)) {
-                Text("Add bookmark")
-            }
+            Button({}, Modifier.appGuideAnchor(GuideSection.BOOKMARK)) { Text("Add bookmark") }
             AppGuideHost(GuideSection.READING, store = store)
         } } }
         waitForTip()
         compose.onNodeWithText(GuideSection.BOOKMARK.tip).assertIsDisplayed()
+        assertFalse(store.tipSeen(GuideSection.BOOKMARK))
+        compose.onNodeWithTag("appGuideNext").performClick()
         assertTrue(store.tipSeen(GuideSection.BOOKMARK))
         assertFalse(store.tipSeen(GuideSection.READING))
     }
 
-    @Test fun persistedVisitPreventsAnotherTipAfterCompositionRecreation() {
-        var generation by mutableIntStateOf(0)
-        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
-            Box(Modifier.size(48.dp).appGuideAnchor(GuideSection.FAMILY))
-            key(generation) { AppGuideHost(GuideSection.FAMILY) }
+    @Test fun bottomControlHasCoachAboveItInDarkMode() {
+        val store = Store()
+        compose.setContent { MaterialTheme(colorScheme = darkColorScheme()) { Box(Modifier.fillMaxSize()) {
+            Button({}, Modifier.align(Alignment.BottomCenter).appGuideAnchor(GuideSection.FAMILY)) { Text("Invite member") }
+            AppGuideHost(GuideSection.FAMILY, store = store)
         } } }
         waitForTip()
-        compose.runOnIdle { generation++ }
-        compose.waitForIdle()
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
-        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+        val control = compose.onNodeWithText("Invite member").fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("appGuideTip").fetchSemanticsNode().boundsInRoot
+        assertTrue(card.bottom <= control.top)
+        capture("family-dark")
     }
+
+    @Test @Config(qualifiers = "w844dp-h390dp-mdpi")
+    fun landscapeAndLargeTextKeepCoachAndActionsVisible() {
+        val store = Store()
+        compose.setContent { MaterialTheme { CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+            Box(Modifier.fillMaxSize()) {
+                Button({}, Modifier.align(Alignment.CenterStart).appGuideAnchor(GuideSection.SEARCH)) { Text("Find reading") }
+                AppGuideHost(GuideSection.SEARCH, store = store)
+            }
+        } } }
+        waitForTip()
+        compose.onNodeWithTag("appGuideNext").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideTipDismiss").assertIsDisplayed()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("appGuideTip").fetchSemanticsNode().boundsInRoot
+        val target = compose.onNodeWithText("Find reading").fetchSemanticsNode().boundsInRoot
+        assertTrue(root.contains(card.topLeft) && root.contains(card.bottomRight))
+        assertFalse(card.overlaps(target))
+        capture("landscape-large-text")
+    }
+
+    @Test fun tappingTargetBeforeNavigationStillRecordsLearning() {
+        val store = Store()
+        var open by mutableStateOf(false)
+        compose.setContent { MaterialTheme { Box(Modifier.fillMaxSize()) {
+            if (!open) {
+                Button({ open = true }, Modifier.appGuideAnchor(GuideSection.SEARCH)) { Text("Open search") }
+                AppGuideHost(GuideSection.SEARCH, store = store)
+            } else Text("Search opened")
+        } } }
+        waitForTip()
+        compose.onNodeWithText("Open search").performTouchInput { click() }
+        compose.onNodeWithText("Search opened").assertIsDisplayed()
+        assertTrue(store.tipSeen(GuideSection.SEARCH))
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-mdpi")
+    fun smallPhoneAndLargeTextKeepGuideActionsUsable() {
+        val store = Store()
+        compose.setContent { MaterialTheme { CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+            Box(Modifier.fillMaxSize()) {
+                Button({}, Modifier.align(Alignment.BottomCenter).appGuideAnchor(GuideSection.FAMILY)) { Text("Invite") }
+                AppGuideHost(GuideSection.FAMILY, store = store)
+            }
+        } } }
+        waitForTip()
+        compose.onNodeWithTag("appGuideNext").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideTipDismiss").assertIsDisplayed()
+        capture("small-phone-large-text")
+    }
+
 }

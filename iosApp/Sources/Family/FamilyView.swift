@@ -1455,6 +1455,19 @@ private struct FamilyGuideOverlay: View {
         GeometryReader { geometry in
             let bounds = CGRect(origin: .zero, size: geometry.size)
             let hole = target.insetBy(dx: -6, dy: -6).intersection(bounds)
+            let edge: CGFloat = 16
+            let top = geometry.safeAreaInsets.top + edge
+            let bottom = bounds.height - geometry.safeAreaInsets.bottom - edge
+            let above = max(0, hole.minY - top - edge)
+            let below = max(0, bottom - hole.maxY - edge)
+            let left = max(0, hole.minX - edge * 2)
+            let right = max(0, bounds.width - hole.maxX - edge * 2)
+            let beside = max(above, below) < 240 && max(left, right) >= 280
+            let cardWidth = min(360, beside ? max(left, right) : max(0, bounds.width - edge * 2))
+            let cardHeight = min(360, beside ? max(0, bottom - top) : max(above, below))
+            let cardX = beside ? (right >= left ? hole.maxX + edge : hole.minX - edge - cardWidth) : (bounds.width - cardWidth) / 2
+            let preferredY = beside ? hole.midY - cardHeight / 2 : (above >= below ? hole.minY - edge - cardHeight : hole.maxY + edge)
+            let cardY = max(top, min(max(top, bottom - cardHeight), preferredY))
             let barriers = [
                 CGRect(x: 0, y: 0, width: bounds.width, height: max(0, hole.minY)),
                 CGRect(x: 0, y: hole.maxY, width: bounds.width, height: max(0, bounds.height - hole.maxY)),
@@ -1484,9 +1497,13 @@ private struct FamilyGuideOverlay: View {
                         Button("Skip", action: onDismiss).accessibilityIdentifier("appGuideTipDismiss")
                     }
                     Capsule().fill(colors.accent).frame(height: 3)
-                    Text("Connect with family").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Text("Tap + to invite a family member. You can chat or call after they accept.")
-                        .font(.body).foregroundStyle(colors.muted).fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Connect with family").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                            Text("Tap + to invite a family member. You can chat or call after they accept.")
+                                .font(.body).foregroundStyle(colors.muted).fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     HStack {
                         Spacer()
                         Button("Done", action: onDismiss).buttonStyle(.borderedProminent)
@@ -1494,10 +1511,10 @@ private struct FamilyGuideOverlay: View {
                     }
                 }
                 .padding(20).foregroundStyle(colors.ink).tint(colors.accent)
-                .frame(width: min(360, max(0, geometry.size.width - 32)))
+                .frame(width: cardWidth, height: cardHeight)
                 .background(colors.panel, in: RoundedRectangle(cornerRadius: 24))
                 .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
-                .position(x: bounds.midX, y: max(160, hole.minY - 156))
+                .offset(x: cardX, y: cardY)
                 .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
                 .accessibilityIdentifier("appGuideTip")
             }.opacity(appeared ? 1 : 0)
