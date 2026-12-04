@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,21 +51,21 @@ internal fun FamilySettingsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Surface(color = FamilyVisuals.forest, shape = RoundedCornerShape(24.dp)) {
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(24.dp)) {
                     Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         ContactAvatar(state.me, 52)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(callDisplayName(state.me), color = Color.White, fontSize = 18.sp,
+                            Text(callDisplayName(state.me), color = colors.onPrimaryContainer, fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             SelectionContainer {
-                                Text(state.me, color = FamilyVisuals.mint, fontSize = 12.sp)
+                                Text(state.me, color = colors.onPrimaryContainer.copy(alpha = .85f), fontSize = 12.sp)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(6.dp).background(
-                                    if (state.serviceReady) FamilyVisuals.online else FamilyVisuals.peach, CircleShape))
+                                    if (state.serviceReady) FamilyVisuals.online else colors.onPrimaryContainer.copy(alpha = .45f), CircleShape))
                                 Text(if (state.serviceReady) "Connected" else "Connecting…",
-                                    color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
+                                    color = colors.onPrimaryContainer.copy(alpha = .8f), fontSize = 11.sp)
                             }
                         }
                     }
@@ -128,7 +127,7 @@ private fun FamilySettingsRow(icon: ImageVector, title: String, description: Str
                 Text(description, color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
             }
             if (badge > 0) {
-                Surface(color = FamilyVisuals.peach, contentColor = FamilyVisuals.forest, shape = CircleShape) {
+                Surface(color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer, shape = CircleShape) {
                     Text(badge.toString(), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp)
                 }
             }

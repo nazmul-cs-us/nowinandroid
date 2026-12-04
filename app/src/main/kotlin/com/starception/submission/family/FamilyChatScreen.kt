@@ -21,7 +21,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -63,7 +62,6 @@ internal fun FamilyChatContent(
 ) {
     val peer = state.chatPeer ?: return
     val colors = MaterialTheme.colorScheme
-    val brand = familyBrandColor()
     val member = state.members.find { it.jid == peer } ?: FamilyMember(peer, "accepted")
     val online = state.serviceReady && member.presence == "online"
     val presenceTime = rememberFamilyPresenceTime()
@@ -157,10 +155,10 @@ internal fun FamilyChatContent(
                     Column(Modifier.widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp * .70f).coerceAtMost(320.dp)), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                         Surface(shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp,
                             bottomStart = if (mine) 22.dp else 5.dp, bottomEnd = 22.dp),
-                            color = if (mine) brand else colors.primaryContainer) {
+                            color = if (mine) colors.primary else colors.secondaryContainer) {
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(message.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    color = if (mine) Color.White else colors.onPrimaryContainer,
+                                    color = if (mine) colors.onPrimary else colors.onSecondaryContainer,
                                     fontSize = 16.sp, lineHeight = 23.sp, letterSpacing = 0.sp)
                             }
                         }
@@ -168,7 +166,7 @@ internal fun FamilyChatContent(
                             Text(familyTime(message.createdAt), fontSize = 10.sp, color = colors.onSurfaceVariant)
                             if (mine) Icon(if (message.deliveredAt > 0 || message.seenAt > 0) Icons.Default.DoneAll else Icons.Default.Check,
                                 FamilyMessageReceiptPolicy().label(message.deliveredAt, message.seenAt), Modifier.size(15.dp),
-                                tint = if (message.seenAt > 0) Color(0xFF34B7F1) else colors.onSurfaceVariant)
+                                tint = if (message.seenAt > 0) colors.primary else colors.onSurfaceVariant)
                         }
                     }
                 }

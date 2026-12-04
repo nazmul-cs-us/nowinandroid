@@ -848,8 +848,31 @@ private extension View {
     }
 }
 
+private struct TabArrivalMorph: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(reduceMotion || arrived ? 1 : 1.015, anchor: UnitPoint(x: 0.5, y: 0.3))
+            .opacity(reduceMotion || arrived ? 1 : 0.94)
+            .onAppear { updateArrival(active) }
+            .onChange(of: active, perform: updateArrival)
+            .onDisappear { updateArrival(false) }
+    }
+
+    private func updateArrival(_ visible: Bool) {
+        withAnimation(visible && !reduceMotion ? .easeOut(duration: 0.26) : nil) {
+            arrived = visible
+        }
+    }
+}
+
 struct NativePrayerTabsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var phoneSelection
     @ObservedObject private var familyStore = FamilyStore.shared
     @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("--start-family") ? 7 : 0
     @State private var morePath: [Int] = []
@@ -1090,6 +1113,7 @@ struct NativePrayerTabsView: View {
         .padding(4)
         .frame(height: nowNudgeVoiceButtonSize)
         .systemControlGlass(in: Capsule())
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: selectedTab)
         .accessibilityIdentifier("phoneTabNavigation")
     }
 
@@ -1108,7 +1132,17 @@ struct NativePrayerTabsView: View {
             }
             .foregroundStyle(isSelected ? Color.accentColor : .primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(isSelected ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+            .background {
+                if isSelected {
+                    if reduceMotion {
+                        Capsule().fill(Color.primary.opacity(0.10))
+                    } else {
+                        Capsule().fill(Color.primary.opacity(0.10))
+                            .matchedGeometryEffect(id: "selection", in: phoneSelection)
+                            .transition(.identity)
+                    }
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1139,6 +1173,7 @@ struct NativePrayerTabsView: View {
 
     private var familyTab: some View {
         NavigationStack { FamilyView(onBackToApp: { selectedTab = 0 }, usesNativeTabBar: !usesPhoneDock && !usesDesktopNavigation) }
+            .modifier(TabArrivalMorph(active: selectedTab == 7))
     }
 
     private var moreTab: some View {
@@ -1149,12 +1184,14 @@ struct NativePrayerTabsView: View {
             fullScreenDestinations: destinationChrome
         )
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
+            .modifier(TabArrivalMorph(active: selectedTab == 5))
     }
 
     @ViewBuilder private func tabContent(_ index: Int) -> some View {
         let usesWideLayout = usesDesktopNavigation || (index == 0 && usesWideHome)
         let content = ComposePrayerTimesTabView(tabIndex: index, usesDesktopNavigation: usesWideLayout, onSelectTab: selectContentTab)
             .id(usesWideLayout)
+            .modifier(TabArrivalMorph(active: selectedTab == index))
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
             .toolbarBackground(.hidden, for: .tabBar)
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)

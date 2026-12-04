@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1237,6 +1238,7 @@ private fun createPrayerTimesViewController(
                         onThemeBrandChange = { brand ->
                             appearanceStore.saveBrand(brand)
                             themeSettings = themeSettings.copy(brand = brand)
+                            NSNotificationCenter.defaultCenter.postNotificationName(aName = "familyThemeSettingsChanged", `object` = null)
                         },
                         onDarkThemeConfigChange = { config ->
                             appearanceStore.saveDarkTheme(config)
@@ -1651,12 +1653,9 @@ private fun readBundledSalahNormParams(): String? {
 
 /** Native Family screens consume the exact palette used by the shared app theme. */
 class FamilyThemePalette(dark: Boolean) {
-    private val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
-    private val brand = ThemeBrand.entries.firstOrNull { it.name == defaults.stringForKey("ios_theme_brand") } ?: ThemeBrand.COASTAL
-    private val colors = iosColorScheme(brand, dark,
-        defaults.stringForKey("ios_custom_primary")?.toIntOrNull() ?: 0,
-        defaults.stringForKey("ios_custom_secondary")?.toIntOrNull() ?: 0,
-        defaults.stringForKey("ios_custom_tertiary")?.toIntOrNull() ?: 0)
+    private val theme = UserAppearanceSettings().settings()
+    private val colors = iosColorScheme(theme.brand, dark,
+        theme.customColor, theme.customSecondaryColor, theme.customTertiaryColor)
     private val canvas = homeScreenCanvasColors(colors, dark)
     val canvasCount: Int = canvas.size
     val canvasTop: Int = canvas.first().toArgb()
@@ -1670,6 +1669,7 @@ class FamilyThemePalette(dark: Boolean) {
     val accent: Int = colors.primary.toArgb()
     val header: Int = colors.primaryContainer.toArgb()
     val onHeader: Int = colors.onPrimaryContainer.toArgb()
+    val lightIconsOnHeader: Boolean = colors.primaryContainer.luminance() <= .5f
     val brandHeader: Int = androidx.compose.ui.graphics.lerp(colors.primary, androidx.compose.ui.graphics.Color.Black, if (dark) .76f else .42f).toArgb()
     val onButton: Int = colors.onPrimary.toArgb()
     val error: Int = colors.error.toArgb()

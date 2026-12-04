@@ -29,7 +29,7 @@ internal class FamilyCredentials(context: Context) {
     fun save(jid: String, password: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val data = cipher.doFinal(JSONObject().put("jid", jid).put("password", password).toString().toByteArray())
-        prefs.edit().putString("login", Base64.encodeToString(cipher.iv + data, Base64.NO_WRAP)).commit()
+        check(prefs.edit().putString("login", Base64.encodeToString(cipher.iv + data, Base64.NO_WRAP)).commit())
     }
     fun load(): Pair<String, String>? = runCatching {
         val saved = prefs.getString("login", null) ?: return null

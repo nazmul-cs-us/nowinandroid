@@ -18,12 +18,14 @@ private func familyColor(_ argb: Int32) -> Color {
 final class FamilyAppearance: ObservableObject {
     static let shared = FamilyAppearance()
     let objectWillChange = ObservableObjectPublisher()
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private var cached: [Bool: FamilyColors] = [:]
     private init() {
-        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.cached.removeAll()
-            self?.objectWillChange.send()
+        for name in [UserDefaults.didChangeNotification, Notification.Name("familyThemeSettingsChanged")] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.cached.removeAll()
+                self?.objectWillChange.send()
+            })
         }
     }
     func palette(dark: Bool) -> FamilyColors {
@@ -49,6 +51,7 @@ struct FamilyColors {
     var accent: Color { familyColor(raw.accent) }
     var header: Color { familyColor(raw.header) }
     var onHeader: Color { familyColor(raw.onHeader) }
+    var lightIconsOnHeader: Bool { raw.lightIconsOnHeader }
     var brand: Color { familyColor(raw.brandHeader) }
     var onButton: Color { familyColor(raw.onButton) }
     var error: Color { familyColor(raw.error) }
@@ -71,6 +74,7 @@ struct FamilyView: View {
     @ObservedObject private var appearance = FamilyAppearance.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if DEBUG
     @State private var account = FamilyEndpoint().iosTestAccount
     @State private var password = "12345678"
@@ -94,6 +98,7 @@ struct FamilyView: View {
     @State private var selected: FamilyMemberRow?
     @State private var pendingProfileAction: (() -> Void)?
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
+    private var lightStatusIcons: Bool { store.signedIn ? colors.lightIconsOnHeader : colorScheme == .dark }
     private var family: [FamilyMemberRow] {
         store.members.filter { $0.status == "accepted" }.sorted { a, b in
             let first = store.conversations.first { $0.peer == a.jid }?.lastMessage?.createdAt ?? 0
@@ -136,7 +141,7 @@ struct FamilyView: View {
                     .clipShape(FamilyTopCorners(radius: 32, topRight: store.signedIn ? 0 : 32))
                 }
             }.background {
-                if store.signedIn { colors.brand.ignoresSafeArea() }
+                if store.signedIn { colors.header.ignoresSafeArea() }
                 else { LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             }
             .overlay(alignment: .bottom) {
@@ -187,12 +192,11 @@ struct FamilyView: View {
         .onAppear {
             UserDefaults.standard.set(true, forKey: "deenly_guide_visited_FAMILY")
             showInviteGuideIfNeeded()
-            suggestPeer(); NativeAppearanceBridge.shared.update(owner: 7, lightIcons: store.signedIn || colorScheme == .dark)
+            suggestPeer(); NativeAppearanceBridge.shared.update(owner: 7, lightIcons: lightStatusIcons)
         }
-        .onChange(of: colorScheme) { _ in NativeAppearanceBridge.shared.update(owner: 7, lightIcons: store.signedIn || colorScheme == .dark) }
+        .onChange(of: lightStatusIcons) { lightIcons in NativeAppearanceBridge.shared.update(owner: 7, lightIcons: lightIcons) }
         .onChange(of: store.me) { _ in suggestPeer() }
         .onChange(of: store.signedIn) { connected in
-            NativeAppearanceBridge.shared.update(owner: 7, lightIcons: connected || colorScheme == .dark)
             if connected { password = ""; confirmation = ""; creatingAccount = false }
             showInviteGuideIfNeeded()
         }
@@ -224,7 +228,11 @@ struct FamilyView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 backToAppButton
-                Text(directory ? "Contacts" : "Chats").font(.system(size: 24, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                Text(directory ? "Contacts" : "Chats")
+                    .font(.system(size: 24, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: directory)
                 Menu {
                     Button(requests.isEmpty ? "Invitations" : "Invitations · \(requests.count)") { invitations = true }
                     Button { store.requestWebHelper() } label: { Label("Temporary call alerts", systemImage: "bell.badge") }
@@ -232,13 +240,13 @@ struct FamilyView: View {
                     Button("Back to app") { leaveFamily() }
                     Button(role: .destructive) { store.disconnect() } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
                 } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 32, height: 44) }.accessibilityLabel("Family menu")
-            }.foregroundStyle(.white).frame(height: 64).padding(.horizontal, 20).padding(.top, 24)
+            }.foregroundStyle(colors.onHeader).frame(height: 64).padding(.horizontal, 20).padding(.top, 24)
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.7))
-                TextField("", text: $search, prompt: Text("Search your family").foregroundColor(.white.opacity(0.65)))
-                    .font(.system(size: 14)).foregroundStyle(.white).tint(.white).autocorrectionDisabled().accessibilityLabel("Search family")
-                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.white).frame(width: 30, height: 30) }.accessibilityLabel("Close search") }
-            }.padding(.horizontal, 14).frame(height: 44).background(.white.opacity(0.1), in: Capsule()).padding(.horizontal, 24).padding(.bottom, 18)
+                Image(systemName: "magnifyingglass").foregroundStyle(colors.onHeader.opacity(0.7))
+                TextField("", text: $search, prompt: Text("Search your family").foregroundColor(colors.onHeader.opacity(0.65)))
+                    .font(.system(size: 14)).foregroundStyle(colors.onHeader).tint(colors.onHeader).autocorrectionDisabled().accessibilityLabel("Search family")
+                if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(colors.onHeader).frame(width: 30, height: 30) }.accessibilityLabel("Close search") }
+            }.padding(.horizontal, 14).frame(height: 44).background(colors.onHeader.opacity(0.1), in: Capsule()).padding(.horizontal, 24).padding(.bottom, 18)
             if !family.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
@@ -251,16 +259,21 @@ struct FamilyView: View {
                     }.padding(.horizontal, 20).padding(.bottom, 24)
                 }.buttonStyle(.plain)
             }
-        }.background(colors.brand)
+        }.background(colors.header)
     }
     private var contactList: some View {
         VStack(spacing: 0) {
-            if invitations { HStack {
-                Text("Invitations").font(.system(size: 16, weight: .semibold)).foregroundStyle(colors.ink)
-                Spacer()
-                Button(invitations ? "Back to chats" : requests.isEmpty ? "Invites" : "Invites · \(requests.count)") { invitations.toggle() }
-                    .font(.system(size: 12)).foregroundStyle(colors.accent)
-            }.frame(height: 44).padding(.horizontal, 24) }
+            if invitations {
+                HStack {
+                    Text("Invitations").font(.system(size: 16, weight: .semibold)).foregroundStyle(colors.ink)
+                    Spacer()
+                    Button("Back to chats") { invitations = false }
+                        .font(.system(size: 12)).foregroundStyle(colors.accent)
+                }
+                .frame(height: 44)
+                .padding(.horizontal, 24)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
             if !store.serviceReady {
                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Connecting your family…").font(.system(size: 13)).foregroundStyle(colors.muted) }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.vertical, 16)
@@ -273,6 +286,7 @@ struct FamilyView: View {
                 }
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: invitations)
     }
 
     private func memberRow(_ member: FamilyMemberRow) -> some View {
@@ -299,10 +313,10 @@ struct FamilyView: View {
                         if summary.unread > 0 {
                             Text("\(min(99, summary.unread))")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(red: 28/255, green: 57/255, blue: 50/255))
+                                .foregroundStyle(colors.onTertiary)
                                 .lineLimit(1).fixedSize()
                                 .padding(.horizontal, 9).padding(.vertical, 2)
-                                .background(Color(red: 243/255, green: 211/255, blue: 171/255), in: Capsule())
+                                .background(colors.tertiary, in: Capsule())
                                 .accessibilityLabel("\(summary.unread) unread messages")
                         }
                     }
@@ -494,7 +508,7 @@ struct FamilyView: View {
         Button { leaveFamily() } label: {
             Image(systemName: "arrow.backward")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(store.signedIn ? Color.white : colors.ink)
+                .foregroundStyle(store.signedIn ? colors.onHeader : colors.ink)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -632,13 +646,14 @@ private struct FamilyContactAvatar: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var appearance = FamilyAppearance.shared
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
-    private var shade: Color {
-        [colors.header, colors.secondary, colors.tertiary, colors.field][jid.utf8.reduce(0) { ($0 * 31 + Int($1)) % 4 }]
+    private var shade: (fill: Color, ink: Color) {
+        [(colors.header, colors.onHeader), (colors.secondary, colors.onSecondary),
+         (colors.tertiary, colors.onTertiary), (colors.field, colors.ink)][jid.utf8.reduce(0) { ($0 * 31 + Int($1)) % 4 }]
     }
     var body: some View {
         Text(familyName(jid).split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined())
-            .font(.system(size: size * 0.30, weight: .medium)).foregroundStyle(colors.ink)
-            .frame(width: ring ? size - 8 : size, height: ring ? size - 8 : size).background(shade, in: Circle())
+            .font(.system(size: size * 0.30, weight: .medium)).foregroundStyle(shade.ink)
+            .frame(width: ring ? size - 8 : size, height: ring ? size - 8 : size).background(shade.fill, in: Circle())
             .padding(ring ? 4 : 0).overlay(Circle().strokeBorder(ring ? colors.accent : .clear, lineWidth: 1.5))
             .accessibilityHidden(true)
             .overlay(alignment: .topTrailing) { if online { Circle().fill(colors.accent).frame(width: 9, height: 9).overlay(Circle().stroke(colors.panel, lineWidth: 2)) } }
@@ -1299,8 +1314,8 @@ private struct FamilyChatView: View {
                 VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
                     Text(message.text).font(.system(size: 14)).textSelection(.enabled).lineSpacing(3)
                         .padding(.horizontal, 13).padding(.vertical, 10)
-                        .foregroundStyle(mine ? .white : colors.onHeader)
-                        .background(mine ? colors.brand : colors.header, in: RoundedRectangle(cornerRadius: 18))
+                        .foregroundStyle(mine ? colors.onButton : colors.onSecondary)
+                        .background(mine ? colors.accent : colors.secondary, in: RoundedRectangle(cornerRadius: 18))
                     HStack(spacing: 4) {
                         Text(date, style: .time).font(.system(size: 9)).foregroundStyle(colors.muted)
                         if mine {
@@ -1308,7 +1323,7 @@ private struct FamilyChatView: View {
                                 Image(systemName: "checkmark")
                                 if message.deliveredAt > 0 || message.seenAt > 0 { Image(systemName: "checkmark") }
                             }.font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(message.seenAt > 0 ? Color(red: 52/255, green: 183/255, blue: 241/255) : colors.muted)
+                                .foregroundStyle(message.seenAt > 0 ? colors.accent : colors.muted)
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(FamilyMessageReceiptPolicy().label(deliveredAt: message.deliveredAt, seenAt: message.seenAt))
                         }
@@ -1354,6 +1369,7 @@ private struct FamilyFeatureBar: View {
     let settings: () -> Void
     var highlightInvite = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var appearance = FamilyAppearance.shared
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
@@ -1368,7 +1384,11 @@ private struct FamilyFeatureBar: View {
                     .accessibilityValue(unread > 0 ? "\(unread) unread notifications" : "No unread notifications")
                 Spacer(minLength: 0)
                 barButton("gearshape", title: "Family settings", active: false, action: settings)
-            }.padding(.horizontal, 24).padding(.top, 24).frame(height: 92)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .frame(height: 92)
+            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: directory)
             Button(action: invite) {
                 Image(systemName: "plus").font(.system(size: 26, weight: .medium)).foregroundStyle(colors.onTertiary)
                     .frame(width: 64, height: 64).background(colors.tertiary, in: Circle())
@@ -1414,8 +1434,21 @@ private struct FamilyFeatureBar: View {
                     }
                 }
                 .frame(width: 44, height: 44)
+                .background {
+                    if active {
+                        if reduceMotion {
+                            Circle().fill(colors.accent.opacity(0.14)).frame(width: 36, height: 36)
+                        } else {
+                            Circle().fill(colors.accent.opacity(0.14)).frame(width: 36, height: 36)
+                                .matchedGeometryEffect(id: "selection", in: selection)
+                                .transition(.identity)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
         }
-            .accessibilityLabel(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

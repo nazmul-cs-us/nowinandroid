@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,20 +43,21 @@ internal fun FamilyContactProfile(
     bottomClearance: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val colors = MaterialTheme.colorScheme
-    val brand = familyBrandColor()
+    val brand = colors.primaryContainer
+    val onBrand = colors.onPrimaryContainer
     val online = state.serviceReady && member.presence == "online"
     val presenceTime = rememberFamilyPresenceTime()
     val accepted = member.status == "accepted"
     val canCall = accepted && state.serviceReady && state.call == null
     val view = LocalView.current
     val context = LocalContext.current
-    DisposableEffect(view) {
+    DisposableEffect(view, brand) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<android.app.Activity>().firstOrNull()
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: activity?.window
         val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         val previous = controller?.isAppearanceLightStatusBars
-        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightStatusBars = brand.luminance() > .5f
         onDispose { if (previous != null) controller?.isAppearanceLightStatusBars = previous }
     }
     BackHandler(onBack = onBack)
@@ -69,13 +70,13 @@ internal fun FamilyContactProfile(
         ) {
             Box(
                 Modifier.fillMaxWidth().height(heroHeight)
-                    .background(Brush.linearGradient(listOf(brand, androidx.compose.ui.graphics.lerp(brand, colors.primary, .35f)))),
+                    .background(Brush.linearGradient(listOf(brand, androidx.compose.ui.graphics.lerp(brand, colors.secondaryContainer, .25f)))),
             ) {
                 // The account model has no photo. Keep the actual initials, not a stock portrait.
                 Canvas(Modifier.matchParentSize()) {
                     val center = Offset(size.width * .76f, size.height * .35f)
                     for (radius in listOf(.40f, .64f, .88f)) {
-                        drawCircle(Color.White.copy(alpha = .07f), size.width * radius,
+                        drawCircle(onBrand.copy(alpha = .07f), size.width * radius,
                             center, style = Stroke(1.dp.toPx()))
                     }
                 }
@@ -83,7 +84,7 @@ internal fun FamilyContactProfile(
                     onClick = onBack,
                     modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, backDescription, tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, backDescription, tint = onBrand)
                 }
                 Box(Modifier.align(Alignment.Center).padding(bottom = 24.dp)) {
                     ContactAvatar(member.jid, 144)
@@ -92,7 +93,7 @@ internal fun FamilyContactProfile(
                     Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(callDisplayName(member.jid), color = Color.White,
+                    Text(callDisplayName(member.jid), color = onBrand,
                         style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (online) Box(Modifier.size(8.dp).background(FamilyVisuals.online, CircleShape))
@@ -101,7 +102,7 @@ internal fun FamilyContactProfile(
                                 !accepted -> "Family invitation"
                                  else -> familyPresenceText(member, state.serviceReady, presenceTime, compact = false)
                             },
-                            color = Color.White.copy(alpha = .84f), style = MaterialTheme.typography.bodySmall,
+                            color = onBrand.copy(alpha = .84f), style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
@@ -130,7 +131,7 @@ internal fun FamilyContactProfile(
                     Button(
                         onClick = onMessage, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = onBrand),
                     ) {
                         Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(20.dp))
                         Text("Message", Modifier.padding(start = 10.dp))

@@ -181,10 +181,10 @@ class FamilyScreenScreenshotTest {
                     })
             }
         }
-        compose.onAllNodesWithText("Local preview fixture").assertCountEquals(2)
+        compose.onAllNodesWithText("Local preview fixture").assertCountEquals(1)
         compose.onNodeWithText("Calling…").assertExists()
         compose.onNodeWithContentDescription("Flip").assertExists()
-        compose.onNodeWithText("Cancel").assertExists()
+        compose.onNodeWithContentDescription("Cancel").assertExists()
         compose.onNodeWithContentDescription("Mute").assertExists()
         compose.onNodeWithContentDescription("Camera").assertExists()
     }

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -286,8 +287,56 @@ class FamilyChatUiTest {
 
     @Test fun darkBottomBarDoesNotCastAShadowOverTheGestureArea() = assertGestureAreaMatchesSurface(true)
 
+    @Test fun familySelectionTravelsBetweenChatsAndContacts() {
+        val directory = mutableStateOf(false)
+        compose.setContent {
+            NiaTheme(darkTheme = false, themeBrand = ThemeBrand.ROYAL) {
+                Box(Modifier.fillMaxSize()) {
+                    FamilyBottomBar(
+                        directory = directory.value,
+                        unread = 0,
+                        contacts = { directory.value = true },
+                        chats = { directory.value = false },
+                        invite = {},
+                        alerts = {},
+                        settings = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        navigationInsets = WindowInsets(0, 0, 0, 0),
+                    )
+                }
+            }
+        }
+        val contacts = compose.onNodeWithContentDescription("Family contacts")
+        val chats = compose.onNodeWithContentDescription("Family chats")
+        val contactsCenter = contacts.fetchSemanticsNode().boundsInRoot.center
+        val chatsCenter = chats.fetchSemanticsNode().boundsInRoot.center
+        val indicator = compose.onNodeWithTag("familyNavigationSelection")
+        fun indicatorCenter() = indicator.fetchSemanticsNode().boundsInRoot.center.x
+
+        assertEquals(chatsCenter.x, indicatorCenter(), 2f)
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { directory.value = true }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val frames = List(8) {
+            compose.mainClock.advanceTimeByFrame()
+            indicatorCenter()
+        }
+        assertTrue(
+            "Expected the highlight to travel from ${chatsCenter.x} to ${contactsCenter.x}. Frames were $frames",
+            frames.any { it in contactsCenter.x + 3f..chatsCenter.x - 3f },
+        )
+        compose.mainClock.autoAdvance = true
+        contacts.assertIsSelected()
+        assertEquals(contactsCenter.x, indicatorCenter(), 2f)
+    }
+
     private fun assertGestureAreaMatchesSurface(dark: Boolean) {
-        compose.setContent { NiaTheme(darkTheme = dark) { FamilyDesign {
+        var expected = 0
+        compose.setContent { NiaTheme(darkTheme = dark, themeBrand = com.starception.submission.core.model.data.ThemeBrand.ROYAL) {
+            val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface.toArgb()
+            androidx.compose.runtime.SideEffect { expected = surface }
+            FamilyDesign {
             // An opposite parent colour exposes any unpainted navigation inset.
             Box(Modifier.fillMaxSize().background(Color.Magenta).testTag("familyCanvas")) {
                 FamilyBottomBar(false, 0, {}, {}, {}, {}, {}, Modifier.align(Alignment.BottomCenter),
@@ -298,7 +347,6 @@ class FamilyChatUiTest {
         compose.onNodeWithTag("familyCanvas").captureRoboImage(image.absolutePath,
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
         val pixels = requireNotNull(BitmapFactory.decodeFile(image.absolutePath))
-        val expected = FamilyVisuals.canvas(dark).toArgb()
         for (y in pixels.height - 30 until pixels.height) {
             assertEquals("Gesture area should match the bar at y=$y", expected, pixels.getPixel(pixels.width / 4, y))
         }

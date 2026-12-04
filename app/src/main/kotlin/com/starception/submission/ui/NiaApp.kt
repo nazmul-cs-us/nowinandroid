@@ -2309,7 +2309,7 @@ internal fun VoiceNudgeSparkles(
 @Composable
 private fun appPageBackgroundBrush(appState: NiaAppState): Brush {
     if (appState.currentTopLevelDestination != TopLevelDestination.FAMILY) return mainPageBackgroundBrush()
-    val canvas = com.starception.submission.family.FamilyVisuals.canvas(LocalDarkTheme.current)
+    val canvas = MaterialTheme.colorScheme.surface
     return Brush.verticalGradient(listOf(canvas, canvas))
 }
 

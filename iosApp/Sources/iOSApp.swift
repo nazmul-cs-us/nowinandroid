@@ -113,6 +113,9 @@ struct iOSApp: App {
                     NotificationCenter.default.post(name: .openPrayerLiveActivity, object: nil)
                 }
                 .onAppear { FamilyStore.shared.activityChanged(scenePhase == .active) }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    FamilyStore.shared.restoreSavedSession()
+                }
                 .onChange(of: scenePhase) { phase in
                     FamilyStore.shared.activityChanged(phase == .active)
                     if phase == .active {

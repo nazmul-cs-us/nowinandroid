@@ -334,22 +334,31 @@ fun PrayerTimesScreen(
     val coverReadingSurah = remember(today) {
         com.starception.submission.feature.quran.dailyReading(today)
     }
-    val coverPrayerSlot = day.slots.firstOrNull { it.name == (day.currentPrayer ?: day.nextPrayer) }
-    val coverQiblaBearing = remember(hasVerifiedLocation, latitude, longitude) {
-        if (hasVerifiedLocation && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
-            com.starception.submission.shared.qibla.qiblaBearing(latitude, longitude)
-        } else null
+    val hasQiblaLocation = hasVerifiedLocation && latitude in -90.0..90.0 && longitude in -180.0..180.0
+    val coverQiblaBearing = remember(hasQiblaLocation, latitude, longitude) {
+        if (hasQiblaLocation) com.starception.submission.shared.qibla.qiblaBearing(latitude, longitude) else null
     }
+    val coverQiblaDistance = remember(hasQiblaLocation, latitude, longitude) {
+        if (hasQiblaLocation) com.starception.submission.shared.qibla.qiblaDistanceKm(latitude, longitude) else null
+    }
+    val suggestedReading = HomePageReflections.cards[4]
     val coverSkyInformation = HomeCoverSkyInformation(
-        prayerTime = coverPrayerSlot?.let { slot ->
+        prayerTime = day.slots.firstOrNull { it.name == day.currentPrayer }?.let { slot ->
             val name = if (slot.name == "Dhuhr" && day.isFriday) "Jumu'ah" else slot.name
-            val action = if (slot.name == day.currentPrayer) "began" else "starts"
-            "$name $action at ${slot.display}"
+            "$name began at ${slot.display}"
+        },
+        nextPrayerTime = day.slots.firstOrNull { it.name == day.nextPrayer }?.let { slot ->
+            val name = if (slot.name == "Dhuhr" && day.isFriday) "Jumu'ah" else slot.name
+            "$name starts at ${slot.display}"
         },
         completedPrayers = salah.completedCount,
+        nextUnmarkedPrayer = salah.nextUnprayed?.let { if (it == "Dhuhr" && day.isFriday) "Jumu'ah" else it },
         revelationType = coverReadingSurah.revelationType,
+        surahArabicName = coverReadingSurah.nameArabic,
         qiblaBearing = coverQiblaBearing,
-        suggestionSource = HomePageReflections.cards[4]?.let { homeReadingCitation(it).first },
+        qiblaDistanceKm = coverQiblaDistance,
+        suggestionSource = suggestedReading?.let { homeReadingCitation(it).first },
+        suggestionTopic = suggestedReading?.title?.takeIf { it.isNotBlank() && it != "Hadith" },
         readingTime = readingContext.timeOfDay,
     )
     val coverNightArtwork = day.skyPhase == com.starception.submission.core.images.PrayerSkyPhase.Fajr ||

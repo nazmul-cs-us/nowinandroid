@@ -9,12 +9,16 @@ enum FamilyCredentials {
         UserDefaults.standard.set(value, forKey: "familyDeviceID")
         return value
     }()
-    static func save(jid: String, password: String) {
-        guard let data = try? JSONSerialization.data(withJSONObject: ["jid": jid, "password": password]) else { return }
-        clear()
-        SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+    static func save(jid: String, password: String) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["jid": jid, "password": password]) else { return false }
+        let query = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+                     kSecAttrAccount: "current"] as CFDictionary
+        let update = SecItemUpdate(query, [kSecValueData: data] as CFDictionary)
+        if update == errSecSuccess { return true }
+        guard update == errSecItemNotFound else { return false }
+        return SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service,
                     kSecAttrAccount: "current", kSecValueData: data,
-                    kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary, nil)
+                    kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary, nil) == errSecSuccess
     }
     static func load() -> (String, String)? {
         var item: CFTypeRef?

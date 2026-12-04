@@ -46,6 +46,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.starception.submission.core.designsystem.animation.NiaPageMotion
 import com.starception.submission.shared.audio.QuranAudioPlayer
 import com.starception.submission.core.designsystem.animation.NiaMotion
 import com.starception.submission.shared.content.SharedContentStore
@@ -352,15 +353,14 @@ fun SharedNavHost(
                     else -> PrayerTimesRoute
                 },
             modifier = Modifier,
-            // iOS navigation choreography: bottom-tab switches use a
-            // Material fade-through (subtle scale + delayed fade), while every detail screen performs a
-            // UINavigationController-style horizontal push — the incoming
+            // Tab switches use the shared page morph. Detail navigation keeps
+            // the native-style horizontal push: the incoming
             // page slides in from the trailing edge on a no-bounce spring
             // (interruptible mid-flight), the outgoing page recedes a third
             // of the width with a gentle fade. Pop reverses the move.
             enterTransition = {
                 if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    fadeIn(tween(180))
+                    NiaPageMotion.enter()
                 } else {
                     slideInHorizontally(
                         animationSpec = iosPushSpring(),
@@ -370,7 +370,7 @@ fun SharedNavHost(
             },
             exitTransition = {
                 if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    fadeOut(tween(120))
+                    NiaPageMotion.exit()
                 } else {
                     slideOutHorizontally(
                         animationSpec = iosPushSpring(),
@@ -380,7 +380,7 @@ fun SharedNavHost(
             },
             popEnterTransition = {
                 if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    fadeIn(tween(180))
+                    NiaPageMotion.enter()
                 } else {
                     slideInHorizontally(
                         animationSpec = iosPushSpring(),
@@ -390,7 +390,7 @@ fun SharedNavHost(
             },
             popExitTransition = {
                 if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    fadeOut(tween(120))
+                    NiaPageMotion.exit()
                 } else {
                     slideOutHorizontally(
                         animationSpec = iosPushSpring(),

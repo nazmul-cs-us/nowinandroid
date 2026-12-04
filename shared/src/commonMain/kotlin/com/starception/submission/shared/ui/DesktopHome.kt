@@ -187,9 +187,9 @@ private fun DesktopHomeInsights(
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
                 )))
-                skyInformation.textFor(index)?.let { text ->
+                skyInformation.detailFor(index)?.let { detail ->
                     HomeCoverEngraving(
-                        text,
+                        detail,
                         modifier = Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 24.dp, end = 72.dp),
                         textAlign = TextAlign.Start,
                     )

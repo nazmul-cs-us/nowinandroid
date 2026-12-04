@@ -8,6 +8,12 @@ import com.starception.submission.core.designsystem.R as DesignSystemR
 import com.starception.submission.core.designsystem.theme.mainPageBackgroundBrush
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import com.starception.submission.core.designsystem.animation.NiaPageMotion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
@@ -110,8 +116,10 @@ fun FamilyScreen(viewModel: FamilyViewModel = hiltViewModel()) {
     val state by client.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
-    val light = MaterialTheme.colorScheme.background.luminance() > .5f
-    DisposableEffect(state.connected, state.reconnecting, state.chatPeer, light, view) {
+    val theme = MaterialTheme.colorScheme
+    val statusBackground = if (state.chatPeer == null) theme.primaryContainer else theme.surface
+    val light = statusBackground.luminance() > .5f
+    DisposableEffect(light, view) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<android.app.Activity>().firstOrNull()
         val window = activity?.window
@@ -123,7 +131,7 @@ fun FamilyScreen(viewModel: FamilyViewModel = hiltViewModel()) {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             window?.isNavigationBarContrastEnforced = false
         }
-        controller?.isAppearanceLightStatusBars = (!(state.connected || state.reconnecting) || state.chatPeer != null) && light
+        controller?.isAppearanceLightStatusBars = light
         onDispose {
             if (previous != null) controller?.isAppearanceLightStatusBars = previous
             if (android.os.Build.VERSION.SDK_INT >= 29 && previousContrast != null) {
@@ -163,9 +171,6 @@ private fun familyPalette(): FamilyPalette {
 }
 
 @Composable
-internal fun familyBrandColor(): Color = FamilyVisuals.forest
-
-@Composable
 internal fun FamilyScreenContent(state: FamilyUiState, actions: FamilyActions = FamilyActions(),
     initialAccount: String = "", initialPassword: String = "", suggestedPeer: String = "") {
     FamilyDesign {
@@ -186,8 +191,8 @@ private fun FamilyScreenBody(
     val presenceTime = rememberFamilyPresenceTime()
     val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val colors = familyPalette()
-    val brand = familyBrandColor()
-    val headerInk = Color.White
+    val brand = colors.header
+    val headerInk = colors.onHeader
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -236,9 +241,15 @@ private fun FamilyScreenBody(
             IconButton(onClick = { focusManager.clearFocus(); actions.exit() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to app", tint = headerInk)
             }
-            Text(if (!signedIn) "Family" else if (directory) "Contacts" else "Chats", Modifier.weight(1f),
-                color = headerInk, fontSize = if (signedIn) 26.sp else 24.sp,
-                fontWeight = if (signedIn) FontWeight.SemiBold else FontWeight.Medium)
+            AnimatedContent(
+                targetState = if (!signedIn) "Family" else if (directory) "Contacts" else "Chats",
+                modifier = Modifier.weight(1f),
+                transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
+                label = "Family section title",
+            ) { title ->
+                Text(title, color = headerInk, fontSize = if (signedIn) 26.sp else 24.sp,
+                    fontWeight = if (signedIn) FontWeight.SemiBold else FontWeight.Medium)
+            }
             if (signedIn) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Family menu", tint = headerInk) }
@@ -254,14 +265,14 @@ private fun FamilyScreenBody(
         }
         if (signedIn) {
             Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth().height(42.dp)
-                .background(Color.White.copy(alpha = .10f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(19.dp))
+                .background(headerInk.copy(alpha = .10f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, tint = headerInk.copy(alpha = .7f), modifier = Modifier.size(19.dp))
                 androidx.compose.foundation.text.BasicTextField(search, { search = it }, singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = headerInk, fontSize = 14.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(headerInk),
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp).semantics { contentDescription = "Search family" },
-                    decorationBox = { field -> Box { if (search.isEmpty()) Text("Search your family", color = Color.White.copy(alpha = .65f), fontSize = 14.sp); field() } })
-                if (search.isNotEmpty()) IconButton(onClick = { search = "" }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Close, "Close search", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                    decorationBox = { field -> Box { if (search.isEmpty()) Text("Search your family", color = headerInk.copy(alpha = .65f), fontSize = 14.sp); field() } })
+                if (search.isNotEmpty()) IconButton(onClick = { search = "" }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Close, "Close search", tint = headerInk, modifier = Modifier.size(16.dp)) }
             }
             if (family.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(family, key = { it.jid }) { member ->
@@ -333,10 +344,18 @@ private fun FamilyScreenBody(
                     }
                 } else {
                     item {
-                        if (invitations) Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Invitations", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
-                            TextButton(onClick = { invitations = !invitations }) {
-                                Text(if (invitations) "Back to chats" else if (requests.isEmpty()) "Invites" else "Invites · ${requests.size}", color = colors.accent, fontSize = 12.sp)
+                        AnimatedVisibility(
+                            visible = invitations,
+                            enter = NiaPageMotion.enter() + expandVertically(expandFrom = Alignment.Top),
+                            exit = NiaPageMotion.exit() + shrinkVertically(shrinkTowards = Alignment.Top),
+                        ) {
+                            Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(44.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("Invitations", Modifier.weight(1f), fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold, color = colors.ink)
+                                TextButton(onClick = { invitations = false }, enabled = invitations) {
+                                    Text("Back to chats", color = colors.accent, fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -381,7 +400,8 @@ private fun FamilyScreenBody(
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         summary.lastMessage?.let { Text(familyTime(it.createdAt), fontSize = 11.sp, color = colors.muted) }
                                         if (summary.unread > 0) Surface(
-                                            color = FamilyVisuals.peach, contentColor = FamilyVisuals.forest, shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer, shape = CircleShape,
                                             modifier = Modifier.semantics { contentDescription = "${summary.unread} unread messages" },
                                         ) {
                                             Text(summary.unread.coerceAtMost(99).toString(),
@@ -508,6 +528,7 @@ private fun FamilyField(value: String, changed: (String) -> Unit, placeholder: S
 
 @Composable
 private fun LandingIllustration(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.width(220.dp).fillMaxHeight()) {
             androidx.compose.foundation.Image(
@@ -517,14 +538,14 @@ private fun LandingIllustration(modifier: Modifier = Modifier) {
             )
             // Feature illustrations, not call buttons: sign-in is still required.
             Box(Modifier.align(Alignment.CenterStart).offset(x = (-8).dp, y = (-12).dp).size(56.dp)
-                .testTag("familyLandingVoiceIcon").background(FamilyVisuals.mint, CircleShape)
-                .border(4.dp, FamilyVisuals.forest, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Call, null, Modifier.size(25.dp), tint = FamilyVisuals.forest)
+                .testTag("familyLandingVoiceIcon").background(colors.secondaryContainer, CircleShape)
+                .border(4.dp, colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Call, null, Modifier.size(25.dp), tint = colors.onSecondaryContainer)
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp).size(56.dp)
-                .testTag("familyLandingVideoIcon").background(FamilyVisuals.peach, CircleShape)
-                .border(4.dp, FamilyVisuals.forest, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Videocam, null, Modifier.size(26.dp), tint = FamilyVisuals.forest)
+                .testTag("familyLandingVideoIcon").background(colors.tertiaryContainer, CircleShape)
+                .border(4.dp, colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Videocam, null, Modifier.size(26.dp), tint = colors.onTertiaryContainer)
             }
         }
     }

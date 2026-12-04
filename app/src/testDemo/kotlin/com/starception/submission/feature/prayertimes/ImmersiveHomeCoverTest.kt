@@ -276,10 +276,16 @@ class ImmersiveHomeCoverTest {
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         val midpoint = (viewport.top + viewport.bottom) / 2
         val insideCover = hasAnyAncestor(hasTestTag("home-cover-fixture"))
+        val followingFacts = listOf("Asr starts at 3:12 PM", "Next unmarked prayer · Asr", "الكهف",
+            "1630 km to the Kaaba", "Mercy and forgiveness")
         fixture.forEachIndexed { index, (label, detail, fact) ->
             compose.onNodeWithContentDescription("Show insight ${index + 1} of 5").performClick()
             val engraving = compose.onNode(insideCover and hasText(fact), useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
+            val secondLine = compose.onNode(insideCover and hasText(followingFacts[index]), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            assertTrue("$label supporting fact must follow the engraving in the upper half",
+                secondLine.top > engraving.bottom && secondLine.bottom < midpoint)
             val tileLabel = compose.onNode(insideCover and hasText(label), useUnmergedTree = true).getUnclippedBoundsInRoot()
             val information = compose.onNode(insideCover and hasText(detail), useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertTrue("$label preview must be visible in the upper half", engraving.bottom < midpoint)
@@ -492,10 +498,15 @@ private fun CoverTestScene(
                         readingSurahNumber = 18,
                         skyInformation = HomeCoverSkyInformation(
                             prayerTime = "Fajr began at 5:27 AM",
+                            nextPrayerTime = "Asr starts at 3:12 PM",
                             completedPrayers = 2,
+                            nextUnmarkedPrayer = "Asr",
                             revelationType = "Meccan",
+                            surahArabicName = "الكهف",
                             qiblaBearing = 258.0,
+                            qiblaDistanceKm = 1630.0,
                             suggestionSource = "Sahih al-Bukhari",
+                            suggestionTopic = "Mercy and forgiveness",
                         ),
                         onSelectionChanged = {},
                         onScrollPositionChanged = {

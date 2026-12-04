@@ -3476,9 +3476,17 @@ fun PrayerTimesScreen(
                 val coverNextPrayer = PrayerTimeHelpers.getNextPrayer(currentTime, prayerTimes)
                 val coverCurrentPrayerName = coverCurrentPrayer?.name?.let(::getPrayerDisplayName).orEmpty()
                 val coverNextPrayerName = coverNextPrayer?.first?.let(::getPrayerDisplayName).orEmpty()
-                val coverQiblaBearing = remember(prayerTimes?.location) {
-                    prayerTimes?.location?.takeIf { it.isValid() }?.let {
+                val coverLocation = prayerTimes?.location?.takeIf { it.isValid() }
+                val coverQiblaBearing = remember(coverLocation) {
+                    coverLocation?.let {
                         com.starception.submission.feature.prayertimes.utils.calculateQiblaDirection(it.latitude, it.longitude)
+                    }
+                }
+                val coverQiblaDistance = remember(coverLocation) {
+                    coverLocation?.let {
+                        val meters = FloatArray(1)
+                        android.location.Location.distanceBetween(it.latitude, it.longitude, 21.4225, 39.8262, meters)
+                        meters[0].toDouble() / 1_000
                     }
                 }
                 val headerFadeDistancePx = with(LocalDensity.current) { 96.dp.toPx() }
@@ -4301,6 +4309,9 @@ fun PrayerTimesScreen(
                                                 exit = fadeOut(tween(260)),
                                                 modifier = Modifier.matchParentSize(),
                                             ) {
+                                                val suggestedReading = generatedHomePages[
+                                                    homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
+                                                ]
                                                 ImmersiveHomeCover(
                                                     selectedPage = coverPage,
                                                     isDarkTheme = darkHome,
@@ -4316,15 +4327,23 @@ fun PrayerTimesScreen(
                                                     skyInformation = HomeCoverSkyInformation(
                                                         prayerTime = coverCurrentPrayer?.let {
                                                             "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"
-                                                        } ?: coverNextPrayer?.let {
+                                                        },
+                                                        nextPrayerTime = coverNextPrayer?.let {
                                                             "$coverNextPrayerName starts at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.first, prayerTimes)}"
                                                         },
                                                         completedPrayers = prayedCount,
+                                                        nextUnmarkedPrayer = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
+                                                            .firstOrNull { name -> prayedPrayersToday.none { it.equals(name, ignoreCase = true) } }
+                                                            ?.let(::getPrayerDisplayName),
                                                         revelationType = coverReading.revelationType,
+                                                        surahArabicName = coverReading.nameArabic,
                                                         qiblaBearing = coverQiblaBearing,
-                                                        suggestionSource = generatedHomePages[
-                                                            homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
-                                                        ]?.let(::homeReflectionSourceLabel),
+                                                        qiblaDistanceKm = coverQiblaDistance,
+                                                        suggestionSource = suggestedReading?.let { candidate ->
+                                                            (candidate.target as? NowNudgeKnowledgeTarget.Hadith)?.collectionName
+                                                                ?: homeReflectionSourceLabel(candidate)
+                                                        },
+                                                        suggestionTopic = suggestedReading?.topic?.takeIf(String::isNotBlank),
                                                         readingTime = latestExpandedKnowledgeContext.homeReadingTime,
                                                     ),
                                                     onOpen = { page ->

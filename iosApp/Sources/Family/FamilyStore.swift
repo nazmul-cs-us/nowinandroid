@@ -153,6 +153,7 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
     func restoreSavedSession() {
         guard recovery == nil, foreground, restorePolicy.canRestore(connected: connected, busy: busy),
               let saved = FamilyCredentials.load() else { return }
+        reconnecting = true
         let epoch = recoveryEpoch
         recovery = Task { [weak self] in
             guard let self else { return }
@@ -212,7 +213,7 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
             chatPeer = previousPeer; chatDraft = previousDraft; messages = previousMessages; retryMessage = previousRetry; nextBefore = previousBefore; reconnecting = true
         }
         me = jid; busy = true; self.password = password; registering = createAccount; message = nil
-        pendingCredential = (jid, password)
+        pendingCredential = restoring ? nil : (jid, password)
         let socket = XMPPStream()
         socket.myJID = XMPPJID(string: jid + "/ios-" + FamilyCredentials.deviceID + "-" + String(UUID().uuidString.prefix(8)))
         socket.hostName = Self.domain; socket.hostPort = UInt16(FamilyEndpoint().port)
@@ -699,7 +700,9 @@ extension FamilyStore: XMPPStreamDelegate {
         Task { @MainActor in
             guard sender === stream else { return }
             password = nil; registering = false; accountJustCreated = false; connected = true; busy = false; reconnecting = false; message = nil
-            if let saved = pendingCredential { FamilyCredentials.save(jid: saved.0, password: saved.1) }
+            if let saved = pendingCredential, !FamilyCredentials.save(jid: saved.0, password: saved.1) {
+                message = "Family is connected for now. This device could not save your sign-in for next time."
+            }
             pendingCredential = nil
             registerPushToken()
             sender.send(XMPPPresence())
@@ -721,7 +724,13 @@ extension FamilyStore: XMPPStreamDelegate {
         }
     }
     nonisolated func xmppStream(_ sender: XMPPStream, didNotAuthenticate error: DDXMLElement) {
-        Task { @MainActor in if sender === stream { restorePolicy.authenticationRejected(); lost(accountJustCreated ? "Account created. Sign in with your new username and password." : "Could not sign in. Check your family account and password.") } }
+        let temporary = !error.elements(forLocalName: "temporary-auth-failure", uri: "urn:ietf:params:xml:ns:xmpp-sasl").isEmpty
+        Task { @MainActor in
+            guard sender === stream else { return }
+            if !temporary { restorePolicy.authenticationRejected() }
+            lost(temporary ? "Family sign-in is temporarily unavailable. Try again shortly." :
+                accountJustCreated ? "Account created. Sign in with your new username and password." : "Could not sign in. Check your family account and password.")
+        }
     }
     nonisolated func xmppStreamDidDisconnect(_ sender: XMPPStream, withError error: Error?) {
         Task { @MainActor in if sender === stream { lost(connected ? "Family connection closed. Sign in again before calling." : "Could not connect securely to the family server. Check the device clock, certificate and firewall access on TCP 5222.") } }

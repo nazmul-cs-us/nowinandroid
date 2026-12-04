@@ -31,6 +31,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.NavBackStackEntry
 import com.starception.submission.MainActivityViewModel
 import com.starception.submission.R
+import com.starception.submission.core.designsystem.animation.NiaPageMotion
 import com.starception.submission.core.designsystem.animation.NiaTransitions
 import com.starception.submission.core.qurandatabase.QuranRepository
 import com.starception.submission.feature.course.navigation.courseScreen
@@ -310,28 +311,28 @@ fun NiaNavHost(
             modifier = modifier,
             enterTransition = {
                 if (initialState.isTopLevelRoute() && targetState.isTopLevelRoute()) {
-                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))
+                    NiaPageMotion.enter()
                 } else {
                     NiaTransitions.detailEnter()
                 }
             },
             exitTransition = {
                 if (initialState.isTopLevelRoute() && targetState.isTopLevelRoute()) {
-                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                    NiaPageMotion.exit()
                 } else {
                     NiaTransitions.detailExit()
                 }
             },
             popEnterTransition = {
                 if (initialState.isTopLevelRoute() && targetState.isTopLevelRoute()) {
-                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))
+                    NiaPageMotion.enter()
                 } else {
                     NiaTransitions.detailPopEnter()
                 }
             },
             popExitTransition = {
                 if (initialState.isTopLevelRoute() && targetState.isTopLevelRoute()) {
-                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                    NiaPageMotion.exit()
                 } else {
                     NiaTransitions.detailPopExit()
                 }

@@ -144,7 +144,9 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
         val epoch = restoreEpoch
         restoreJob = scope.launch {
             val saved = withContext(Dispatchers.IO) { credentials.load() }
+            if (!foreground || epoch != restoreEpoch || !restorePolicy.canRestore(mutable.value.connected, mutable.value.busy)) return@launch
             if (saved == null) { mutable.value = mutable.value.copy(reconnecting = false); return@launch }
+            mutable.value = mutable.value.copy(reconnecting = true)
             var attempt = 0
             while (isActive && foreground && epoch == restoreEpoch && restorePolicy.canRestore(mutable.value.connected, mutable.value.busy)) {
                 if (attempt > 0) delay(restorePolicy.retryDelayMillis(attempt - 1))
@@ -269,8 +271,8 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
             signInPhase = "local-session"
             connection = socket
             mutable.value = mutable.value.copy(connected = true, busy = false, reconnecting = false, error = null)
-            runCatching { credentials.save(jid, password) }.onFailure {
-                mutable.value = mutable.value.copy(error = "Could not securely save sign-in. Background calling is unavailable.")
+            if (!restoring) runCatching { credentials.save(jid, password) }.onFailure {
+                mutable.value = mutable.value.copy(error = "Family is connected for now. This device could not save your sign-in for next time.")
             }
             registerPushToken()
             refresh()
@@ -286,14 +288,21 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
             }
         } catch (e: Exception) {
             // Never log exception messages/stanzas: they can contain account or authentication data.
-            val types = generateSequence<Throwable>(e) { it.cause }.take(8).joinToString(" > ") { it.javaClass.simpleName }
+            val causes = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+            val types = causes.joinToString(" > ") { it.javaClass.simpleName }
             android.util.Log.w("FamilyConnection", "Sign-in failed at $signInPhase: $types")
             if (token == generation) {
-                if (generateSequence<Throwable>(e) { it.cause }.take(8).any { it is org.jivesoftware.smack.sasl.SASLErrorException })
+                val authError = causes.filterIsInstance<org.jivesoftware.smack.sasl.SASLErrorException>()
+                    .firstOrNull()?.getSASLFailure()?.getSASLError()
+                val temporaryAuthFailure = authError == org.jivesoftware.smack.sasl.SASLError.temporary_auth_failure
+                if (authError != null && !temporaryAuthFailure) {
                     restorePolicy.authenticationRejected()
+                }
+                val errorMessage = if (temporaryAuthFailure) "Family sign-in is temporarily unavailable. Try again shortly."
+                    else signInError(e)
                 generation++
                 mutable.value = mutable.value.copy(busy = false, connected = false,
-                    serviceReady = false, reconnecting = restoring && restorePolicy.canRestore(false, false), error = signInError(e))
+                    serviceReady = false, reconnecting = restoring && restorePolicy.canRestore(false, false), error = errorMessage)
             }
             withContext(Dispatchers.IO) { runCatching { attemptedSocket?.disconnect() } }
             if (e is CancellationException) throw e

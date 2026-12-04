@@ -261,9 +261,9 @@ internal fun ImmersiveHomeCover(
                     alpha = homeCoverCopyOpacity(offset)
                 }
                 .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
-            skyInformation.textFor(page)?.let { text ->
+            skyInformation.detailFor(page)?.let { detail ->
                 HomeCoverEngraving(
-                    text = text,
+                    detail = detail,
                     modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
                         .then(swipeLayer).padding(start = 32.dp, end = 32.dp, top = informationTop),
                 )
