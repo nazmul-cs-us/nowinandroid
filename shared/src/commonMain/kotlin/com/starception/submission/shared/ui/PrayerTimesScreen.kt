@@ -18,6 +18,7 @@ package com.starception.submission.shared.ui
 
 import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
+import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.feature.prayertimes.homeHeaderLocation
 import com.starception.submission.feature.prayertimes.HomeHeaderDetail
 import com.starception.submission.feature.prayertimes.HomeHeaderDetailKind
@@ -333,6 +334,24 @@ fun PrayerTimesScreen(
     val coverReadingSurah = remember(today) {
         com.starception.submission.feature.quran.dailyReading(today)
     }
+    val coverPrayerSlot = day.slots.firstOrNull { it.name == (day.currentPrayer ?: day.nextPrayer) }
+    val coverQiblaBearing = remember(hasVerifiedLocation, latitude, longitude) {
+        if (hasVerifiedLocation && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
+            com.starception.submission.shared.qibla.qiblaBearing(latitude, longitude)
+        } else null
+    }
+    val coverSkyInformation = HomeCoverSkyInformation(
+        prayerTime = coverPrayerSlot?.let { slot ->
+            val name = if (slot.name == "Dhuhr" && day.isFriday) "Jumu'ah" else slot.name
+            val action = if (slot.name == day.currentPrayer) "began" else "starts"
+            "$name $action at ${slot.display}"
+        },
+        completedPrayers = salah.completedCount,
+        revelationType = coverReadingSurah.revelationType,
+        qiblaBearing = coverQiblaBearing,
+        suggestionSource = HomePageReflections.cards[4]?.let { homeReadingCitation(it).first },
+        readingTime = readingContext.timeOfDay,
+    )
     val coverNightArtwork = day.skyPhase == com.starception.submission.core.images.PrayerSkyPhase.Fajr ||
         day.skyPhase == com.starception.submission.core.images.PrayerSkyPhase.Isha
     val contentStore = remember { SharedContentStore() }
@@ -879,6 +898,7 @@ fun PrayerTimesScreen(
                                       DesktopHome(
                                           page = coverPage,
                                           onPageChange = { coverPage = it },
+                                          skyInformation = coverSkyInformation,
                                           currentPrayer = day.currentPrayer.orEmpty(),
                                           nextPrayer = day.nextPrayer.orEmpty(),
                                           countdown = day.countdown,
@@ -1061,6 +1081,7 @@ fun PrayerTimesScreen(
                                               readingSurahName = coverReadingSurah.nameEnglish,
                                               readingSurahNumber = coverReadingSurah.number,
                                               onSelectionChanged = { coverPage = it },
+                                              skyInformation = coverSkyInformation,
                                               onScrollPositionChanged = {
                                                   coverScrollPosition.floatValue = it
                                               },

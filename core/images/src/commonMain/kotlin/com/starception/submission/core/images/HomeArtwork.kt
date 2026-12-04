@@ -58,17 +58,17 @@ private fun generatedNatureArtwork(title: String, image: DrawableResource) = Hom
     licenseUrl = "",
 )
 
-private val qiblaDuneArtwork = generatedNatureArtwork("Sand dunes at sunset", Res.drawable.home_cover_qibla_dunes)
+private val qiblaDesertArtwork = generatedNatureArtwork("Sandstone desert at dawn", Res.drawable.home_cover_qibla_dunes)
 
 private val bundledNatureArtwork = listOf(
     generatedNatureArtwork("Mountain lake at sunrise", Res.drawable.home_cover_prayer_sunrise_lake),
     generatedNatureArtwork("Misty pine hillside", Res.drawable.home_cover_salah_misty_pines),
     generatedNatureArtwork("Forest reflected in a lake", Res.drawable.home_cover_reading_forest_lake),
-    qiblaDuneArtwork,
+    qiblaDesertArtwork,
     generatedNatureArtwork("Winding road into misty mountains", Res.drawable.home_cover_suggestion_mountain_road),
 )
 
-fun fixedHomeArtwork(page: Int): HomeArtwork? = qiblaDuneArtwork.takeIf { page == 3 }
+fun fixedHomeArtwork(page: Int): HomeArtwork? = qiblaDesertArtwork.takeIf { page == 3 }
 
 @Composable
 fun currentHomeArtwork(page: Int, useNightArtwork: Boolean = false): DrawableResource {

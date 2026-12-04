@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -216,6 +217,7 @@ internal fun ImmersiveHomeCover(
     readingSurahNumber: Int = 0,
     onSelectionChanged: (Int) -> Unit,
     onScrollPositionChanged: (Float) -> Unit = {},
+    skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -239,42 +241,41 @@ internal fun ImmersiveHomeCover(
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
-        // Keep the copy on the water/floor, below the focal artwork. The page
-        // dots share Prayer Now's baseline on every page so neither the copy
-        // nor the dots jump while swiping between cover pages.
         val indicatorBottom = maxHeight * .012f
-        // Keep the captions in one stationary layer so the pager's recycling
-        // and placement cannot hide the incoming text partway through a swipe.
+        val informationTop = (maxHeight * .24f).coerceIn(68.dp, 152.dp)
+        val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
+        // Keep the text outside the recycled pager pages so it crossfades during the drag.
         repeat(5) { page ->
-            // Every cover keeps its copy on the same water/floor baseline as
-            // Prayer Now so the eyebrow does not jump while swiping pages.
-            val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
-            val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
-            val ink = if (useLightText) Color.White else Color(0xFF211C2B)
-            val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
             val (eyebrow, title, detail) = homeCoverCopy(
                 page, currentPrayerName, nextPrayerName, nextPrayerCountdown,
                 readingSurahName, readingSurahNumber,
             )
+            val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
+            val ink = if (useLightText) Color.White else Color(0xFF211C2B)
+            val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
+            val swipeLayer = Modifier
+                .graphicsLayer {
+                    val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
+                    translationX = -offset * 16.dp.toPx() * swipeDirection
+                    translationY = abs(offset) * 8.dp.toPx()
+                    alpha = homeCoverCopyOpacity(offset)
+                }
+                .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
+            skyInformation.textFor(page)?.let { text ->
+                HomeCoverEngraving(
+                    text = text,
+                    modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                        .then(swipeLayer).padding(start = 32.dp, end = 32.dp, top = informationTop),
+                )
+            }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .graphicsLayer {
-                        val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
-                        translationX = -offset * 16.dp.toPx() * swipeDirection
-                        translationY = abs(offset) * 8.dp.toPx()
-                        alpha = homeCoverCopyOpacity(offset)
-                    }
-                    .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
+                    .then(swipeLayer)
                     .padding(start = 32.dp, end = 32.dp, bottom = copyBottom),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    eyebrow,
-                    color = secondaryInk,
-                    style = HomeTypography.eyebrow,
-                    fontWeight = FontWeight.Medium,
-                )
+                Text(eyebrow, color = secondaryInk, style = HomeTypography.eyebrow, fontWeight = FontWeight.Medium)
                 Text(
                     title,
                     color = ink,

@@ -3472,17 +3472,15 @@ fun PrayerTimesScreen(
                         ),
                     )
                 }
-                val coverCurrentPrayerName = prayerTimes
-                    ?.getActualPrayers(currentTime)
-                    ?.firstOrNull { it.isCurrently }
-                    ?.name
-                    ?.let(::getPrayerDisplayName)
-                    .orEmpty()
-                val coverNextPrayerName = PrayerTimeHelpers
-                    .getNextPrayer(currentTime, prayerTimes)
-                    ?.first
-                    ?.let(::getPrayerDisplayName)
-                    .orEmpty()
+                val coverCurrentPrayer = prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }
+                val coverNextPrayer = PrayerTimeHelpers.getNextPrayer(currentTime, prayerTimes)
+                val coverCurrentPrayerName = coverCurrentPrayer?.name?.let(::getPrayerDisplayName).orEmpty()
+                val coverNextPrayerName = coverNextPrayer?.first?.let(::getPrayerDisplayName).orEmpty()
+                val coverQiblaBearing = remember(prayerTimes?.location) {
+                    prayerTimes?.location?.takeIf { it.isValid() }?.let {
+                        com.starception.submission.feature.prayertimes.utils.calculateQiblaDirection(it.latitude, it.longitude)
+                    }
+                }
                 val headerFadeDistancePx = with(LocalDensity.current) { 96.dp.toPx() }
                 val statusDensity = LocalDensity.current
                 val coverUsesLightText = homeCoverHeaderUsesLightText(coverPage, prayerArtworkNight)
@@ -4315,6 +4313,20 @@ fun PrayerTimesScreen(
                                                  readingSurahNumber = coverReading.number,
                                                  onSelectionChanged = { coverPage = it },
                                                     onScrollPositionChanged = { coverScrollPosition.floatValue = it },
+                                                    skyInformation = HomeCoverSkyInformation(
+                                                        prayerTime = coverCurrentPrayer?.let {
+                                                            "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"
+                                                        } ?: coverNextPrayer?.let {
+                                                            "$coverNextPrayerName starts at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.first, prayerTimes)}"
+                                                        },
+                                                        completedPrayers = prayedCount,
+                                                        revelationType = coverReading.revelationType,
+                                                        qiblaBearing = coverQiblaBearing,
+                                                        suggestionSource = generatedHomePages[
+                                                            homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
+                                                        ]?.let(::homeReflectionSourceLabel),
+                                                        readingTime = latestExpandedKnowledgeContext.homeReadingTime,
+                                                    ),
                                                     onOpen = { page ->
                                                         coverPage = page
                                                         feedPageRequest = page to ((feedPageRequest?.second ?: 0) + 1)

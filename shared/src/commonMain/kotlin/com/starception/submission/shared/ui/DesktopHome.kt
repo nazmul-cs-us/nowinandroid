@@ -27,8 +27,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.starception.submission.feature.prayertimes.HomeCoverEngraving
+import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.feature.prayertimes.wobble.AlertPhase
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
 import kotlinx.coroutines.launch
@@ -45,6 +48,7 @@ internal val LocalDesktopGlassRenderer = staticCompositionLocalOf<DesktopGlassRe
 internal fun DesktopHome(
     page: Int,
     onPageChange: (Int) -> Unit,
+    skyInformation: HomeCoverSkyInformation,
     currentPrayer: String,
     nextPrayer: String,
     countdown: String,
@@ -101,7 +105,7 @@ internal fun DesktopHome(
             }
             val insights: @Composable () -> Unit = {
                 DesktopHomeInsights(
-                    page, onPageChange, currentPrayer, nextPrayer, countdown, prayerAlert,
+                    page, onPageChange, skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert,
                     readingSurah, readingSurahNumber, useNightArtwork, heroHeight, onOpenInsight, onOpenQibla,
                 )
                 location()
@@ -136,6 +140,7 @@ internal fun DesktopHome(
 private fun DesktopHomeInsights(
     page: Int,
     onPageChange: (Int) -> Unit,
+    skyInformation: HomeCoverSkyInformation,
     currentPrayer: String,
     nextPrayer: String,
     countdown: String,
@@ -182,6 +187,13 @@ private fun DesktopHomeInsights(
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
                 )))
+                skyInformation.textFor(index)?.let { text ->
+                    HomeCoverEngraving(
+                        text,
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 24.dp, end = 72.dp),
+                        textAlign = TextAlign.Start,
+                    )
+                }
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(22.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),

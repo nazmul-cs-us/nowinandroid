@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.State
@@ -35,6 +38,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,7 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import com.starception.submission.feature.prayertimes.HomeCoverEngraving
+import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.core.images.resources.Res
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -212,6 +219,7 @@ internal fun ImmersiveHomeCover(
     readingSurahNumber: Int = 0,
     onSelectionChanged: (Int) -> Unit,
     onScrollPositionChanged: (Float) -> Unit = {},
+    skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -233,67 +241,67 @@ internal fun ImmersiveHomeCover(
             (pagerState.currentPage + pagerState.currentPageOffsetFraction) % 5f
         }.collect(onScrollPositionChanged)
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Keep the copy on the water/floor, below the focal artwork. The page
-        // dots share Prayer Now's baseline on every page so neither the copy
-        // nor the dots jump while swiping between cover pages.
+    val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
+    val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .012f
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { absolutePage ->
-            val page = absolutePage % 5
-            // Every cover keeps its copy on the same water/floor baseline as
-            // Prayer Now so the eyebrow does not jump while swiping pages.
-            val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
-            val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
-            val ink = if (useLightText) Color.White else Color(0xFF211C2B)
-            val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
+        val informationTop = (maxHeight * .24f).coerceIn(68.dp, 152.dp)
+        val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
+        // Keep the text outside the recycled pager pages so it crossfades during the drag.
+        repeat(5) { page ->
             val (eyebrow, title, detail) = homeCoverCopy(
                 page, currentPrayerName, nextPrayerName, nextPrayerCountdown,
                 readingSurahName, readingSurahNumber,
             )
-            val pageOffset = pagerState.currentPage - absolutePage + pagerState.currentPageOffsetFraction
-            Box(Modifier.fillMaxSize().clickable { onOpen(page) }) {
-                Column(
-                    Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
-                        // Counter the pager's full-width travel. Copy drifts
-                        // only a few pixels and fades before the next arrives.
-                        .graphicsLayer {
-                            val offset = pagerState.currentPage - absolutePage + pagerState.currentPageOffsetFraction
-                            translationX = offset * (size.width - 16.dp.toPx())
-                            translationY = abs(offset) * 8.dp.toPx()
-                            alpha = homeCoverCopyOpacity(offset)
-                        }
-                        .then(if (abs(pageOffset) >= .5f) Modifier.clearAndSetSemantics { } else Modifier)
-                        .padding(start = 32.dp, end = 32.dp, bottom = copyBottom),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
+            val ink = if (useLightText) Color.White else Color(0xFF211C2B)
+            val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
+            val swipeLayer = Modifier
+                .graphicsLayer {
+                    val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
+                    translationX = -offset * 16.dp.toPx() * swipeDirection
+                    translationY = abs(offset) * 8.dp.toPx()
+                    alpha = homeCoverCopyOpacity(offset)
+                }
+                .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
+            skyInformation.textFor(page)?.let { text ->
+                HomeCoverEngraving(
+                    text = text,
+                    modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                        .then(swipeLayer).padding(start = 32.dp, end = 32.dp, top = informationTop),
+                )
+            }
+            Column(
+                Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
+                    .then(swipeLayer)
+                    .padding(start = 32.dp, end = 32.dp, bottom = copyBottom),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(eyebrow, color = secondaryInk, style = HomeTypography.eyebrow, fontWeight = FontWeight.Medium)
+                Text(
+                    title,
+                    color = ink,
+                    style = HomeTypography.hero,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detail.isNotBlank()) {
                     Text(
-                        eyebrow,
+                        detail,
                         color = secondaryInk,
-                        style = HomeTypography.eyebrow,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        title,
-                        color = ink,
-                        style = HomeTypography.hero,
+                        style = HomeTypography.body,
                         textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (detail.isNotBlank()) {
-                        Text(
-                            detail,
-                            color = secondaryInk,
-                            style = HomeTypography.body,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
+        }
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize())
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = indicatorBottom),

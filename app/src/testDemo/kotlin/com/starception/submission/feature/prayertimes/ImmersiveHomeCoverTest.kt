@@ -29,6 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -260,6 +264,29 @@ class ImmersiveHomeCoverTest {
         assertEquals(listOf(0, 1, 2, 3, 4), openedPages)
     }
 
+    @Test fun eachCoverShowsADistinctEngravingAboveItsOriginalCopy() {
+        compose.setContent { CoverTestScene(dark = true, onOpen = {}) }
+        val fixture = listOf(
+            Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Fajr began at 5:27 AM"),
+            Triple("TODAY'S SALAH", "Read a narration for this prayer", "2 of 5 prayers completed today"),
+            Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Meccan revelation"),
+            Triple("QIBLA DIRECTION", "Live compass toward Makkah", "Qibla bearing 258° from true north"),
+            Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Reading from Sahih al-Bukhari"),
+        )
+        val viewport = compose.onRoot().getUnclippedBoundsInRoot()
+        val midpoint = (viewport.top + viewport.bottom) / 2
+        val insideCover = hasAnyAncestor(hasTestTag("home-cover-fixture"))
+        fixture.forEachIndexed { index, (label, detail, fact) ->
+            compose.onNodeWithContentDescription("Show insight ${index + 1} of 5").performClick()
+            val engraving = compose.onNode(insideCover and hasText(fact), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+            val tileLabel = compose.onNode(insideCover and hasText(label), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val information = compose.onNode(insideCover and hasText(detail), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue("$label preview must be visible in the upper half", engraving.bottom < midpoint)
+            assertTrue("$label must stay with the lower copy", tileLabel.top > midpoint && tileLabel.bottom < information.top)
+        }
+    }
+
     @Test fun everySwipedCoverKeepsItsPortraitSubjectVisible() {
         compose.setContent { CoverTestScene(dark = true, onOpen = {}) }
         val pages = listOf(
@@ -334,7 +361,8 @@ class ImmersiveHomeCoverTest {
         assertTrue("Reflection should receive the in-flight cover position",
             dragPositions.any { it > .1f && it < .9f })
         assertEquals(1, selectedPage.intValue)
-        compose.onNodeWithText("What will you carry into your next prayer?").fetchSemanticsNode()
+        compose.onNode(hasAnyAncestor(hasTestTag("homeReflectionSwipeArea")) and
+            hasText("What will you carry into your next prayer?"), useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithContentDescription("Expand home options").performScrollTo().performClick()
         compose.onNodeWithText("Prayer now").fetchSemanticsNode()
     }
@@ -452,7 +480,7 @@ private fun CoverTestScene(
                 isExpanded = false,
             )
             Column(Modifier.fillMaxSize().padding(top = 80.dp, start = 24.dp, end = 24.dp)) {
-                Box(Modifier.requiredWidth(393.dp).height(588.dp)) {
+                Box(Modifier.requiredWidth(393.dp).height(588.dp).testTag("home-cover-fixture")) {
                     ImmersiveHomeCover(
                         selectedPage = 0,
                         isDarkTheme = dark,
@@ -462,6 +490,13 @@ private fun CoverTestScene(
                         currentPrayerName = "Fajr",
                         readingSurahName = "Al-Kahf",
                         readingSurahNumber = 18,
+                        skyInformation = HomeCoverSkyInformation(
+                            prayerTime = "Fajr began at 5:27 AM",
+                            completedPrayers = 2,
+                            revelationType = "Meccan",
+                            qiblaBearing = 258.0,
+                            suggestionSource = "Sahih al-Bukhari",
+                        ),
                         onSelectionChanged = {},
                         onScrollPositionChanged = {
                             position.floatValue = it
