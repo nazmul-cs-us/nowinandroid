@@ -1095,7 +1095,12 @@ struct NativePrayerTabsView: View {
     }
 
     private var moreTab: some View {
-        MorePrayerTabsView(path: $morePath, onSelectTab: selectContentTab, hideNativeTabBar: usesPhoneDock || usesDesktopNavigation)
+        MorePrayerTabsView(
+            path: $morePath,
+            onSelectTab: selectContentTab,
+            hideNativeTabBar: usesPhoneDock || usesDesktopNavigation,
+            fullScreenDestinations: destinationChrome
+        )
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
     }
 
@@ -1283,6 +1288,7 @@ private struct MorePrayerTabsView: View {
     @Binding var path: [Int]
     let onSelectTab: (Int) -> Void
     let hideNativeTabBar: Bool
+    let fullScreenDestinations: [Int: Bool]
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -1301,9 +1307,12 @@ private struct MorePrayerTabsView: View {
             }
             .navigationTitle("More")
             .navigationDestination(for: Int.self) { index in
+                let isFullScreen = fullScreenDestinations[index] == true
                 ComposePrayerTimesTabView(tabIndex: index, onSelectTab: onSelectTab)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                    .ignoresSafeArea(.container, edges: isFullScreen ? .vertical : .bottom)
                     .toolbar(hideNativeTabBar ? .hidden : .automatic, for: .tabBar)
+                    // Detail screens inside Compose supply their own Back button.
+                    .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
                     .navigationBarTitleDisplayMode(.inline)
             }
         }

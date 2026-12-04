@@ -3,7 +3,6 @@ package com.starception.submission.core.images
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ArtworkThemeConsistencyTest {
@@ -11,7 +10,7 @@ class ArtworkThemeConsistencyTest {
         for (page in 0..4) {
             assertEquals(HomeArtworkSubject.CALM_NATURE, bundledHomeArtwork(page, ArtworkTheme.NATURE)?.subject)
             assertNotEquals(HomeArtworkSubject.CALM_NATURE, bundledHomeArtwork(page, ArtworkTheme.ISLAMIC)?.subject)
-            assertNull(bundledHomeArtwork(page, ArtworkTheme.SPACE))
+            assertEquals(HomeArtworkSubject.SPACE, bundledHomeArtwork(page, ArtworkTheme.SPACE)?.subject)
         }
     }
 

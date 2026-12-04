@@ -118,6 +118,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -182,6 +183,8 @@ import io.github.alexzhirkevich.cupertino.CupertinoButtonDefaults.plainButtonCol
 import io.github.alexzhirkevich.cupertino.adaptive.AdaptiveWidget
 import io.github.alexzhirkevich.cupertino.adaptive.ExperimentalAdaptiveApi
 import io.github.alexzhirkevich.cupertino.theme.CupertinoTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.painterResource
 import com.starception.submission.core.designsystem.component.PrayerTileContent
@@ -584,11 +587,28 @@ fun PrayerTimesScreen(
                 }
 
                 LaunchedEffect(coverPage, today) {
-                    androidx.compose.runtime.snapshotFlow { homePortraitScroll.value to homePortraitScroll.maxValue }
-                        .collect { (offset, maximum) ->
-                            if (offset > 0) HomePageReflections.prepareReadings(today, coverPage,
-                                more = maximum > 0 && maximum - offset < 360)
+                    suspend fun awaitReadingIdle() {
+                        do {
+                            snapshotFlow { !homePortraitScroll.isScrollInProgress }.first { it }
+                            delay(100)
+                        } while (homePortraitScroll.isScrollInProgress)
+                    }
+
+                    snapshotFlow {
+                        homePortraitScroll.value.takeIf { !homePortraitScroll.isScrollInProgress }
+                    }.collect { offset ->
+                        if (offset == null || offset == 0) return@collect
+                        awaitReadingIdle()
+                        val settledOffset = homePortraitScroll.value
+                        if (settledOffset > 0) {
+                            HomePageReflections.prepareReadings(
+                                today,
+                                coverPage,
+                                more = homePortraitScroll.maxValue - settledOffset < 360,
+                                awaitIdle = ::awaitReadingIdle,
+                            )
                         }
+                    }
                 }
                 val homeCoverHeightPx = remember { mutableIntStateOf(0) }
                 val backdropTopInWindow = remember { mutableFloatStateOf(0f) }
@@ -835,8 +855,7 @@ fun PrayerTimesScreen(
                                   // Captured for the scrolling column below: its content
                                   // lambda leaves the BoxWithConstraints receiver scope.
                                   val phoneViewportWidth = maxWidth - windowLayout.gutter.dp * 2
-                                  val readingListWidth = if (maxWidth < 600.dp) maxWidth
-                                      else minOf(maxWidth, windowLayout.contentWidth.dp + 32.dp)
+                                  val readingListWidth = minOf(maxWidth, windowLayout.contentWidth.dp + 32.dp)
                                   val feedScheme = androidx.compose.material3.darkColorScheme(
                                       primary = MaterialTheme.colorScheme.primaryContainer,
                                       background = homeFeed.background,
@@ -956,14 +975,11 @@ fun PrayerTimesScreen(
                                       )
                                   }
 
-                                  val bannerFeedGap = if (showHomeCover)
-                                      (syncState.heldContentInsetNetTop * .4f).coerceAtMost(12.dp) else 0.dp
                                   val minimumFeedHeight = if (showHomeCover && revealAtNavigation)
-                                      (maxHeight - bannerFeedGap).coerceAtLeast(0.dp) else 0.dp
+                                      maxHeight else 0.dp
                                   Column(
                                       modifier = Modifier.fillMaxSize()
                                           .testTag("home-artwork-feed")
-                                          .padding(top = bannerFeedGap)
                                           .clipToBounds()
                                           .then(if (revealAtNavigation) Modifier.homeNavigationReveal(homeFeed.background, bottomNavigationClearance) else Modifier)
                                           .onGloballyPositioned { prayerViewportTopInWindow = it.positionInWindow().y }
@@ -1106,7 +1122,9 @@ fun PrayerTimesScreen(
                                         // Keep location in normal flow directly below
                                         // the reduced schedule while resizing.
                                         AnimatedVisibility(
-                                            modifier = Modifier.width(windowLayout.contentWidth.dp).onSizeChanged {
+                                            modifier = Modifier.requiredWidth(
+                                                if (usesArtworkHome) readingListWidth else windowLayout.contentWidth.dp,
+                                            ).onSizeChanged {
                                                 phoneLocationHeight = with(phoneDensity) { it.height.toDp() }
                                             },
                                             visible = usesArtworkHome || !collapseLocation,

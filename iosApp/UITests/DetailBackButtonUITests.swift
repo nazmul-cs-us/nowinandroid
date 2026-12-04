@@ -35,4 +35,87 @@ final class DetailBackButtonUITests: XCTestCase {
     func testBukhariHadithBackPopsToHome() {
         assertBackPopsHome(launchArguments: ["--start-bukhari=1"], screen: "Bukhari hadith detail")
     }
+
+    private func openInterestsOnPhone() throws {
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--start-home"]
+        app.launch()
+        guard app.windows.firstMatch.frame.width < 600 else {
+            throw XCTSkip("Run this navigation check on an iPhone.")
+        }
+
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 15), app.debugDescription)
+        more.tap()
+
+        let interests = app.buttons["Interests"]
+        XCTAssertTrue(interests.waitForExistence(timeout: 10))
+        interests.tap()
+    }
+
+    func testTopicDetailUsesOnlyItsOwnBackButton() throws {
+        try openInterestsOnPhone()
+        let topic = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Holy Quran topic"))
+            .firstMatch
+        let outerBar = app.navigationBars.firstMatch
+        XCTAssertTrue(topic.waitForExistence(timeout: 20))
+        XCTAssertTrue(outerBar.exists)
+        topic.tap()
+
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertTrue(outerBar.waitForNonExistence(timeout: 10))
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Interests topic with one Back button"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        back.tap()
+        XCTAssertTrue(outerBar.waitForExistence(timeout: 10))
+        XCTAssertTrue(topic.waitForExistence(timeout: 10))
+    }
+
+    func testShamayelTopicOpensHadithBooks() throws {
+        try openInterestsOnPhone()
+        let topic = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Shamai"))
+            .firstMatch
+        for _ in 0..<5 {
+            if topic.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(topic.isHittable, app.debugDescription)
+        topic.tap()
+
+        let firstBook = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Physical Description of Rasoolullah"))
+            .firstMatch
+        XCTAssertTrue(firstBook.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(firstBook.label.contains("Book 1 · 11 hadiths"))
+        XCTAssertFalse(app.staticTexts["Dua 🤲"].exists)
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Shamayel topic and status bar"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        firstBook.tap()
+        XCTAssertTrue(app.staticTexts["Book 1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["11 narrations"].exists)
+    }
+
+    func testRestoredHadithCollectionHasSearchableBooks() throws {
+        try openInterestsOnPhone()
+        let muslim = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sahih Muslim topic"))
+            .firstMatch
+        XCTAssertTrue(muslim.waitForExistence(timeout: 15), app.debugDescription)
+        muslim.tap()
+
+        let search = app.textViews.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        search.tap()
+        search.typeText("Purification")
+        XCTAssertTrue(app.staticTexts["The Book of Purification"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["The Book of Faith"].exists)
+    }
 }

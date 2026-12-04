@@ -37,6 +37,7 @@ import com.starception.submission.ml.DeenlyKnowledgeTask
 import com.starception.submission.ml.DeenlySourceEnvelope
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -918,7 +919,7 @@ internal fun containsWordBoundary(text: String, term: String): Boolean {
     return pattern.containsMatchIn(text)
 }
 
-private val WORD_BOUNDARY_REGEXES = mutableMapOf<String, Regex>()
+private val WORD_BOUNDARY_REGEXES = ConcurrentHashMap<String, Regex>()
 
 /**
  * True when the source states a preference directly — "Rasulullah loved halwa

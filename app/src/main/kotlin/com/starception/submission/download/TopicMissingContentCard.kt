@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.starception.submission.core.contentdatabase.NewsDbGenerator
 import com.starception.submission.core.model.data.HadithCollections
+import com.starception.submission.core.model.data.Topic
 import com.starception.submission.voice.SherpaOnnxTtsEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
@@ -53,8 +55,8 @@ import kotlinx.coroutines.withContext
  * a brief "preparing" state; once the rebuild finishes the topic's reactive news list fills in.
  */
 @Composable
-fun TopicMissingContentCard(topicName: String) {
-    val spec = remember(topicName) { topicContentSpec(topicName) } ?: return
+fun TopicMissingContentCard(topic: Topic) {
+    val spec = remember(topic.id, topic.name) { topicContentSpec(topic) } ?: return
 
     val context = LocalContext.current
     val entryPoint = remember {
@@ -108,7 +110,23 @@ private data class TopicContentSpec(
 )
 
 /** Maps a topic name to its downloadable content, or null for topics without bundled-DB content. */
-private fun topicContentSpec(name: String): TopicContentSpec? {
+private fun topicContentSpec(topic: Topic): TopicContentSpec? {
+    val name = topic.name
+    when (topic.id.toIntOrNull() ?: -1) {
+        in NewsDbGenerator.fortressTopicIds -> return TopicContentSpec(
+            cdnKey = NewsDbGenerator.FORTRESS_ASSET_KEY,
+            category = "json_data",
+            resourceName = "Fortress of the Muslim",
+            description = "Duas and supplications for this topic.",
+        )
+        11 -> return TopicContentSpec(
+            cdnKey = "databases/quranic_duas.db",
+            category = "json_data",
+            resourceName = "Quranic Duas",
+            description = "Duas from the Quran with translations and references.",
+        )
+    }
+
     // Named cases first: the Shamai'l and Quran branches, and Bukhari's JSON feed
     // (the topic feed is generated from the JSON, not the reader database).
     if (name.contains("Shamai", ignoreCase = true) || name.contains("Shamay", ignoreCase = true)) {

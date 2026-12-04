@@ -97,6 +97,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -129,6 +130,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +151,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -3262,12 +3265,6 @@ internal fun BukhariHadithDetailScreen(
                     initialPage = initialIndex,
                 ) { hadiths.size }
             }
-            // The hadith pages share one list state so the album header's
-            // parallax follows the visible page; every page starts at the top.
-            val hadithPageListState = rememberLazyListState()
-            LaunchedEffect(pagerState.currentPage) {
-                hadithPageListState.scrollToItem(0)
-            }
             // The pager follows the detached queue while this screen is
             // visible; manual swipes are not fought, the next hadith simply
             // scrolls back in.
@@ -3373,54 +3370,28 @@ internal fun BukhariHadithDetailScreen(
                     )
                 }
             }
-            Box(Modifier.fillMaxSize()) {
-                val headerOffset = remember { mutableFloatStateOf(0f) }
-                val headerFadePx = with(LocalDensity.current) { 160.dp.toPx() }
-                ImmersiveDetailScaffold(
-                    onBack = onBack,
-                    collapsibleHeader = true,
-                    headerCollapseOffset = headerOffset,
-                    pinnedTopBar = {
-                        Box(Modifier.fillMaxWidth().background(
-                            MaterialTheme.colorScheme.surface.copy(
-                                alpha = (-headerOffset.floatValue / headerFadePx).coerceIn(0f, 1f),
-                            ),
-                        )) {
-                            DetailToolbar(
-                                onBack = onBack,
-                                // The surah toolbar's translation chip: the
-                                // two-letter language code opens the reading
-                                // settings' translation picker.
-                                inlineActions = listOf(
-                                    DetailAction(
-                                        id = "translation_chip",
-                                        label = "Translation",
-                                        trailingText = translationLanguage.uppercase().take(2),
-                                    ) { showReadingSettings = true },
-                                ),
-                                sheetActions = listOf(
-                                    listenAction,
-                                    playAllAction,
-                                    translationLanguageAction,
-                                    translationProviderAction,
-                                    readingSettingsAction,
-                                ),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                toolbarTitle = book?.nameEnglish ?: "Sahih al-Bukhari",
-                            )
-                        }
-                    },
-                    header = {
-                        NewsHeaderArtwork(
-                            "masjid_al_nawabi",
-                            Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                                .detailAlbumParallax(hadithPageListState),
-                        )
-                    },
-                ) {
+            HadithReaderLayout(
+                title = book?.nameEnglish ?: "Sahih al-Bukhari",
+                onBack = onBack,
+                inlineActions = listOf(
+                    DetailAction(
+                        id = "translation_chip",
+                        label = "Translation",
+                        trailingText = translationLanguage.uppercase().take(2),
+                    ) { showReadingSettings = true },
+                ),
+                sheetActions = listOf(
+                    listenAction,
+                    playAllAction,
+                    translationLanguageAction,
+                    translationProviderAction,
+                    readingSettingsAction,
+                ),
+            ) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
+                    key = { hadiths[it].id },
                 ) { index ->
                     HadithDetailPage(
                         collectionTitle = "Sahih al-Bukhari",
@@ -3429,11 +3400,10 @@ internal fun BukhariHadithDetailScreen(
                         arabicFont = selectedArabicFont,
                         arabicFontSize = arabicFontSize,
                         textAlignment = textAlignment,
-                        listState = hadithPageListState,
                         listening = narrationOnThisBook &&
                             narration.hadithId == hadiths[index].id,
-                        onListeningChange = { enabled ->
-                            if (enabled) {
+                        onListen = {
+                            if (narration.hadithId != hadiths[index].id || !narrationOnThisBook) {
                                 com.starception.submission.shared.voice.NarrationQueue.narrateSingle(
                                     collection = com.starception.submission.shared.voice.NarrationQueue.Collection.BUKHARI,
                                     bookId = book?.id ?: 0,
@@ -3441,7 +3411,7 @@ internal fun BukhariHadithDetailScreen(
                                     language = translationLanguage,
                                     provider = translationProvider,
                                 )
-                            } else if (narration.hadithId == hadiths[index].id) {
+                            } else {
                                 com.starception.submission.shared.voice.NarrationQueue.stop()
                             }
                         },
@@ -3450,49 +3420,58 @@ internal fun BukhariHadithDetailScreen(
                         isTranslating = isTranslating && index == pagerState.currentPage,
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        "Reading ${pagerState.currentPage + 1} of ${hadiths.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
-                if (showReadingSettings) {
-                    ReaderReadingSettingsSheet(
-                        minimumFontSize = 20f,
-                        previewText = currentHadith.arabic.ifBlank {
-                            "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-                        },
-                        selectedFont = selectedArabicFont,
-                        fontSize = arabicFontSize,
-                        textAlignment = textAlignment,
-                        onFontChange = { font ->
-                            selectedArabicFont = font
-                            store.saveQuranArabicFont(font)
-                        },
-                        onFontSizeChange = { size ->
-                            arabicFontSize = size
-                            store.saveHadithArabicFontSize(size)
-                        },
-                        onAlignmentChange = { alignment ->
-                            textAlignment = alignment
-                            store.saveQuranTextAlignment(alignment)
-                        },
-                        onDismiss = { showReadingSettings = false },
-                    )
-                }
+            if (showReadingSettings) {
+                ReaderReadingSettingsSheet(
+                    minimumFontSize = 20f,
+                    previewText = currentHadith.arabic.ifBlank {
+                        "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+                    },
+                    selectedFont = selectedArabicFont,
+                    fontSize = arabicFontSize,
+                    textAlignment = textAlignment,
+                    onFontChange = { font ->
+                        selectedArabicFont = font
+                        store.saveQuranArabicFont(font)
+                    },
+                    onFontSizeChange = { size ->
+                        arabicFontSize = size
+                        store.saveHadithArabicFontSize(size)
+                    },
+                    onAlignmentChange = { alignment ->
+                        textAlignment = alignment
+                        store.saveQuranTextAlignment(alignment)
+                    },
+                    onDismiss = { showReadingSettings = false },
+                )
             }
         }
     }
 }
 
-/** One hadith page: tags, listen button, Arabic, translation, explanation. */
+@Composable
+private fun HadithReaderLayout(
+    title: String,
+    onBack: () -> Unit,
+    inlineActions: List<DetailAction>,
+    sheetActions: List<DetailAction>,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            DetailToolbar(
+                onBack = onBack,
+                inlineActions = inlineActions,
+                sheetActions = sheetActions,
+                toolbarTitle = title,
+                includeStatusBarInset = false,
+            )
+            content()
+        }
+    }
+}
+
+/** One hadith page with the album artwork and reading sections in the same scroll. */
 @Composable
 private fun HadithDetailPage(
     hadith: SharedHadith,
@@ -3501,104 +3480,150 @@ private fun HadithDetailPage(
     arabicFont: String,
     arabicFontSize: Float,
     textAlignment: String,
-    listState: LazyListState,
     listening: Boolean,
-    onListeningChange: (Boolean) -> Unit,
+    onListen: () -> Unit,
     translatedText: String? = null,
     translationLanguage: String = "en",
     isTranslating: Boolean = false,
 ) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 28.dp),
-    ) {
-        item {
-            Column {
-                Text(bookTitle ?: collectionTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReaderTag(collectionTitle.uppercase())
+    val listState = rememberLazyListState()
+    val canListen = hadith.english.isNotBlank()
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val compactArtwork = maxWidth >= 600.dp || maxHeight < maxWidth
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
+            item {
+                Column {
+                    Box(Modifier.fillMaxWidth()) {
+                        NewsHeaderArtwork(
+                            resourceName = "masjid_al_nawabi",
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(bottom = if (canListen) 28.dp else 0.dp)
+                                .then(if (compactArtwork) Modifier.height(200.dp) else Modifier.aspectRatio(4f / 3f))
+                                .detailAlbumParallax(listState),
+                        )
+                        if (canListen) {
+                            FloatingActionButton(
+                                onClick = onListen,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Icon(
+                                    imageVector = if (listening) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = if (listening) "Stop narration" else "Listen",
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(
+                            start = 24.dp,
+                            top = if (canListen) 8.dp else 16.dp,
+                            end = 24.dp,
+                            bottom = 4.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = bookTitle ?: collectionTitle,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        ReaderTag(collectionTitle.uppercase())
+                    }
                 }
             }
-        }
-        item {
-            HadithListenButton(hadith.english, listening) { enabled ->
-                onListeningChange(enabled)
-            }
-        }
-        if (hadith.arabic.isNotBlank()) {
-            item {
-                ReaderSection("Arabic (Original)", MaterialTheme.colorScheme.primary, collapsible = true) {
-                    Text(
-                        hadith.arabic,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            textDirection = TextDirection.Rtl,
-                        ),
-                        fontFamily = QuranArabicFonts.fontFamily(arabicFont),
-                        fontSize = arabicFontSize.sp,
-                        lineHeight = (arabicFontSize * 1.55f).sp,
-                        letterSpacing = 0.sp,
-                        textAlign = readerTextAlignment(textAlignment),
-                    )
+            if (hadith.arabic.isNotBlank()) {
+                item {
+                    ReaderSection(
+                        "Arabic (Original)",
+                        MaterialTheme.colorScheme.primary,
+                        collapsible = true,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        showChevron = true,
+                    ) {
+                        Text(
+                            remember(hadith.arabic) { normalizeHadithReaderParagraphs(hadith.arabic) },
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                textDirection = TextDirection.Rtl,
+                                lineBreak = LineBreak.Paragraph,
+                            ),
+                            fontFamily = QuranArabicFonts.fontFamily(arabicFont),
+                            fontSize = arabicFontSize.sp,
+                            lineHeight = (arabicFontSize * 1.55f).sp,
+                            letterSpacing = 0.sp,
+                            textAlign = readerTextAlignment(textAlignment),
+                        )
+                    }
                 }
             }
-        }
-        if (isTranslating) {
-            item {
-                Text(
-                    "Translating…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else if (hadith.english.isNotBlank()) {
-            item {
-                val hasSelectedTranslation = !translatedText.isNullOrBlank() && translatedText != hadith.english
-                ReaderSection(
-                    if (hasSelectedTranslation) {
-                        "Translation (${SharedTranslationService.displayName(translationLanguage)})"
-                    } else {
-                        "English translation"
-                    },
-                    MaterialTheme.colorScheme.secondary,
-                ) {
-                    Text(
-                        translatedText.takeIf { hasSelectedTranslation } ?: hadith.english,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            lineHeight = 27.sp,
-                            textDirection = if (translationLanguage == "ar" || translationLanguage == "ur") {
-                                TextDirection.Rtl
-                            } else {
-                                TextDirection.Content
-                            },
-                        ),
-                        textAlign = if (translationLanguage == "ar" || translationLanguage == "ur") {
-                            TextAlign.End
+            if (hadith.english.isNotBlank()) {
+                item {
+                    val hasSelectedTranslation = !translatedText.isNullOrBlank() && translatedText != hadith.english
+                    val language = if (hasSelectedTranslation || isTranslating) translationLanguage else "en"
+                    val isRtl = language == "ar" || language == "ur"
+                    val passage = translatedText.takeIf { hasSelectedTranslation } ?: hadith.english
+                    ReaderSection(
+                        title = "Translation (${SharedTranslationService.displayName(language)})",
+                        accent = MaterialTheme.colorScheme.primary,
+                        collapsible = true,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        showChevron = true,
+                    ) {
+                        if (isTranslating) {
+                            Text(
+                                "Translating…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         } else {
-                            TextAlign.Start
-                        },
-                    )
+                            Text(
+                                remember(passage) { normalizeHadithReaderParagraphs(passage) },
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    lineHeight = 27.sp,
+                                    textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Content,
+                                ),
+                                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (hadith.explanation.isNotBlank()) {
-            item {
-                ReaderSection(
-                    title = "Explanation",
-                    accent = MaterialTheme.colorScheme.tertiary,
-                    collapsible = true,
-                    initiallyExpanded = false,
-                ) {
-                    Text(hadith.explanation, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp))
+            if (hadith.explanation.isNotBlank()) {
+                item {
+                    ReaderSection(
+                        title = "Explanation",
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        collapsible = true,
+                        initiallyExpanded = false,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        showChevron = true,
+                    ) {
+                        Text(
+                            remember(hadith.explanation) { normalizeHadithReaderParagraphs(hadith.explanation) },
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+// Ignore fixed-width line breaks in database rows while keeping real paragraph breaks.
+private fun normalizeHadithReaderParagraphs(text: String): String = text
+    .replace("\r\n", "\n")
+    .replace('\r', '\n')
+    .trim()
+    .split(Regex("\\n\\s*\\n+"))
+    .joinToString("\n\n") { paragraph -> paragraph.replace(Regex("\\s+"), " ").trim() }
 
 @Composable
 internal fun ShamayelBookDetailScreen(
@@ -3746,12 +3771,6 @@ internal fun ShamayelHadithDetailScreen(
                     initialPage = initialIndex,
                 ) { hadiths.size }
             }
-            // The hadith pages share one list state so the album header's
-            // parallax follows the visible page; every page starts at the top.
-            val hadithPageListState = rememberLazyListState()
-            LaunchedEffect(pagerState.currentPage) {
-                hadithPageListState.scrollToItem(0)
-            }
             // Play-all queue — the same detached NarrationQueue as the Bukhari
             // detail screen, narrating the Shama'il corpus. It keeps speaking
             // after this screen is gone and the lock-screen controls follow.
@@ -3866,54 +3885,28 @@ internal fun ShamayelHadithDetailScreen(
                     )
                 }
             }
-            Box(Modifier.fillMaxSize()) {
-                val headerOffset = remember { mutableFloatStateOf(0f) }
-                val headerFadePx = with(LocalDensity.current) { 160.dp.toPx() }
-                ImmersiveDetailScaffold(
-                    onBack = onBack,
-                    collapsibleHeader = true,
-                    headerCollapseOffset = headerOffset,
-                    pinnedTopBar = {
-                        Box(Modifier.fillMaxWidth().background(
-                            MaterialTheme.colorScheme.surface.copy(
-                                alpha = (-headerOffset.floatValue / headerFadePx).coerceIn(0f, 1f),
-                            ),
-                        )) {
-                            DetailToolbar(
-                                onBack = onBack,
-                                // The surah toolbar's translation chip: the
-                                // two-letter language code opens the reading
-                                // settings' translation picker.
-                                inlineActions = listOf(
-                                    DetailAction(
-                                        id = "translation_chip",
-                                        label = "Translation",
-                                        trailingText = translationLanguage.uppercase().take(2),
-                                    ) { showReadingSettings = true },
-                                ),
-                                sheetActions = listOf(
-                                    listenAction,
-                                    playAllAction,
-                                    translationLanguageAction,
-                                    translationProviderAction,
-                                    readingSettingsAction,
-                                ),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                toolbarTitle = book?.nameEnglish ?: "Shama'il At-Tirmidhi",
-                            )
-                        }
-                    },
-                    header = {
-                        NewsHeaderArtwork(
-                            "masjid_al_nawabi",
-                            Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                                .detailAlbumParallax(hadithPageListState),
-                        )
-                    },
-                ) {
+            HadithReaderLayout(
+                title = book?.nameEnglish ?: "Shama'il At-Tirmidhi",
+                onBack = onBack,
+                inlineActions = listOf(
+                    DetailAction(
+                        id = "translation_chip",
+                        label = "Translation",
+                        trailingText = translationLanguage.uppercase().take(2),
+                    ) { showReadingSettings = true },
+                ),
+                sheetActions = listOf(
+                    listenAction,
+                    playAllAction,
+                    translationLanguageAction,
+                    translationProviderAction,
+                    readingSettingsAction,
+                ),
+            ) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
+                    key = { hadiths[it].id },
                 ) { index ->
                     HadithDetailPage(
                         collectionTitle = "Shama'il At-Tirmidhi",
@@ -3922,11 +3915,10 @@ internal fun ShamayelHadithDetailScreen(
                         arabicFont = selectedArabicFont,
                         arabicFontSize = arabicFontSize,
                         textAlignment = textAlignment,
-                        listState = hadithPageListState,
                         listening = narrationOnThisBook &&
                             narration.hadithId == hadiths[index].id,
-                        onListeningChange = { enabled ->
-                            if (enabled) {
+                        onListen = {
+                            if (narration.hadithId != hadiths[index].id || !narrationOnThisBook) {
                                 com.starception.submission.shared.voice.NarrationQueue.narrateSingle(
                                     collection = com.starception.submission.shared.voice.NarrationQueue.Collection.SHAMAYEL,
                                     bookId = book?.id ?: 0,
@@ -3934,7 +3926,7 @@ internal fun ShamayelHadithDetailScreen(
                                     language = translationLanguage,
                                     provider = translationProvider,
                                 )
-                            } else if (narration.hadithId == hadiths[index].id) {
+                            } else {
                                 com.starception.submission.shared.voice.NarrationQueue.stop()
                             }
                         },
@@ -3943,65 +3935,30 @@ internal fun ShamayelHadithDetailScreen(
                         isTranslating = isTranslating && index == pagerState.currentPage,
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        "Reading ${pagerState.currentPage + 1} of ${hadiths.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
-                if (showReadingSettings) {
-                    ReaderReadingSettingsSheet(
-                        minimumFontSize = 20f,
-                        previewText = currentHadith.arabic.ifBlank {
-                            "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-                        },
-                        selectedFont = selectedArabicFont,
-                        fontSize = arabicFontSize,
-                        textAlignment = textAlignment,
-                        onFontChange = { font ->
-                            selectedArabicFont = font
-                            store.saveQuranArabicFont(font)
-                        },
-                        onFontSizeChange = { size ->
-                            arabicFontSize = size
-                            store.saveHadithArabicFontSize(size)
-                        },
-                        onAlignmentChange = { alignment ->
-                            textAlignment = alignment
-                            store.saveQuranTextAlignment(alignment)
-                        },
-                        onDismiss = { showReadingSettings = false },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HadithListenButton(
-    englishText: String,
-    listening: Boolean,
-    onToggle: (enabled: Boolean) -> Unit,
-) {
-    if (englishText.isNotBlank()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                onToggle(!listening)
-            }) {
-                Icon(
-                    if (listening) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
+            if (showReadingSettings) {
+                ReaderReadingSettingsSheet(
+                    minimumFontSize = 20f,
+                    previewText = currentHadith.arabic.ifBlank {
+                        "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+                    },
+                    selectedFont = selectedArabicFont,
+                    fontSize = arabicFontSize,
+                    textAlignment = textAlignment,
+                    onFontChange = { font ->
+                        selectedArabicFont = font
+                        store.saveQuranArabicFont(font)
+                    },
+                    onFontSizeChange = { size ->
+                        arabicFontSize = size
+                        store.saveHadithArabicFontSize(size)
+                    },
+                    onAlignmentChange = { alignment ->
+                        textAlignment = alignment
+                        store.saveQuranTextAlignment(alignment)
+                    },
+                    onDismiss = { showReadingSettings = false },
                 )
-                Spacer(Modifier.size(6.dp))
-                Text(if (listening) "Stop" else "Listen")
             }
         }
     }
@@ -5269,6 +5226,9 @@ internal fun TopicNewsScreen(
     onOpenNews: (Int) -> Unit = {},
     onOpenTopic: (Int) -> Unit = {},
 ) {
+    val hadithDatabase = hadithCollectionDatabaseForTopic[topicId]
+    val collection = hadithDatabase?.let(HadithCollections::byDatabaseFile)
+    var bookQuery by rememberSaveable(topicId) { mutableStateOf("") }
     val topicRepository = remember { createSharedTopicRepository() }
     val newsRepository = remember { createSharedNewsRepository() }
     var topic by remember(topicId) { mutableStateOf(sharedTopic(topicId)) }
@@ -5402,8 +5362,101 @@ internal fun TopicNewsScreen(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
-                item { TopicPageHeader(currentTopic) }
+                if (collection == null) item { TopicPageHeader(currentTopic) }
+                else item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TopicArtwork(currentTopic.name, Modifier.size(44.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(currentTopic.name, style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    "${articles.size} books · ${collection.hadithCount} hadiths",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = bookQuery,
+                            onValueChange = { bookQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = { Icon(NiaIcons.Search, contentDescription = null) },
+                            placeholder = { Text("Search books") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                        )
+                    }
+                }
                 item { TopicContentDownloadPrompt(topicId, onDownloadComplete = { loadAttempt++ }) }
+                if (hadithDatabase != null && articles.isNotEmpty()) {
+                    val query = bookQuery.trim()
+                    val matchingBooks = if (query.isEmpty()) articles else articles.filter { book ->
+                        book.title.contains(query, ignoreCase = true) || book.id == query.toIntOrNull()
+                    }
+                    if (matchingBooks.isEmpty()) item {
+                        Text(
+                            "No books match your search.",
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(matchingBooks, key = { "book:${it.id}" }) { book ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            ListItem(
+                                headlineContent = { Text(book.title) },
+                                supportingContent = { Text("Book ${book.id} · ${book.reference}") },
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable {
+                                    when (topicId) {
+                                        8 -> onOpenBukhariBook(book.id)
+                                        9 -> onOpenShamayelBook(book.id)
+                                        else -> onOpenHadithCollectionBook(hadithDatabase, book.id)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (topicId != 9) {
+                        item(key = "recategorize") {
+                            // The AI book generator: downloads its model on first
+                            // use, then re-derives the collection's book ranges.
+                            // Progress rides the pull-to-sync banner.
+                            val scope = androidx.compose.runtime.rememberCoroutineScope()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            com.starception.submission.shared.ml.HadithBookGenerator
+                                                .runFromUi(hadithDatabase)
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        "Recategorize with AI",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
                 when (val current = state) {
                     TopicNewsState.Loading -> item {
                         Box(
@@ -5421,48 +5474,7 @@ internal fun TopicNewsScreen(
                             )
                         }
                     }
-                    is TopicNewsState.Loaded -> if (hadithCollectionDatabaseForTopic[topicId] != null && articles.isNotEmpty()) {
-                        // Registry hadith collections browse their books (the
-                        // shared counterpart of Android's TopicScreen browser);
-                        // the news feed stays for editorial topics.
-                        val collectionDatabase = hadithCollectionDatabaseForTopic.getValue(topicId)
-                        items(articles, key = { "article:${it.id}" }) { article ->
-                            TopicArticleRow(
-                                article = article,
-                                topic = currentTopic,
-                                bookmarked = false,
-                                onToggleBookmark = { },
-                                isAudioPlaying = article.audioUrl.isNotBlank() && playingAudioUrl == article.audioUrl,
-                                onPlayAudio = article.audioUrl.takeIf { it.isNotBlank() }
-                                    ?.let { url -> { toggleArticleAudio(url) } },
-                                onClick = { onOpenHadithCollectionBook(collectionDatabase, article.id) },
-                            )
-                        }
-                        item(key = "recategorize") {
-                            // The AI book generator: downloads its model on first
-                            // use, then re-derives the collection's book ranges.
-                            // Progress rides the pull-to-sync banner.
-                            val scope = androidx.compose.runtime.rememberCoroutineScope()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                androidx.compose.material3.TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            com.starception.submission.shared.ml.HadithBookGenerator
-                                                .runFromUi(collectionDatabase)
-                                        }
-                                    },
-                                ) {
-                                    Text(
-                                        "Recategorize with AI",
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
-                            }
-                        }
-                    } else if (current.news.isEmpty() && articles.isEmpty()) {
+                    is TopicNewsState.Loaded -> if (current.news.isEmpty() && articles.isEmpty()) {
                         item {
                             Box(Modifier.padding(horizontal = 24.dp)) {
                                 SupportingCard(
@@ -6058,6 +6070,8 @@ private fun ReaderSection(
     accent: Color,
     collapsible: Boolean = false,
     initiallyExpanded: Boolean = true,
+    modifier: Modifier = Modifier,
+    showChevron: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by remember(title) { mutableStateOf(initiallyExpanded) }
@@ -6068,7 +6082,7 @@ private fun ReaderSection(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(Modifier.fillMaxWidth()) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
@@ -6088,7 +6102,13 @@ private fun ReaderSection(
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
                     )
-                    if (collapsible) {
+                    if (collapsible && showChevron) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (expanded) "Collapse section" else "Expand section",
+                            tint = accent,
+                        )
+                    } else if (collapsible) {
                         Text(
                             if (expanded) "Hide" else "Show",
                             style = MaterialTheme.typography.labelMedium,

@@ -101,6 +101,7 @@ import com.starception.submission.core.model.data.GeneratedHadithBooks
 import com.starception.submission.core.model.data.HadithCollection
 import com.starception.submission.core.model.data.HadithCollectionBook
 import com.starception.submission.core.model.data.HadithCollections
+import com.starception.submission.core.model.data.Topic
 import com.starception.submission.core.model.data.UserNewsResource
 import com.starception.submission.core.ui.DevicePreviews
 import com.starception.submission.core.ui.FlaticonIcon
@@ -137,7 +138,7 @@ fun TopicScreen(
     modifier: Modifier = Modifier,
     // Optional app-provided content rendered directly under the topic header (gets the topic name).
     // Used to surface a "download missing content" card for content-backed topics (Quran/Hadith).
-    belowHeaderContent: @Composable (topicName: String) -> Unit = {},
+    belowHeaderContent: @Composable (Topic) -> Unit = {},
     viewModel: TopicViewModel = hiltViewModel(),
 ) {
     val topicUiState: TopicUiState by viewModel.topicUiState.collectAsStateWithLifecycle()
@@ -200,7 +201,7 @@ internal fun TopicScreen(
     /** Asks the app to re-run the AI categorizer over this collection's database. */
     onHadithCollectionRecategorize: (databaseFile: String) -> Unit = {},
     modifier: Modifier = Modifier,
-    belowHeaderContent: @Composable (topicName: String) -> Unit = {},
+    belowHeaderContent: @Composable (Topic) -> Unit = {},
 ) {
     val state = rememberLazyListState()
     var collectionQuery by rememberSaveable { mutableStateOf("") }
@@ -301,7 +302,7 @@ internal fun TopicScreen(
                         onHadithCollectionRecategorize = onHadithCollectionRecategorize,
                         collectionQuery = collectionQuery,
                         onCollectionQueryChange = { collectionQuery = it },
-                        belowHeaderContent = belowHeaderContent,
+                        belowHeaderContent = { belowHeaderContent(topicUiState.followableTopic.topic) },
                     )
                 }
             }
@@ -406,7 +407,7 @@ private fun LazyListScope.topicBody(
     onHadithCollectionRecategorize: (databaseFile: String) -> Unit = {},
     collectionQuery: String = "",
     onCollectionQueryChange: (String) -> Unit = {},
-    belowHeaderContent: @Composable (topicName: String) -> Unit = {},
+    belowHeaderContent: @Composable () -> Unit = {},
 ) {
     // The registry owns collection identity: any topic whose name resolves to a
     // HadithCollection renders the book browser. Collections whose verified
@@ -428,7 +429,7 @@ private fun LazyListScope.topicBody(
 
     // App-provided slot under the header (e.g. a download card for missing Quran/Hadith content).
     item {
-        belowHeaderContent(name)
+        belowHeaderContent()
     }
 
     if (collection != null && isHadithBrowser) {

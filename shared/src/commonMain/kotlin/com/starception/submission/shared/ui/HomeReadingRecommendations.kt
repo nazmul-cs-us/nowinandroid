@@ -1,5 +1,7 @@
 package com.starception.submission.shared.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +22,10 @@ import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.FurtherReadingKind
 import com.starception.submission.feature.prayertimes.FurtherReadingListItem
 import com.starception.submission.feature.prayertimes.HadithReadingPreview
+import com.starception.submission.feature.prayertimes.ReadingLoadingPlaceholder
 import com.starception.submission.feature.prayertimes.hadithReadingPreview
+import com.starception.submission.feature.prayertimes.readingCardEnter
+import com.starception.submission.feature.prayertimes.readingPlaceholderExit
 import com.starception.submission.feature.quran.QuranData
 import kotlinx.datetime.LocalDate
 
@@ -52,7 +57,8 @@ internal fun HomeReadingRecommendations(
     modifier: Modifier = Modifier, onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
     var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
-    val visibleCards = cards.filterNot { it.target in dismissed }
+    val visibleCards = remember(cards, dismissed) { cards.filterNot { it.target in dismissed } }
+    val initialTargets = remember(day, page) { visibleCards.mapTo(mutableSetOf()) { it.target } }
     if (visibleCards.isEmpty() && !preparing) return
     val quranLanguage = remember { SharedContentStore() }.quranTranslationLanguage().ifBlank { "ar" }
     val ink = MaterialTheme.colorScheme.onBackground
@@ -63,7 +69,10 @@ internal fun HomeReadingRecommendations(
             style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
         Column(Modifier.fillMaxWidth()) {
         visibleCards.forEachIndexed { index, card ->
-            key(card.target) {
+            key(day, page, card.target) {
+                val visibility = remember {
+                    MutableTransitionState(card.target in initialTargets).apply { targetState = true }
+                }
                 val title = when (val target = card.target) {
                     is DeenlyKnowledgeTarget.Surah -> QuranData.surahs
                         .firstOrNull { it.number == target.number }?.let { "Surah ${it.nameEnglish}" } ?: "Surah ${target.number}"
@@ -89,37 +98,50 @@ internal fun HomeReadingRecommendations(
                 val kind = homeReadingKind(card.target)
                 val readingPreview = if (kind == HomeReadingKind.Hadith) hadithReadingPreview(title, excerpt)
                     else HadithReadingPreview(title, excerpt)
-                FurtherReadingListItem(
-                    title = readingPreview.title,
-                    source = source,
-                    details = hadithRecord?.let { "Record #$it" } ?: reference,
-                    translationStatus = "English".takeIf { passage?.languageCode == "en" && quranLanguage != "en" },
-                    excerpt = readingPreview.excerpt,
-                    copyExcerpt = excerpt,
-                    kind = when (kind) {
-                        HomeReadingKind.Quran -> FurtherReadingKind.Quran
-                        HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
-                        HomeReadingKind.Dua -> FurtherReadingKind.Dua
-                    },
-                    modifier = Modifier.padding(bottom = if (index == visibleCards.lastIndex) 0.dp else 12.dp)
-                        .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
-                    first = index == 0,
-                    last = index == visibleCards.lastIndex,
-                    expanded = expandedReading == card.target,
-                    onExpandedChange = { open ->
-                        if (open) expandedReading = card.target
-                        else if (expandedReading == card.target) expandedReading = null
-                    },
-                    onDelete = {
-                        if (expandedReading == card.target) expandedReading = null
-                        dismissed = HomePageReflections.dismissReading(day, card.target)
-                    },
-                    onOpen = { onOpen(card) },
-                )
+                val inlinePassage = remember(excerpt, kind) {
+                    excerpt?.takeIf { kind == HomeReadingKind.Hadith && it.isNotBlank() }
+                        ?.replace(Regex("\\s+"), " ")?.trim()
+                }
+                AnimatedVisibility(visibleState = visibility, enter = readingCardEnter) {
+                    FurtherReadingListItem(
+                        title = readingPreview.title,
+                        source = source,
+                        details = hadithRecord?.let { "Record #$it" } ?: reference,
+                        translationStatus = "English".takeIf { passage?.languageCode == "en" && quranLanguage != "en" },
+                        excerpt = readingPreview.excerpt,
+                        copyExcerpt = excerpt,
+                        inlinePassage = inlinePassage,
+                        kind = when (kind) {
+                            HomeReadingKind.Quran -> FurtherReadingKind.Quran
+                            HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
+                            HomeReadingKind.Dua -> FurtherReadingKind.Dua
+                        },
+                        modifier = Modifier.padding(bottom = if (index == visibleCards.lastIndex) 0.dp else 12.dp)
+                            .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
+                        first = index == 0,
+                        last = index == visibleCards.lastIndex,
+                        expanded = expandedReading == card.target,
+                        onExpandedChange = { open ->
+                            if (open) expandedReading = card.target
+                            else if (expandedReading == card.target) expandedReading = null
+                        },
+                        onDelete = {
+                            if (expandedReading == card.target) expandedReading = null
+                            dismissed = HomePageReflections.dismissReading(day, card.target)
+                        },
+                        onOpen = { onOpen(card) },
+                    )
+                }
             }
         }
         }
-        if (preparing && visibleCards.isEmpty()) Text("Preparing recommendations…", modifier = Modifier.padding(vertical = 8.dp),
-            style = HomeTypography.caption, color = ink.copy(alpha = .72f))
+        AnimatedVisibility(visible = preparing, enter = readingCardEnter, exit = readingPlaceholderExit) {
+            ReadingLoadingPlaceholder(
+                label = if (visibleCards.isEmpty()) "Preparing readings…" else "Finding more readings…",
+                labelStyle = HomeTypography.caption,
+                isScrolling = isScrolling,
+                modifier = Modifier.fillMaxWidth().padding(top = if (visibleCards.isEmpty()) 0.dp else 12.dp),
+            )
+        }
     }
 }

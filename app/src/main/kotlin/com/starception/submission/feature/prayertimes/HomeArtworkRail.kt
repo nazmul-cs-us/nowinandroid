@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.offset as offsetConstraints
 import androidx.compose.ui.unit.sp
 import com.starception.submission.R
+import com.starception.submission.feature.prayertimes.ReadingLoadingPlaceholder
 import com.starception.submission.feature.quran.QuranData
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.lora_regular
@@ -154,6 +155,7 @@ internal fun HomeReadingRecommendations(
     readingSurahNumber: Int,
     translationLanguage: String,
     preparing: Boolean,
+    loadingMore: Boolean,
     isScrolling: () -> Boolean,
     cardOutset: Dp,
     modifier: Modifier = Modifier,
@@ -173,7 +175,7 @@ internal fun HomeReadingRecommendations(
     var expandedReading by remember(page) { mutableStateOf<String?>(null) }
     val ink = MaterialTheme.colorScheme.onBackground
     AnimatedVisibility(
-        visible = recommendations.isNotEmpty() || preparing,
+        visible = recommendations.isNotEmpty() || preparing || loadingMore,
         modifier = modifier.fillMaxWidth(),
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(130)),
@@ -186,17 +188,7 @@ internal fun HomeReadingRecommendations(
                 style = HomeTypography.eyebrow,
                 color = ink.copy(alpha = .72f),
             )
-            Column(
-                Modifier.layout { measurable, constraints ->
-                    // Extend the card surfaces past the reflection column by their text inset.
-                    // The title, preview, and footer can then share the reflection's text edges.
-                    val outset = cardOutset.roundToPx()
-                    val cards = measurable.measure(constraints.offsetConstraints(horizontal = 2 * outset))
-                    layout(cards.width - 2 * outset, cards.height) {
-                        cards.placeRelative(-outset, 0)
-                    }
-                }.fillMaxWidth(),
-            ) {
+            Column(Modifier.expandHomeCardWidth(cardOutset).fillMaxWidth()) {
             recommendations.forEachIndexed { index, candidate ->
                 key(page, candidate.sourceId) {
                     val visibility = remember {
@@ -204,7 +196,7 @@ internal fun HomeReadingRecommendations(
                     }
                     AnimatedVisibility(
                         visibleState = visibility,
-                        enter = fadeIn(tween(200)),
+                        enter = readingCardEnter,
                     ) {
                         HomeReadingRecommendation(
                             candidate, translationLanguage, isScrolling, modelAvailable,
@@ -225,15 +217,31 @@ internal fun HomeReadingRecommendations(
                 }
             }
             }
-            if (preparing && recommendations.isEmpty()) {
-                Text(
-                    "Preparing recommendations…",
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    style = HomeTypography.caption,
-                    color = ink.copy(alpha = .72f),
+            AnimatedVisibility(
+                visible = preparing || loadingMore,
+                enter = readingCardEnter,
+                exit = readingPlaceholderExit,
+            ) {
+                ReadingLoadingPlaceholder(
+                    label = stringResource(
+                        if (recommendations.isEmpty()) R.string.further_reading_preparing else R.string.further_reading_loading_more,
+                    ),
+                    labelStyle = HomeTypography.caption,
+                    isScrolling = isScrolling,
+                    modifier = Modifier.expandHomeCardWidth(cardOutset).fillMaxWidth()
+                        .padding(top = if (recommendations.isEmpty()) 0.dp else 12.dp),
                 )
             }
         }
+    }
+}
+
+/** Extend card surfaces into the gutters while keeping the surrounding text column in place. */
+internal fun Modifier.expandHomeCardWidth(outset: Dp): Modifier = layout { measurable, constraints ->
+    val inset = outset.roundToPx()
+    val card = measurable.measure(constraints.offsetConstraints(horizontal = 2 * inset))
+    layout(card.width - 2 * inset, card.height) {
+        card.placeRelative(-inset, 0)
     }
 }
 

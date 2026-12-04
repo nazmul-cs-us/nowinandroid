@@ -154,6 +154,20 @@ class HomeArtworkSettings(saved: String?, private val save: (String) -> Unit) {
         reuseReviewedOnRefresh = true
     }
 
+    fun useBundledNatureArtwork() {
+        theme = ArtworkTheme.NATURE
+        onlineEnabled = false
+        save(encodedSettings())
+    }
+
+    fun useSpaceSample(index: Int) {
+        require(index in spaceArtworkSamples.indices)
+        theme = ArtworkTheme.SPACE
+        onlineEnabled = false
+        schedule = schedule.copy(anchor = Clock.System.now(), rotation = index)
+        save(encodedSettings())
+    }
+
     private fun encodedSettings(): String {
         val source = if (onlineEnabled) "online" else "offline"
         return "${schedule.encode()}|$source|${theme.name}|$HOME_ARTWORK_SETTINGS_VERSION"

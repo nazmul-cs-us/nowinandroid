@@ -96,12 +96,11 @@ val SharedTopics = listOf(
 fun sharedTopic(id: Int): SharedTopic? = SharedTopics.firstOrNull { it.id == id }
 
 /**
- * Registry database file for a hadith-collection topic (topic 8 = Sahih
- * al-Bukhari, 38-45 = the eight collections added to topics.db), or null.
- * Shared by the topic repository (book lists) and the topic screen (routing).
+ * Registry database files for topics that browse hadith books.
  */
 val hadithCollectionDatabaseForTopic = mapOf(
     8 to "sahih_bukhari.db",
+    9 to "shamayele_tirmidhi_complete.db",
     38 to "sahih_muslim.db",
     39 to "sunan_tirmidhi.db",
     40 to "sunan_abu_dawud.db",

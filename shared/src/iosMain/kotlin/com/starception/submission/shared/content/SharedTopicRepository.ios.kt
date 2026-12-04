@@ -49,17 +49,23 @@ actual fun createSharedTopicRepository(): SharedTopicRepository = IosSharedTopic
 
 private class IosSharedTopicRepository : SharedTopicRepository {
     override suspend fun topics(): List<SharedTopic> = withContext(Dispatchers.Default) {
-        runCatching { readTopics() }.getOrElse { SharedTopics }
+        val storedTopics = try {
+            readTopics()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@withContext SharedTopics
+        }
+        val storedById = storedTopics.associateBy(SharedTopic::id)
+        val catalogIds = SharedTopics.mapTo(mutableSetOf(), SharedTopic::id)
+        SharedTopics.map { storedById[it.id] ?: it } +
+            storedTopics.filterNot { it.id in catalogIds }
     }
 
     override suspend fun articles(topicId: Int): List<SharedTopicArticle> =
         withContext(Dispatchers.Default) {
             when {
-                // Registry-backed hadith collections: the books themselves are
-                // the topic's browsable content (topic 8 = Sahih al-Bukhari,
-                // 38–45 = the eight collections added to topics.db).
                 hadithCollectionDatabaseForTopic[topicId] != null -> readHadithCollectionBooks(topicId)
-                topicId == 9 -> readShamayelBooks()
                 topicId == 11 -> readQuranicDuas()
                 topicId in fortressChaptersByTopic.keys -> readFortressArticles(topicId)
                 else -> emptyList()
@@ -85,9 +91,9 @@ private class IosSharedTopicRepository : SharedTopicRepository {
                 topicId = topicId,
                 title = book.nameEnglish,
                 arabic = "",
-                translation = book.nameEnglish,
+                translation = "",
                 transliteration = "",
-                reference = "Books ${book.firstHadithId}–${book.lastHadithId} · ${book.hadithCount} hadiths",
+                reference = if (book.hadithCount == 1) "1 hadith" else "${book.hadithCount} hadiths",
             )
         }
     }
@@ -111,20 +117,6 @@ private class IosSharedTopicRepository : SharedTopicRepository {
             imageUrl = statement.text(5).ifBlank { null },
         )
     }
-
-    /** Topic 9: the 56 Shama'il At-Tirmidhi books, mapped to topic articles. */
-    private fun readShamayelBooks(): List<SharedTopicArticle> =
-        com.starception.submission.core.model.data.ShamayelBooks.all.map { book ->
-            SharedTopicArticle(
-                id = book.id,
-                topicId = 9,
-                title = book.nameEnglish,
-                arabic = "",
-                translation = book.nameEnglish,
-                transliteration = "",
-                reference = "Books ${book.firstHadithId}–${book.lastHadithId} · ${book.hadithCount} hadiths",
-            )
-        }
 
     @OptIn(ExperimentalForeignApi::class)
     private suspend fun readQuranicDuas(): List<SharedTopicArticle> = query(

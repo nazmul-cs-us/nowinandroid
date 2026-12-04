@@ -30,6 +30,7 @@ enum class HomeArtworkSubject {
     ISLAMIC_ARCHITECTURE,
     ISLAMIC_PATTERN,
     CALM_NATURE,
+    SPACE,
 }
 
 data class HomeArtwork(
@@ -72,19 +73,22 @@ fun fixedHomeArtwork(page: Int): HomeArtwork? = qiblaDuneArtwork.takeIf { page =
 @Composable
 fun currentHomeArtwork(page: Int, useNightArtwork: Boolean = false): DrawableResource {
     // Bundled images are a stable fallback, not a pretend online refresh.
-    val artwork = fixedHomeArtwork(page) ?: bundledHomeArtwork(page, rememberHomeArtworkSettings().theme)
+    val settings = rememberHomeArtworkSettings()
+    val rotation = if (settings.theme == ArtworkTheme.SPACE) rememberHomeArtworkState(settings).rotation else 0
+    val artwork = fixedHomeArtwork(page) ?: bundledHomeArtwork(page, settings.theme, rotation)
         ?: return Res.drawable.home_artwork_neutral
     return if (useNightArtwork) artwork.night else artwork.day
 }
 
-fun bundledHomeArtwork(page: Int, theme: ArtworkTheme): HomeArtwork? {
+fun bundledHomeArtwork(page: Int, theme: ArtworkTheme, rotation: Int = 0): HomeArtwork? {
     val candidates = when (theme) {
         ArtworkTheme.NATURE -> bundledNatureArtwork
         ArtworkTheme.ISLAMIC -> homeArtworkGallery.filter { artwork ->
             artwork.subject == HomeArtworkSubject.ISLAMIC_ARCHITECTURE ||
                 artwork.subject == HomeArtworkSubject.ISLAMIC_PATTERN
         }
-        ArtworkTheme.SPACE -> return null
+        ArtworkTheme.SPACE -> spaceArtworkSamples
     }
-    return candidates.takeIf { it.isNotEmpty() }?.let { it[page.coerceIn(0, 4) % it.size] }
+    val start = if (theme == ArtworkTheme.SPACE) rotation.toLong().coerceAtLeast(0) else 0L
+    return candidates.takeIf { it.isNotEmpty() }?.let { it[((start + page.coerceIn(0, 4)) % it.size).toInt()] }
 }

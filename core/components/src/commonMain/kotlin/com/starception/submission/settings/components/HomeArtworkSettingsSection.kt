@@ -72,6 +72,8 @@ import com.starception.submission.core.images.rememberHomeArtworkCollection
 import com.starception.submission.core.images.currentHomeArtworkPainter
 import com.starception.submission.core.images.HomeArtworkCollectionState
 import com.starception.submission.core.images.ArtworkTheme
+import com.starception.submission.core.images.spaceArtworkSamples
+import org.jetbrains.compose.resources.painterResource
 
 @Composable
 fun HomeArtworkSettingsSection() {
@@ -81,7 +83,7 @@ fun HomeArtworkSettingsSection() {
     val frequency = settings.schedule.frequency
     val artworks = (0..4).map { page ->
         fixedHomeArtwork(page)?.let { return@map it }
-        val fallback = bundledHomeArtwork(page, settings.theme) ?: homeArtworkGallery[page]
+        val fallback = bundledHomeArtwork(page, settings.theme, artworkState.rotation) ?: homeArtworkGallery[page]
         collection.artworks.getOrNull(page)?.let {
             fallback.copy(title = it.title, artist = it.artist, sourceUrl = it.sourceUrl,
                 licenseName = it.licenseName, licenseUrl = it.licenseUrl)
@@ -93,6 +95,7 @@ fun HomeArtworkSettingsSection() {
         }
     } else null
     var showDetails by rememberSaveable { mutableStateOf(false) }
+    var showSpaceSamples by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.testTag("homeArtworkSettings"),
@@ -133,7 +136,12 @@ fun HomeArtworkSettingsSection() {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Your home collection", style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium)
-                    Text("Reviewed ${settings.theme.label.lowercase()} artwork. No people or animals. Downloads are cached offline.",
+                    val description = if (settings.theme == ArtworkTheme.NATURE && !settings.onlineEnabled) {
+                        "Built-in Nature wallpapers"
+                    } else {
+                        "Reviewed ${settings.theme.label.lowercase()} artwork. No people or animals. Downloads are cached offline."
+                    }
+                    Text(description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ArtworkAvailability(collection, frequency, settings.onlineEnabled)
@@ -145,6 +153,12 @@ fun HomeArtworkSettingsSection() {
                     }
                 }
                 ArtworkThemePicker(settings.theme, settings::selectTheme)
+                if (settings.theme == ArtworkTheme.NATURE && settings.onlineEnabled) {
+                    TextButton(onClick = settings::useBundledNatureArtwork) { Text("Use built-in Nature wallpapers") }
+                }
+                if (settings.theme == ArtworkTheme.SPACE) {
+                    TextButton(onClick = { showSpaceSamples = true }) { Text("Browse Space samples") }
+                }
                 HomeArtworkReviewControls(settings.theme)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val stackControls = maxWidth < 280.dp || LocalDensity.current.fontScale > 1.2f
@@ -185,6 +199,18 @@ fun HomeArtworkSettingsSection() {
         }
     }
     if (showDetails) HomeArtworkCollectionDialog(artworks, onDismiss = { showDetails = false })
+    if (showSpaceSamples) {
+        HomeArtworkCollectionDialog(
+            artworks = spaceArtworkSamples,
+            onDismiss = { showSpaceSamples = false },
+            title = "Space samples",
+            artworkPainter = { painterResource(spaceArtworkSamples[it].day) },
+            onUseArtwork = {
+                settings.useSpaceSample(it)
+                showSpaceSamples = false
+            },
+        )
+    }
 }
 
 @Composable

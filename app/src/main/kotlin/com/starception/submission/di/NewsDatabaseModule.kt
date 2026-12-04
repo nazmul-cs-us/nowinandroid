@@ -19,6 +19,7 @@ package com.starception.submission.di
 import android.content.Context
 import android.util.Log
 import com.starception.submission.core.contentdatabase.NewsDatabase
+import com.starception.submission.core.contentdatabase.NewsDbGenerator
 import com.starception.submission.download.AssetRepository
 import dagger.Module
 import dagger.Provides
@@ -58,10 +59,14 @@ object NewsDatabaseModule {
         // This handles fresh installs where news.db hasn't been generated yet
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val count = db.newsDao().getNewsResourceCount()
-                val hasVerifiedLocalFeed = db.newsDao().getNewsIdByExactUrl("hadith-local://sahih_bukhari/1") != null
-                if (count == 0 || !hasVerifiedLocalFeed) {
-                    Log.i(TAG, "News database is empty, auto-regenerating from sources...")
+                val dao = db.newsDao()
+                val count = dao.getNewsResourceCount()
+                val hasVerifiedLocalFeed = dao.getNewsIdByExactUrl("hadith-local://sahih_bukhari/1") != null
+                val needsFortressBackfill =
+                    dao.getNewsResourceCountByTopic(NewsDbGenerator.fortressTopicIds.first) == 0 &&
+                        assetRepository.isAvailable(NewsDbGenerator.FORTRESS_ASSET_KEY)
+                if (count == 0 || !hasVerifiedLocalFeed || needsFortressBackfill) {
+                    Log.i(TAG, "Rebuilding the topic feed from local sources")
                     val result = NewsDatabase.regenerateFromSources(context)
                     if (result.success) {
                         Log.i(TAG, "Auto-regeneration complete: ${result.totalNewsResources} resources, ${result.topicMappings} mappings")

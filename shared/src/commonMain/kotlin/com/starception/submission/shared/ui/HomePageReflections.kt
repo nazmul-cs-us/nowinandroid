@@ -41,10 +41,17 @@ internal object HomePageReflections {
         return targets
     }
 
-    fun prepareReadings(day: LocalDate, page: Int, more: Boolean = false) {
+    suspend fun prepareReadings(
+        day: LocalDate,
+        page: Int,
+        more: Boolean = false,
+        awaitIdle: suspend () -> Unit = {},
+    ) {
         if (readingDay != day) {
             readingDay = day
-            readings.clear(); loadingReadings.clear(); readingAttempts.clear()
+            readings.clear()
+            loadingReadings.clear()
+            readingAttempts.clear()
         }
         if (page !in 0..4 || loadingReadings[page] == true) return
         val storageKey = "home_further_readings_local_record_v2_$page"
@@ -56,24 +63,41 @@ internal object HomePageReflections {
         val key = "$day:$page:${current.size}"
         if (!readingAttempts.add(key)) return
         loadingReadings[page] = true
-        scope.launch {
-            try {
-                val kinds = if (current.isEmpty()) HomeReadingKind.entries else listOf(HomeReadingKind.entries[(current.size - 3).coerceAtLeast(0) % 3])
-                for (kind in kinds) {
-                    val card = generateInsightKnowledgeCard(day, homeFeedKnowledgeQuery(page), emptyMap(),
-                        variation = page * 19 + current.size * 31 + kind.ordinal, sourceKind = kind,
+        try {
+            val kinds = if (current.isEmpty()) HomeReadingKind.entries else {
+                listOf(HomeReadingKind.entries[(current.size - 3).coerceAtLeast(0) % HomeReadingKind.entries.size])
+            }
+            val batch = kinds.mapNotNull { kind ->
+                awaitIdle()
+                if (readingDay != day) return
+                withContext(Dispatchers.Default) {
+                    generateInsightKnowledgeCard(
+                        day, homeFeedKnowledgeQuery(page), emptyMap(),
+                        variation = page * 19 + current.size * 31 + kind.ordinal,
+                        sourceKind = kind,
                         readingSurah = if (page == 2 && kind == HomeReadingKind.Quran)
                             com.starception.submission.feature.quran.dailyReading(day).number else null,
                         generateHeading = false,
-                    ) ?: continue
-                    if (readingDay != day) return@launch
-                    val updated = (readings[page].orEmpty() + card).distinctBy { it.target }
-                    readings[page] = updated
-                    store.putString(storageKey, Json.encodeToString(StoredReadings(day.toString(), updated)))
+                    )
                 }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { readingAttempts.remove(key) }
-            finally { if (readingDay == day) loadingReadings[page] = false }
+            }
+            val updated = (current + batch).distinctBy { it.target }
+            val encoded = withContext(Dispatchers.Default) {
+                Json.encodeToString(StoredReadings(day.toString(), updated))
+            }
+            awaitIdle()
+            if (readingDay == day && updated != current) {
+                readings[page] = updated
+                store.putString(storageKey, encoded)
+            }
+        } catch (cancelled: CancellationException) {
+            readingAttempts.remove(key)
+            throw cancelled
+        } catch (_: Exception) {
+            readingAttempts.remove(key)
+            awaitIdle()
+        } finally {
+            if (readingDay == day) loadingReadings[page] = false
         }
     }
 

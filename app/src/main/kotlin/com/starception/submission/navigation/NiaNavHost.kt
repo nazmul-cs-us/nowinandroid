@@ -420,8 +420,8 @@ fun NiaNavHost(
                 },
                 // Show a download card under the header for downloadable Quran/Hadith topics.
                 // whose database isn't downloaded yet.
-                belowHeaderContent = { topicName ->
-                    com.starception.submission.download.TopicMissingContentCard(topicName)
+                belowHeaderContent = { topic ->
+                    com.starception.submission.download.TopicMissingContentCard(topic)
                 },
             )
             // Dua detail screen for ForYou

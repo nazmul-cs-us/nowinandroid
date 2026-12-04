@@ -309,8 +309,8 @@ internal fun InterestsListDetailScreen(
                                     canRecategorizeHadithBooks = canRecategorizeHadithBooks,
                                     onHadithCollectionRecategorize = onHadithCollectionRecategorize,
                                     // Offer to download missing content for downloadable Quran/Hadith topics.
-                                    belowHeaderContent = { topicName ->
-                                        com.starception.submission.download.TopicMissingContentCard(topicName)
+                                    belowHeaderContent = { topic ->
+                                        com.starception.submission.download.TopicMissingContentCard(topic)
                                     },
                                     viewModel = hiltViewModel<TopicViewModel, TopicViewModel.Factory>(
                                         key = route.id,

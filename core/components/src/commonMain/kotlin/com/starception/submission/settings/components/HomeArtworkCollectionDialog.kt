@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -71,7 +72,13 @@ import com.starception.submission.core.images.currentHomeArtworkPainter
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss: () -> Unit) {
+internal fun HomeArtworkCollectionDialog(
+    artworks: List<HomeArtwork>,
+    onDismiss: () -> Unit,
+    title: String = "Today's collection",
+    artworkPainter: @Composable (Int) -> Painter = { currentHomeArtworkPainter(it) },
+    onUseArtwork: ((Int) -> Unit)? = null,
+) {
     val pager = rememberPagerState(pageCount = { artworks.size })
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -90,7 +97,7 @@ internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss:
                     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Today's collection", style = MaterialTheme.typography.titleLarge)
+                            Text(title, style = MaterialTheme.typography.titleLarge)
                             Text("${artworks.size} artworks for your Home", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -103,7 +110,7 @@ internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss:
                                 .aspectRatio(1.15f).clip(RoundedCornerShape(24.dp))
                                 .testTag("homeArtworkCollectionPager")) { page ->
                                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                                    Image(currentHomeArtworkPainter(page), contentDescription = artworks[page].title,
+                                    Image(artworkPainter(page), contentDescription = artworks[page].title,
                                         contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                                 }
                             }
@@ -127,7 +134,7 @@ internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss:
                                         selected = isSelected
                                         contentDescription = "Artwork ${index + 1}: ${artwork.title}"
                                     }.testTag("homeArtworkCollectionItem$index").padding(4.dp)) {
-                                    Image(currentHomeArtworkPainter(index), contentDescription = null,
+                                    Image(artworkPainter(index), contentDescription = null,
                                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
                                 }
                             }
@@ -141,6 +148,11 @@ internal fun HomeArtworkCollectionDialog(artworks: List<HomeArtwork>, onDismiss:
                                 if (artwork.artist.isNotBlank() && !artwork.artist.equals("Unknown", ignoreCase = true)) {
                                     Text(artwork.artist, style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (onUseArtwork != null) {
+                                    FilledTonalButton(onClick = { onUseArtwork(pager.currentPage) }) {
+                                        Text("Use on Home")
+                                    }
                                 }
                             }
                             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {

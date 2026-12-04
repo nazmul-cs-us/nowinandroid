@@ -37,6 +37,9 @@ import java.util.Locale
  * - 21-37: Fortress of the Muslim categories
  */
 object NewsDbGenerator {
+    const val FORTRESS_ASSET_KEY = "databases/fortress_of_the_muslim.db"
+    val fortressTopicIds = 21..37
+
     private const val TAG = "NewsDbGenerator"
     private val RESOLVED_ASSET_ROOTS =
         listOf("cdn_assets", "extracted_assets", "bundled_asset_fallback")
@@ -389,7 +392,8 @@ object NewsDbGenerator {
 
             // Generate Fortress Duas from the v2 database (clean text + references in
             // the hadith_references table instead of the `note` field).
-            val fortressDbPath = getAssetDbPath(context, "fortress_of_the_muslim_v2.db")
+            val fortressDbPath = getAssetDbPath(context, FORTRESS_ASSET_KEY.substringAfterLast('/'))
+                ?: getAssetDbPath(context, "fortress_of_the_muslim_v2.db")
             if (fortressDbPath != null) {
                 val fortressDb = SQLiteDatabase.openDatabase(fortressDbPath, null, SQLiteDatabase.OPEN_READONLY)
                 var newsId = 1001

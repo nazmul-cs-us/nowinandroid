@@ -24,6 +24,7 @@ import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.starception.submission.core.designsystem.animation.NiaTransitions
+import com.starception.submission.core.model.data.Topic
 import com.starception.submission.core.model.data.UserNewsResource
 import com.starception.submission.feature.topic.TopicScreen
 import com.starception.submission.feature.topic.TopicViewModel
@@ -55,7 +56,7 @@ fun NavGraphBuilder.topicScreen(
     onHadithCollectionPlayClick: (databaseFile: String, shuffle: Boolean) -> Unit = { _, _ -> },
     canRecategorizeHadithBooks: Boolean = false,
     onHadithCollectionRecategorize: (databaseFile: String) -> Unit = {},
-    belowHeaderContent: @Composable (topicName: String) -> Unit = {},
+    belowHeaderContent: @Composable (Topic) -> Unit = {},
 ) {
     composable<TopicRoute>(
         enterTransition = { NiaTransitions.detailEnter() },
