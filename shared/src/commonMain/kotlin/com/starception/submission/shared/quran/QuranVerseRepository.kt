@@ -31,6 +31,8 @@ data class QuranSurahMetadata(
     val totalVerses: Int,
 )
 
+data class QuranAyahTranslation(val surahNumber: Int, val ayahNumber: Int, val text: String)
+
 interface QuranVerseRepository {
     suspend fun getVersesBySurah(surahNumber: Int): List<QuranVerse> =
         getVersesBySurah(surahNumber, QuranTranslationLanguage.English)
@@ -41,6 +43,9 @@ interface QuranVerseRepository {
     ): List<QuranVerse>
 
     suspend fun getSurahMetadata(surahNumber: Int): QuranSurahMetadata? = null
+
+    /** Complete short verses from an installed translation. Does not download content. */
+    suspend fun shortLocalTranslations(language: QuranTranslationLanguage): List<QuranAyahTranslation> = emptyList()
 
     /** Full-text ayah search (Arabic), for the app-level search suggestions. */
     suspend fun searchAyahs(query: String, limit: Int = 12): List<QuranVerse> = emptyList()

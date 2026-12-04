@@ -15,7 +15,7 @@ private func familyColor(_ argb: Int32) -> Color {
                  blue: Double(value & 255) / 255)
 }
 
-private final class FamilyAppearance: ObservableObject {
+final class FamilyAppearance: ObservableObject {
     static let shared = FamilyAppearance()
     let objectWillChange = ObservableObjectPublisher()
     private var observer: NSObjectProtocol?
@@ -34,13 +34,14 @@ private final class FamilyAppearance: ObservableObject {
     }
 }
 
-private struct FamilyColors {
+struct FamilyColors {
     private let raw: FamilyThemePalette
     init(dark: Bool) { raw = FamilyThemePalette(dark: dark) }
     var canvas: [Color] {
         raw.canvasCount == 3 ? [familyColor(raw.canvasTop), familyColor(raw.canvasMiddle), familyColor(raw.canvasBottom)] :
             [familyColor(raw.canvasTop), familyColor(raw.canvasMiddle), familyColor(raw.canvasLower), familyColor(raw.canvasBottom)]
     }
+    var canvasTop: Color { familyColor(raw.canvasTop) }
     var panel: Color { familyColor(raw.panel) }
     var field: Color { familyColor(raw.field) }
     var ink: Color { familyColor(raw.ink) }

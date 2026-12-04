@@ -192,7 +192,7 @@ object NarrationNowPlaying {
     }
 
     private fun publishNarration(state: NarrationQueue.NarrationState) {
-        val collection = when (state.collection) {
+        val collection = state.collectionName ?: when (state.collection) {
             NarrationQueue.Collection.BUKHARI -> "Sahih al-Bukhari"
             NarrationQueue.Collection.SHAMAYEL -> "Ash-Shama'il al-Muhammadiyah"
         }

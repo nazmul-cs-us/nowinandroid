@@ -52,6 +52,9 @@ interface SharedHadithRepository {
         lastId: Int,
     ): List<SharedHadith> = emptyList()
 
+    /** Ordered IDs from the installed collection, including any gaps in its numbering. */
+    suspend fun getCollectionHadithIds(databaseFile: String): List<Int> = emptyList()
+
     /** The evenly spread sample ids the AI book generator classifies. */
     suspend fun getCollectionHadithsByIds(
         databaseFile: String,

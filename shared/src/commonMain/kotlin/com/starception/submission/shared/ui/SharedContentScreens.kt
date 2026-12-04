@@ -110,6 +110,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -209,6 +210,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.starception.submission.shared.voice.NarrationQueue
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 import sh.calvin.reorderable.ReorderableItem
@@ -5382,6 +5384,9 @@ internal fun TopicNewsScreen(
                                 )
                             }
                         }
+                        if (hadithDatabase != null) {
+                            HadithCollectionPlaybackControls(hadithDatabase, store)
+                        }
                         OutlinedTextField(
                             value = bookQuery,
                             onValueChange = { bookQuery = it },
@@ -5532,6 +5537,61 @@ internal fun TopicNewsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun HadithCollectionPlaybackControls(databaseFile: String, store: SharedContentStore) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val playback by NarrationQueue.state.collectAsState()
+    val playingCollection = playback.databaseFile == databaseFile
+    var preparing by remember(databaseFile) { mutableStateOf(false) }
+    var error by remember(databaseFile) { mutableStateOf<String?>(null) }
+
+    fun play(shuffle: Boolean) {
+        preparing = true
+        error = null
+        scope.launch {
+            try {
+                val started = NarrationQueue.playCollection(
+                    databaseFile, shuffle, store.hadithTranslationLanguage(), store.hadithTranslationProvider(),
+                )
+                if (!started) error = "No narrations are available for playback."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "Unable to load this collection for playback."
+            } finally {
+                preparing = false
+            }
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { play(shuffle = false) }, enabled = !preparing, modifier = Modifier.weight(1f)) {
+            Text("Play all")
+        }
+        OutlinedButton(onClick = { play(shuffle = true) }, enabled = !preparing, modifier = Modifier.weight(1f)) {
+            Text("Feeling blessed")
+        }
+    }
+    if (playingCollection) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${if (playback.shuffled) "Feeling blessed" else "Play all"} · ${playback.index + 1} of ${playback.queueSize}",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            IconButton(onClick = NarrationQueue::togglePause) {
+                Icon(
+                    if (playback.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = if (playback.paused) "Resume playback" else "Pause playback",
+                )
+            }
+            TextButton(onClick = NarrationQueue::stop) { Text("Stop playback") }
+        }
+    }
+    if (preparing) Text("Preparing playback…", style = MaterialTheme.typography.bodySmall)
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable

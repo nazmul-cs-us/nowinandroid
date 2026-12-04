@@ -149,6 +149,44 @@ private class IosSharedHadithRepository : SharedHadithRepository {
         return rows
     }
 
+    @OptIn(ExperimentalForeignApi::class)
+    override suspend fun getCollectionHadithIds(databaseFile: String): List<Int> = withContext(Dispatchers.Default) {
+        val path = resolveDatabaseAsset(
+            bundledPath = if (databaseFile == "sahih_bukhari.db") {
+                NSBundle.mainBundle.pathForResource("sahih_bukhari", ofType = "db")
+            } else null,
+            remotePath = "databases/hadith/$databaseFile",
+            cacheName = databaseFile,
+        )
+        memScoped {
+            val database = alloc<CPointerVar<sqlite3>>()
+            try {
+                check(sqlite3_open_v2(path, database.ptr, SQLITE_OPEN_READONLY, null) == SQLITE_OK) {
+                    "Unable to open $databaseFile: ${database.value.errorMessage()}"
+                }
+                val statement = alloc<CPointerVar<sqlite3_stmt>>()
+                check(sqlite3_prepare_v2(database.value, "SELECT id FROM hadiths ORDER BY id", -1, statement.ptr, null) == SQLITE_OK) {
+                    "Unable to prepare the $databaseFile playlist: ${database.value.errorMessage()}"
+                }
+                try {
+                    buildList {
+                        while (true) {
+                            when (sqlite3_step(statement.value)) {
+                                SQLITE_ROW -> add(sqlite3_column_int(statement.value, 0))
+                                SQLITE_DONE -> break
+                                else -> error("Unable to read the $databaseFile playlist: ${database.value.errorMessage()}")
+                            }
+                        }
+                    }
+                } finally {
+                    statement.value?.let(::sqlite3_finalize)
+                }
+            } finally {
+                database.value?.let(::sqlite3_close)
+            }
+        }
+    }
+
     override suspend fun getCollectionHadithsByIds(
         databaseFile: String,
         ids: List<Int>,

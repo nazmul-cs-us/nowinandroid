@@ -1286,6 +1286,8 @@ private let NowNudgeThinkingVerbs = [
 
 private struct MorePrayerTabsView: View {
     @Binding var path: [Int]
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var appearance = FamilyAppearance.shared
     let onSelectTab: (Int) -> Void
     let hideNativeTabBar: Bool
     let fullScreenDestinations: [Int: Bool]
@@ -1308,12 +1310,19 @@ private struct MorePrayerTabsView: View {
             .navigationTitle("More")
             .navigationDestination(for: Int.self) { index in
                 let isFullScreen = fullScreenDestinations[index] == true
-                ComposePrayerTimesTabView(tabIndex: index, onSelectTab: onSelectTab)
+                let tab = ComposePrayerTimesTabView(tabIndex: index, onSelectTab: onSelectTab)
                     .ignoresSafeArea(.container, edges: isFullScreen ? .vertical : .bottom)
                     .toolbar(hideNativeTabBar ? .hidden : .automatic, for: .tabBar)
                     // Detail screens inside Compose supply their own Back button.
                     .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
                     .navigationBarTitleDisplayMode(.inline)
+                if index == 4 {
+                    tab
+                        .toolbarBackground(appearance.palette(dark: colorScheme == .dark).canvasTop, for: .navigationBar)
+                        .toolbarBackground(.visible, for: .navigationBar)
+                } else {
+                    tab
+                }
             }
         }
     }

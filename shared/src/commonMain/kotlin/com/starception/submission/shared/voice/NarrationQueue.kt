@@ -16,14 +16,15 @@
 
 package com.starception.submission.shared.voice
 
+import com.starception.submission.core.model.data.HadithCollections
 import com.starception.submission.shared.hadith.createSharedHadithRepository
+import com.starception.submission.shared.storage.platformKeyValueStore
 import com.starception.submission.shared.translation.SharedTranslationService
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,9 @@ object NarrationQueue {
     data class NarrationState(
         val collection: Collection = Collection.BUKHARI,
         val bookId: Int? = null,
+        val databaseFile: String? = null,
+        val collectionName: String? = null,
+        val shuffled: Boolean = false,
         val hadithId: Int? = null,
         val playing: Boolean = false,
         val paused: Boolean = false,
@@ -64,6 +68,8 @@ object NarrationQueue {
     private var translationLanguage = "en"
     private var translationProvider = SharedTranslationService.PROVIDER_AUTO
     private var pendingAdvance = false
+    private val history by lazy { platformKeyValueStore() }
+    private var heardIds = mutableSetOf<Int>()
 
     private val _state = MutableStateFlow(NarrationState())
 
@@ -92,6 +98,35 @@ object NarrationQueue {
         )
     }
 
+    /** Start from the collection's actual records, which can have gaps in their numbering. */
+    suspend fun playCollection(databaseFile: String, shuffle: Boolean, language: String, provider: String): Boolean {
+        val collection = HadithCollections.byDatabaseFile(databaseFile) ?: return false
+        val ids = repository.getCollectionHadithIds(databaseFile)
+        if (ids.isEmpty()) return false
+        val heard = history.getString(historyKey(databaseFile)).orEmpty().split(',')
+            .mapNotNullTo(mutableSetOf(), String::toIntOrNull)
+        val order = if (shuffle) {
+            val (unheard, previouslyHeard) = ids.shuffled().partition { it !in heard }
+            unheard + previouslyHeard
+        } else ids
+        heardIds = heard
+        begin(
+            collection = if (databaseFile == "shamayele_tirmidhi_complete.db") Collection.SHAMAYEL else Collection.BUKHARI,
+            bookId = null,
+            ids = order,
+            index = 0,
+            queue = true,
+            language = language,
+            provider = provider,
+            databaseFile = databaseFile,
+            collectionName = collection.name,
+            shuffled = shuffle,
+        )
+        return true
+    }
+
+    private fun historyKey(databaseFile: String) = "hadith_narration_heard_$databaseFile"
+
     /** Narrates one hadith; the queue stays idle afterwards. */
     fun narrateSingle(
         collection: Collection,
@@ -115,8 +150,11 @@ object NarrationQueue {
     fun togglePause() {
         val current = _state.value
         if (current.paused) {
-            synthesizer.resume()
             _state.value = current.copy(paused = false, playing = true)
+            if (pendingAdvance) {
+                pendingAdvance = false
+                advanceOrFinish(generation, current.index)
+            } else synthesizer.resume()
         } else if (current.playing) {
             synthesizer.pause()
             _state.value = current.copy(paused = true, playing = false)
@@ -160,12 +198,15 @@ object NarrationQueue {
 
     private fun begin(
         collection: Collection,
-        bookId: Int,
+        bookId: Int?,
         ids: List<Int>,
         index: Int,
         queue: Boolean,
         language: String,
         provider: String,
+        databaseFile: String? = null,
+        collectionName: String? = null,
+        shuffled: Boolean = false,
     ) {
         com.starception.submission.shared.media.QuranPlaybackBus.stop()
         generation += 1
@@ -179,6 +220,9 @@ object NarrationQueue {
         _state.value = NarrationState(
             collection = collection,
             bookId = bookId,
+            databaseFile = databaseFile,
+            collectionName = collectionName,
+            shuffled = shuffled,
             hadithId = ids.getOrNull(index),
             playing = true,
             index = index,
@@ -188,9 +232,9 @@ object NarrationQueue {
     }
 
     private fun restartAt(index: Int) {
-        val token = generation
         generation += 1
         pendingAdvance = false
+        queueJob?.cancel()
         synthesizer.stop()
         _state.value = _state.value.copy(
             hadithId = queueIds.getOrNull(index),
@@ -207,29 +251,37 @@ object NarrationQueue {
             stop()
             return
         }
-        val bookId = _state.value.bookId ?: return
         _state.value = _state.value.copy(
             hadithId = hadithId,
             playing = true,
             paused = false,
             index = index,
         )
+        val playback = _state.value
         queueJob = scope.launch {
             val hadith = try {
-                when (_state.value.collection) {
-                    Collection.SHAMAYEL -> repository.getShamayelHadith(hadithId)
-                    Collection.BUKHARI -> repository.getHadith(hadithId)
+                when (playback.databaseFile) {
+                    "sahih_bukhari.db" -> repository.getHadith(hadithId)
+                    "shamayele_tirmidhi_complete.db" -> repository.getShamayelHadith(hadithId)
+                    null -> when (playback.collection) {
+                        Collection.SHAMAYEL -> repository.getShamayelHadith(hadithId)
+                        Collection.BUKHARI -> repository.getHadith(hadithId)
+                    }
+                    else -> repository.getCollectionHadith(playback.databaseFile, hadithId)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 null
             }
-            if (hadith == null || hadith.english.isBlank()) {
+            if (hadith == null || (hadith.english.isBlank() && hadith.arabic.isBlank())) {
                 advanceOrFinish(token, index)
                 return@launch
             }
-            val text = if (translationLanguage == "en") {
+            val useArabic = hadith.arabic.isNotBlank() && (translationLanguage == "ar" || hadith.english.isBlank())
+            val text = if (useArabic) {
+                hadith.arabic
+            } else if (translationLanguage == "en") {
                 hadith.english
             } else {
                 try {
@@ -245,19 +297,34 @@ object NarrationQueue {
                 }
             }
             if (token != generation) return@launch
-            val started = synthesizer.speak(
-                text = text,
-                language = narrationLanguage(translationLanguage),
-            ) { error ->
-                if (token != generation) return@speak
+            val onComplete: (String?) -> Unit = completion@{ error ->
+                if (token != generation) return@completion
                 if (error == null) {
+                    playback.databaseFile?.let { file ->
+                        if (heardIds.add(hadithId)) history.putString(historyKey(file), heardIds.joinToString(","))
+                    }
                     advanceOrFinish(token, index)
                 } else {
                     stop()
                 }
             }
-            if (!started && token == generation) {
-                stop()
+            val language = when {
+                useArabic -> "ar"
+                text == hadith.english -> "en"
+                else -> translationLanguage
+            }
+            val started = synthesizer.speak(
+                text = text,
+                language = narrationLanguage(language),
+                onComplete = onComplete,
+            ) || (language != "en" && hadith.english.isNotBlank() && synthesizer.speak(
+                text = hadith.english,
+                language = "en-US",
+                onComplete = onComplete,
+            ))
+            if (token == generation) {
+                if (!started) stop()
+                else if (_state.value.paused) synthesizer.pause()
             }
         }
     }
@@ -268,7 +335,8 @@ object NarrationQueue {
             stop()
             return
         }
-        narrateAt(finishedIndex + 1)
+        if (_state.value.paused) pendingAdvance = true
+        else narrateAt(finishedIndex + 1)
     }
 
     private fun narrationLanguage(language: String): String = when (language) {
@@ -282,6 +350,7 @@ object NarrationQueue {
         "ru" -> "ru-RU"
         "sv" -> "sv-SE"
         "tr" -> "tr-TR"
+        "ur" -> "ur-PK"
         else -> "en-US"
     }
 }

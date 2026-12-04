@@ -18,6 +18,7 @@ package com.starception.submission.shared.quran
 
 import cnames.structs.sqlite3
 import cnames.structs.sqlite3_stmt
+import com.starception.submission.core.assets.AssetPlatform
 import com.starception.submission.shared.database.resolveDatabaseAsset
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
@@ -60,6 +61,59 @@ private class IosQuranVerseRepository : QuranVerseRepository {
     private val cacheMutex = Mutex()
     private val versesBySurah = mutableMapOf<Pair<Int, QuranTranslationLanguage>, List<QuranVerse>>()
     private val metadataBySurah = mutableMapOf<Int, QuranSurahMetadata?>()
+
+    @OptIn(ExperimentalForeignApi::class)
+    override suspend fun shortLocalTranslations(
+        language: QuranTranslationLanguage,
+    ): List<QuranAyahTranslation> = withContext(Dispatchers.Default) {
+        if (language == QuranTranslationLanguage.None) return@withContext emptyList()
+        val key = "databases/quran/quran_${language.code}.db"
+        val path = AssetPlatform.cachedPath(key) ?: AssetPlatform.bundledPath(key)
+            ?: return@withContext emptyList()
+        val whitespace = Regex("\\s+")
+        memScoped {
+            val database = alloc<CPointerVar<sqlite3>>()
+            try {
+                check(sqlite3_open_v2(path, database.ptr, SQLITE_OPEN_READONLY, null) == SQLITE_OK) {
+                    "Unable to open the local Quran translation"
+                }
+                val statement = alloc<CPointerVar<sqlite3_stmt>>()
+                val sql = """
+                    SELECT s.number, a.number_in_surah, a.text FROM ayahs a
+                    JOIN surahs s ON s.id = a.surah_id
+                    WHERE s.number BETWEEN 1 AND 114 AND a.number_in_surah > 0
+                        AND length(trim(a.text)) BETWEEN 12 AND 180
+                """.trimIndent()
+                check(sqlite3_prepare_v2(database.value, sql, -1, statement.ptr, null) == SQLITE_OK) {
+                    "Unable to prepare the local Quran translation query"
+                }
+                try {
+                    buildList {
+                        while (true) {
+                            when (sqlite3_step(statement.value)) {
+                                SQLITE_ROW -> {
+                                    val text = sqlite3_column_text(statement.value, 2)
+                                        ?.reinterpret<ByteVar>()?.toKString()
+                                        ?.let(::cleanQuranText)?.replace(whitespace, " ")?.trim().orEmpty()
+                                    if (text.length in 12..100) add(QuranAyahTranslation(
+                                        surahNumber = sqlite3_column_int(statement.value, 0),
+                                        ayahNumber = sqlite3_column_int(statement.value, 1),
+                                        text = text,
+                                    ))
+                                }
+                                SQLITE_DONE -> break
+                                else -> error("Unable to read the local Quran translation")
+                            }
+                        }
+                    }
+                } finally {
+                    statement.value?.let(::sqlite3_finalize)
+                }
+            } finally {
+                database.value?.let(::sqlite3_close)
+            }
+        }
+    }
 
     override suspend fun getVersesBySurah(
         surahNumber: Int,
