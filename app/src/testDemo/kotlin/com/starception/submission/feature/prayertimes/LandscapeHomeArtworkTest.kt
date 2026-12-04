@@ -2,6 +2,7 @@ package com.starception.submission.feature.prayertimes
 
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -48,11 +50,13 @@ class LandscapeHomeArtworkTest {
     @get:Rule(order = 1) val compose = createComposeRule()
 
     @OptIn(ExperimentalRoborazziApi::class, org.jetbrains.compose.resources.ExperimentalResourceApi::class)
-    @Test fun landscapePagesRenderTheDownloadedCollectionInsteadOfLegacyIllustrations() {
+    @Test fun landscapeUsesDownloadedArtworkAndKeepsTheFixedQiblaImage() {
         hilt.inject()
-        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-            .getSharedPreferences("insight_carousel_preferences", 0).edit()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("insight_carousel_preferences", 0).edit()
             .putBoolean("auto_swipe_enabled", false).commit()
+        context.getSharedPreferences("home_artwork", 0).edit()
+            .putString("schedule", "FIXED|0|0|online|ISLAMIC|2").commit()
         lateinit var repository: HomeArtworkRepository
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -98,8 +102,13 @@ class LandscapeHomeArtworkTest {
                 if (AndroidColor.green(color) > 50 && AndroidColor.green(color) > AndroidColor.red(color) * 2 &&
                     AndroidColor.green(color) > AndroidColor.blue(color) * 2) downloadedPixels++
             }
-            assertTrue("Landscape page $page did not show the downloaded green fixture",
-                downloadedPixels > bitmap.width * bitmap.height * .15f)
+            val downloadedFraction = downloadedPixels.toFloat() / (bitmap.width * bitmap.height)
+            bitmap.recycle()
+            if (page == 3) {
+                assertTrue("Qibla should keep its fixed artwork", downloadedFraction < .01f)
+            } else {
+                assertTrue("Landscape page $page did not show the downloaded green fixture", downloadedFraction > .15f)
+            }
             if (page < 4) compose.onRoot().performTouchInput { swipeLeft() }
         }
     }

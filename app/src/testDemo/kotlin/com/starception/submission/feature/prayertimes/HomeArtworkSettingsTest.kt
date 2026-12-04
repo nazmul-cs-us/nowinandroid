@@ -241,7 +241,10 @@ class HomeArtworkSettingsTest {
     fun collectionCreditsStayReachableWithLargeText() {
         // Dialogs use the window configuration, so exercise the real system font scale.
         RuntimeEnvironment.setFontScale(1.5f)
-        compose.setContent { ArtworkSettingsScene() }
+        compose.setContent { ArtworkSettingsScene(showHomeCollection = true) }
+        compose.onNodeWithTag("homeArtworkFrequency").performScrollTo().performClick()
+        compose.onNodeWithText("Every day").performClick()
+        compose.onNodeWithText("Home shows Quiet Valley 1").assertExists()
         compose.onNodeWithTag("homeArtworkDetails").performScrollTo().performClick()
         compose.onNodeWithText("Today's collection").assertIsDisplayed()
         compose.onNodeWithTag("homeArtworkCollectionItem4").performScrollTo().performClick().assertIsSelected()
