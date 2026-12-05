@@ -1,15 +1,20 @@
 package com.starception.submission.core.designsystem.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
@@ -28,11 +33,25 @@ fun DeenlySplashScene(
     continueLabel: String,
     versionLabel: String? = null,
     reminder: DeenlySplashReminder? = null,
+    onHoldChanged: (Boolean) -> Unit = {},
 ) {
+    val holdChanged = rememberUpdatedState(onHoldChanged)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Brush.verticalGradient(
             listOf(Color(0xFF0C0E18), Color(0xFF191524)),
-        )).safeDrawingPadding(),
+        )).pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                holdChanged.value(true)
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    holdChanged.value(false)
+                }
+            }
+        }.safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
         val compact = maxHeight < 420.dp

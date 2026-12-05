@@ -1,13 +1,10 @@
 package com.starception.submission.shared.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.starception.submission.core.designsystem.component.DeenlySplashPlayback
 import com.starception.submission.core.designsystem.component.DeenlySplashScene
 import com.starception.submission.core.designsystem.component.DeenlySplashReminder
 import com.starception.submission.core.designsystem.component.nextDeenlySplashReminder
@@ -21,25 +18,12 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun DeenlySparkSplash(onFinished: () -> Unit) {
     val reminder by produceState<DeenlySplashReminder?>(null) { value = localSplashReminder() }
-    val progress = remember { Animatable(0f) }
-    val finished = rememberUpdatedState(onFinished)
-    val completed = remember { mutableStateOf(false) }
-    val finish = {
-        if (!completed.value) {
-            completed.value = true
-            finished.value()
+    DeenlySplashPlayback(onFinished) { progress, finish, onHoldChanged ->
+        PlatformBackHandler(onBack = finish)
+        MaterialTheme {
+            DeenlySplashScene(progress, finish, "Continue", reminder = reminder, onHoldChanged = onHoldChanged)
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        // Pause offscreen; Animatable also respects system reduced-motion settings.
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            progress.animateTo(1f, tween((3200 * (1f - progress.value)).toInt(), easing = LinearEasing))
-            finish()
-        }
-    }
-    PlatformBackHandler(onBack = finish)
-    MaterialTheme { DeenlySplashScene({ progress.value }, finish, "Continue", reminder = reminder) }
 }
 
 private suspend fun localSplashReminder(): DeenlySplashReminder {

@@ -4,14 +4,18 @@ import android.app.Application
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.starception.submission.core.designsystem.component.DeenlySplashPlayback
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,6 +124,44 @@ class DeenlySparkSplashTest {
         compose.onRoot().captureRoboImage("src/testDemo/screenshots/deenly_splash_wordmark.png")
     }
 
+    @Test fun holdingTheSplashPausesAndReleasingResumesTheRemainingTime() {
+        var finishes = 0
+        lateinit var animationProgress: () -> Float
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            DeenlySplashPlayback({ finishes++ }) { progress, finish, onHoldChanged ->
+                SideEffect { animationProgress = progress }
+                MaterialTheme { SparkSplashArtwork(progress, finish, onHoldChanged = onHoldChanged) }
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(2_400)
+        val splash = compose.onRoot()
+        splash.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeByFrame()
+        val paused = compose.runOnIdle { animationProgress() }
+        assertTrue("The hold must start near the end of the splash: $paused", paused in 0.65f..0.85f)
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithText("Continue").assertIsDisplayed()
+        assertEquals("Holding must prevent automatic dismissal", 0, finishes)
+        assertEquals("Holding must stop the animation", paused, compose.runOnIdle { animationProgress() }, .01f)
+
+        splash.performTouchInput { up() }
+        repeat(2) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        val resumed = compose.runOnIdle { animationProgress() }
+        assertTrue("Releasing must resume the animation: $resumed", resumed > paused)
+        assertEquals("Releasing must resume the remaining time", 0, finishes)
+        compose.mainClock.advanceTimeBy(1_200)
+        compose.waitForIdle()
+        assertEquals("Releasing must resume from the paused progress", 1, finishes)
+        compose.mainClock.advanceTimeBy(4_000)
+        assertEquals(1, finishes)
+    }
+
     @Test fun continueStillSkipsImmediatelyAndFinishesOnlyOnce() {
         var finishes = 0
         compose.mainClock.autoAdvance = false
@@ -127,7 +169,7 @@ class DeenlySparkSplashTest {
             com.starception.submission.core.designsystem.component.deenlySplashReminder(0, false, false)
         }) { finishes++ } }
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Continue").performTouchInput { click() }
         assertEquals(1, finishes)
         compose.mainClock.advanceTimeBy(4000)
         compose.waitForIdle()
