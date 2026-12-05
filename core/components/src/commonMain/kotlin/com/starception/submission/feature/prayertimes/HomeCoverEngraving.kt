@@ -96,10 +96,15 @@ private fun EngravedLine(text: String, style: TextStyle) {
         onTextLayout = { layout = it },
         modifier = Modifier.drawWithContent {
             val glyphs = layout ?: return@drawWithContent
-            // Light catches the lower rim while the recessed face takes its color from the sky.
-            drawText(glyphs, color = Color(0xFFC8DCF5), topLeft = Offset(0f, .8.dp.toPx()),
-                alpha = .72f, blendMode = BlendMode.Screen)
-            drawText(glyphs, color = Color(0xFF41506B), alpha = .78f, blendMode = BlendMode.Multiply)
+            // Shade the photo under each glyph so its color and detail show through the recess.
+            drawText(
+                glyphs,
+                color = Color.White,
+                topLeft = Offset(0f, .5.dp.toPx()),
+                alpha = .20f,
+                blendMode = BlendMode.Screen,
+            )
+            drawText(glyphs, color = Color.Black, alpha = .38f, blendMode = BlendMode.Multiply)
         },
     )
 }

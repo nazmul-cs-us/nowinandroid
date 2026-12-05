@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -232,12 +233,14 @@ internal fun ImmersiveHomeCover(
     }
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    fun swipeLayer(page: Int) = Modifier
+    fun swipeLayer(page: Int, engraving: Boolean = false) = Modifier
         .graphicsLayer {
             val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
             translationX = -offset * 16.dp.toPx() * swipeDirection
             translationY = abs(offset) * 8.dp.toPx()
             alpha = homeCoverCopyOpacity(offset)
+            // Keep the engraving's blend modes on the photo while the layer fades.
+            if (engraving) compositingStrategy = CompositingStrategy.ModulateAlpha
         }
         .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
     BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
@@ -253,7 +256,7 @@ internal fun ImmersiveHomeCover(
                     HomeCoverEngraving(
                         detail = detail,
                         modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
-                            .then(swipeLayer(page)).padding(horizontal = 32.dp),
+                            .then(swipeLayer(page, engraving = true)).padding(horizontal = 32.dp),
                     )
                 }
             }

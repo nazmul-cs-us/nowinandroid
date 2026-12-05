@@ -21,6 +21,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -181,16 +184,22 @@ class HomeScreenBugFixTest {
             terrainColor = pixels.getPixel(pixels.width / 2, 180)
         }
         compose.runOnIdle { showInk.value = true }
-        sample("Salah fog and foreground trees") { pixels ->
-            assertEquals("Distant fog must stay behind the engraving", ink, pixels.getPixel(pixels.width / 2, 124))
-            val right = pixels.width * 5 / 6
-            assertEquals("The washed-out far ridge must stay behind the engraving", ink, pixels.getPixel(right, 98))
-            assertNotEquals("The nearer trees must cover the engraving", ink, pixels.getPixel(right, 135))
+        sample("Salah mist and the right-hand pine ridge") { pixels ->
+            val inMist = pixels.width * 3 / 5
+            val nearCrest = pixels.width * 5 / 6
+            assertEquals("The mist above the middle ridge must leave the engraving visible",
+                ink, pixels.getPixel(inMist, 94))
+            assertEquals("Ink immediately above the right crest must remain visible",
+                ink, pixels.getPixel(nearCrest, 73))
+            assertNotEquals("The right-hand ridge must hide ink where the prayer name crosses it",
+                ink, pixels.getPixel(nearCrest, 88))
             assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
         }
         compose.runOnIdle { verticalOffset.intValue = -40 }
         sample("Engraving scrolled over a fixed artwork") { pixels ->
-            assertEquals(ink, pixels.getPixel(pixels.width / 2, 124))
+            val nearCrest = pixels.width * 5 / 6
+            assertEquals(ink, pixels.getPixel(nearCrest, 73))
+            assertNotEquals(ink, pixels.getPixel(nearCrest, 88))
             assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
         }
         compose.runOnIdle { swipe.floatValue = .5f }
@@ -207,6 +216,58 @@ class HomeScreenBugFixTest {
             val shoulder = (pixels.width * .70f).toInt()
             assertEquals(ink, pixels.getPixel(shoulder, 75))
             assertNotEquals(ink, pixels.getPixel(shoulder, 86))
+        }
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingKeepsTheSkysColorAtRestAndWhileFading() {
+        val sky = mutableStateOf(Color(0xFFE0B578))
+        val fade = mutableFloatStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                Box(Modifier.size(160.dp, 72.dp).background(sky.value).testTag("engraving-sky"),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    HomeCoverEngraving(HomeCoverSkyDetail("Fajr"), Modifier.graphicsLayer {
+                        alpha = fade.floatValue
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    })
+                }
+            }
+        }
+
+        fun brightness(pixel: Int): Int = android.graphics.Color.red(pixel) +
+            android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel)
+        fun warmth(pixel: Int): Float = (android.graphics.Color.red(pixel) -
+            android.graphics.Color.blue(pixel)).toFloat() / brightness(pixel)
+
+        val file = temporary.newFile("engraving-sky.png")
+        for (backdrop in listOf(Color(0xFFE0B578), Color(0xFF4E6F9C))) {
+            for (opacity in listOf(1f, .5f)) {
+                compose.runOnIdle {
+                    sky.value = backdrop
+                    fade.floatValue = opacity
+                }
+                compose.onNodeWithTag("engraving-sky").captureRoboImage(file.absolutePath,
+                    roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+                val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+                val argb = IntArray(pixels.width * pixels.height)
+                pixels.getPixels(argb, 0, pixels.width, 0, 0, pixels.width, pixels.height)
+                pixels.recycle()
+
+                val face = argb.minBy(::brightness)
+                val background = backdrop.toArgb()
+                val shade = brightness(face).toFloat() / brightness(background)
+                assertTrue("The recess must gently darken the sky at alpha $opacity: $shade",
+                    shade in (1f - opacity * .45f)..(1f - opacity * .12f))
+                assertEquals("The engraving must take its color from the sky at alpha $opacity",
+                    warmth(background), warmth(face), .055f)
+                assertTrue("The relief needs a subtle lighter edge",
+                    argb.any { brightness(it) > brightness(background) + 3 })
+            }
         }
     }
 
