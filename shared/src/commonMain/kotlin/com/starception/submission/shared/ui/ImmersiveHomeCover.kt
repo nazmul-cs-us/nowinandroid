@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import com.starception.submission.feature.prayertimes.HomeCoverEngraving
 import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
 import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
-import com.starception.submission.feature.prayertimes.homeCoverArtworkLayer
 import com.starception.submission.feature.prayertimes.homeCoverForeground
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.core.images.resources.Res
@@ -157,7 +156,7 @@ internal fun HomeCoverArtworkBackdrop(
     modifier: Modifier = Modifier,
     skyScene: HomeCoverSkyScene? = null,
 ) {
-    BoxWithConstraints(modifier.homeCoverArtworkLayer(skyScene)) {
+    BoxWithConstraints(modifier) {
     val sceneHeight = if (maxWidth >= 1000.dp && coverHeightPx > 0 && !isExpanded) {
         minOf(maxHeight, with(androidx.compose.ui.platform.LocalDensity.current) { coverHeightPx.toDp() } + 220.dp)
     } else maxHeight

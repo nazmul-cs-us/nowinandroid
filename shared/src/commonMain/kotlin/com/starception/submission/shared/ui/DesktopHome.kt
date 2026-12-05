@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.HomeCoverEngraving
 import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
 import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
-import com.starception.submission.feature.prayertimes.homeCoverArtworkLayer
 import com.starception.submission.feature.prayertimes.homeCoverForeground
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.feature.prayertimes.wobble.AlertPhase
@@ -188,12 +187,10 @@ private fun DesktopHomeInsights(
         Surface(onClick = { onOpenInsight(index) }, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
                 val skyScene = remember { HomeCoverSkyScene() }
-                Box(Modifier.matchParentSize().homeCoverArtworkLayer(skyScene)) {
-                    HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork, skyScene = skyScene)
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
-                    )))
-                }
+                HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork, skyScene = skyScene)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
+                )))
                 skyInformation.detailFor(index)?.let { detail ->
                     Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 24.dp)
                         .homeCoverForeground(skyScene)) {

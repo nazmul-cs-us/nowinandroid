@@ -171,23 +171,21 @@ internal fun HomeCoverArtworkBackdrop(
         4 -> swipeProgress
         else -> 0f
     }
-    Box(Modifier.fillMaxSize().homeCoverArtworkLayer(skyScene)) {
-        HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
-        // Keep bright skies from erasing the greeting, weather and system icons.
-        // Shade only the header region; the photograph's focal area remains untouched.
-        if (!isExpanded) Box(Modifier.fillMaxWidth().height(homeHeaderScrimHeight).background(homeHeaderArtworkScrim()))
-        Box(Modifier.fillMaxSize().background(
-            homeCoverScrim(prayerVisibility, feedBackground, isExpanded)
-        ))
-        // The cover scene is fixed behind the vertically scrolling feed. Once the
-        // cover leaves the viewport, fully cover it so no stale artwork shows
-        // through the transparent top of the next section.
-        if (!isExpanded && coverHeightPx > 0) {
-            Box(Modifier.fillMaxSize().drawBehind {
-                val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx().toFloat(), coverHeightPx.toFloat())
-                if (feedOpacity > 0f) drawRect(feedBackground.copy(alpha = feedOpacity))
-            })
-        }
+    HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
+    // Keep bright skies from erasing the greeting, weather and system icons.
+    // Shade only the header region; the photograph's focal area remains untouched.
+    if (!isExpanded) Box(Modifier.fillMaxWidth().height(homeHeaderScrimHeight).background(homeHeaderArtworkScrim()))
+    Box(Modifier.fillMaxSize().background(
+        homeCoverScrim(prayerVisibility, feedBackground, isExpanded)
+    ))
+    // The cover scene is fixed behind the vertically scrolling feed. Once the
+    // cover leaves the viewport, fully cover it so no stale artwork shows
+    // through the transparent top of the next section.
+    if (!isExpanded && coverHeightPx > 0) {
+        Box(Modifier.fillMaxSize().drawBehind {
+            val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx().toFloat(), coverHeightPx.toFloat())
+            if (feedOpacity > 0f) drawRect(feedBackground.copy(alpha = feedOpacity))
+        })
     }
 }
 

@@ -142,7 +142,9 @@ class HomeScreenBugFixTest {
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
     @Test fun engravingIsClippedByTheArtworkSkylineWhileSwiping() {
+        val page = mutableIntStateOf(1)
         val swipe = mutableFloatStateOf(0f)
+        val showInk = mutableStateOf(false)
         val verticalOffset = mutableIntStateOf(0)
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -151,15 +153,14 @@ class HomeScreenBugFixTest {
             MaterialTheme {
                 val scene = remember { HomeCoverSkyScene() }
                 Box(Modifier.size(240.dp, 360.dp).testTag("skyline-scene")) {
-                    Box(Modifier.fillMaxSize().homeCoverArtworkLayer(scene)) {
-                        HomeCoverArtworkImages(lowerPage = 1, swipeProgress = swipe.floatValue,
-                            useNightArtwork = false, skyScene = scene)
+                    HomeCoverArtworkImages(lowerPage = page.intValue, swipeProgress = swipe.floatValue,
+                        useNightArtwork = false, skyScene = scene)
+                    Box(Modifier.fillMaxSize().background(Color.Yellow.copy(alpha = .24f)))
+                    if (showInk.value) {
+                        // Solid ink makes the matte edge measurable without depending on a glyph.
+                        Box(Modifier.fillMaxSize().offset { IntOffset(0, verticalOffset.intValue) }
+                            .homeCoverForeground(scene).background(Color.Magenta))
                     }
-                    // This layer also disappears where the separate terrain is drawn over it.
-                    Box(Modifier.fillMaxSize().background(Color.Yellow))
-                    // Solid ink makes the terrain edge measurable without depending on a glyph.
-                    Box(Modifier.fillMaxSize().offset { IntOffset(0, verticalOffset.intValue) }
-                        .homeCoverForeground(scene).background(Color.Magenta))
                 }
             }
         }
@@ -175,22 +176,34 @@ class HomeScreenBugFixTest {
             }
         }
         val ink = android.graphics.Color.MAGENTA
+        var terrainColor = 0
+        sample("Salah artwork before the engraving") { pixels ->
+            terrainColor = pixels.getPixel(pixels.width / 2, 140)
+        }
+        compose.runOnIdle { showInk.value = true }
         sample("Salah skyline") { pixels ->
             assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 140))
-            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 140))
+            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 140))
         }
         compose.runOnIdle { verticalOffset.intValue = -40 }
         sample("Engraving scrolled over a fixed artwork") { pixels ->
             assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 140))
-            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 140))
+            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 140))
         }
         compose.runOnIdle { swipe.floatValue = .5f }
         sample("Salah and Reading skylines") { pixels ->
             assertEquals(ink, pixels.getPixel(pixels.width / 2, 22))
             assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 78))
+        }
+        compose.runOnIdle {
+            page.intValue = 2
+            swipe.floatValue = 0f
+            verticalOffset.intValue = 0
+        }
+        sample("Reading skyline on the right of the summit") { pixels ->
+            val shoulder = (pixels.width * .70f).toInt()
+            assertEquals(ink, pixels.getPixel(shoulder, 75))
+            assertNotEquals(ink, pixels.getPixel(shoulder, 86))
         }
     }
 
