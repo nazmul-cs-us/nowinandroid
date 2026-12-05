@@ -253,10 +253,12 @@ struct FamilyView: View {
                     Button { store.refresh() } label: { Label("Refresh family", systemImage: "arrow.clockwise") }
                     Button("Back to app") { leaveFamily() }
                     Button(role: .destructive) { store.disconnect() } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
-                } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 32, height: 44) }.accessibilityLabel("Family menu")
+                } label: { Image(systemName: "ellipsis")
+                    .font(.system(size: 20, weight: .semibold)).frame(width: 32, height: 44) }.accessibilityLabel("Family menu")
             }.foregroundStyle(colors.onHeader).frame(height: 64).padding(.horizontal, 20).padding(.top, 24)
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(colors.onHeader.opacity(0.7))
+                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(colors.onHeader.opacity(0.7))
                 TextField("", text: $search, prompt: Text("Search your family").foregroundColor(colors.onHeader.opacity(0.65)))
                     .font(.system(size: 14)).foregroundStyle(colors.onHeader).tint(colors.onHeader).autocorrectionDisabled().accessibilityLabel("Search family")
                 if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(colors.onHeader).frame(width: 30, height: 30) }.accessibilityLabel("Close search") }
@@ -347,7 +349,7 @@ struct FamilyView: View {
                     }
                 }
                 if directory && member.status == "accepted" {
-                    Button { store.startCall(member.jid, video: false) } label: { Image(systemName: "phone").foregroundStyle(colors.accent).frame(width: 44, height: 44) }
+                    Button { store.startCall(member.jid, video: false) } label: { Image(systemName: "phone.fill").foregroundStyle(colors.accent).frame(width: 44, height: 44) }
                         .disabled(!canCall).accessibilityLabel("Call \(familyName(member.jid))")
                 }
                 if member.status != "accepted" {
@@ -385,6 +387,11 @@ struct FamilyView: View {
                 Button("Refresh family") { settings = false; store.refresh() }
                 Button("Back to app") { settings = false; leaveFamily() }
                 Button("Sign out", role: .destructive) { settings = false; store.disconnect() }
+                Section {
+                    Link("Family icons from Flaticon", destination: URL(string: "https://www.flaticon.com/")!)
+                } footer: {
+                    Text("Chat by Pixel perfect, Group by Magnific, and Settings by srip.")
+                }
             }.navigationTitle("Family settings").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
         }.tint(colors.accent).presentationDetents([.medium, .large])
@@ -434,13 +441,19 @@ struct FamilyView: View {
     }
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: invitations ? "envelope.open" : "person.2")
+            Image(systemName: !search.isEmpty ? "magnifyingglass" : invitations ? "envelope.open" : "person.badge.plus")
                 .font(.system(size: 28)).foregroundStyle(colors.accent).frame(width: 72, height: 72).background(colors.field, in: Circle())
             Text(search.isEmpty ? (invitations ? "All caught up" : "Make room for your people") : "No matches yet")
                 .font(.system(size: 18, weight: .semibold)).foregroundStyle(colors.ink)
             Text(search.isEmpty ? (invitations ? "New family invitations will appear here." : "Invite someone close. Once they accept, you can call each other anytime.") : "Try another name or account.")
                 .font(.system(size: 13)).foregroundStyle(colors.muted).multilineTextAlignment(.center).lineSpacing(4)
-            if search.isEmpty && !invitations { Button("Invite family") { inviting = true }.buttonStyle(.borderedProminent).tint(colors.accent) }
+            if search.isEmpty && !invitations {
+                Button { inviting = true } label: {
+                    Label("Invite family", systemImage: "person.badge.plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(colors.accent)
+            }
         }.padding(.horizontal, 32).padding(.vertical, 40)
     }
     private var loginFields: some View {
@@ -1405,6 +1418,34 @@ private struct FamilyChatView: View {
     }
 }
 
+enum FamilyArtworkIcon: String {
+    case chats = "FamilyChats"
+    case contacts = "FamilyContacts"
+    case notifications = "FamilyNotifications"
+    case settings = "FamilySettings"
+
+    var glyph: some View {
+        Image(rawValue)
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+    }
+
+    @MainActor
+    static let contactsTabImage: Image = {
+        guard let source = UIImage(named: FamilyArtworkIcon.contacts.rawValue) else {
+            return Image(systemName: "person.2")
+        }
+        let size = CGSize(width: 22, height: 22)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            context.cgContext.interpolationQuality = .high
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return Image(uiImage: image.withRenderingMode(.alwaysTemplate))
+    }()
+}
+
 private struct FamilyFeatureBar: View {
     let directory: Bool
     let unread: Int
@@ -1422,21 +1463,23 @@ private struct FamilyFeatureBar: View {
     var body: some View {
         ZStack(alignment: .top) {
             HStack {
-                barButton("person.2", title: "Family contacts", active: directory, action: contacts)
+                barButton(.contacts, title: "Family contacts", active: directory, action: contacts)
                 Spacer(minLength: 0)
-                barButton("bubble.left", title: "Family chats", active: !directory, action: chats)
+                barButton(.chats, title: "Family chats", active: !directory, action: chats)
                 Spacer().frame(width: 80)
-                barButton("bell", title: "Family notifications", active: false, badgeCount: unread, action: alerts)
+                barButton(.notifications, title: "Family notifications", active: false, badgeCount: unread, action: alerts)
                     .accessibilityValue(unread > 0 ? "\(unread) unread notifications" : "No unread notifications")
                 Spacer(minLength: 0)
-                barButton("gearshape", title: "Family settings", active: false, action: settings)
+                barButton(.settings, title: "Family settings", active: false, action: settings)
             }
             .padding(.horizontal, 24)
             .padding(.top, 24)
             .frame(height: 92)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: directory)
             Button(action: invite) {
-                Image(systemName: "plus").font(.system(size: 26, weight: .medium)).foregroundStyle(colors.onTertiary)
+                Image(systemName: "person.badge.plus")
+                    .font(.system(size: 25, weight: .semibold))
+                    .foregroundStyle(colors.onTertiary)
                     .frame(width: 64, height: 64).background(colors.tertiary, in: Circle())
             }
             .accessibilityLabel("Invite a member")
@@ -1458,11 +1501,11 @@ private struct FamilyFeatureBar: View {
             }
         }.frame(maxWidth: .infinity).background(colors.panel.ignoresSafeArea(edges: .bottom))
     }
-    private func barButton(_ symbol: String, title: String, active: Bool, badgeCount: Int = 0, action: @escaping () -> Void) -> some View {
+    private func barButton(_ icon: FamilyArtworkIcon, title: String, active: Bool, badgeCount: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 22))
-                .foregroundStyle(colors.accent.opacity(active ? 1 : symbol == "bell" || symbol == "gearshape" ? 0.55 : 0.35))
+            icon.glyph
+                .frame(width: 22, height: 22)
+                .foregroundStyle(active || badgeCount > 0 ? colors.accent : colors.muted)
                 .frame(width: 24, height: 24)
                 .overlay(alignment: .topTrailing) {
                     if badgeCount > 0 {

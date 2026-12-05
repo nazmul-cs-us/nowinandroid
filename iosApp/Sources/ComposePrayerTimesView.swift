@@ -1038,7 +1038,7 @@ struct NativePrayerTabsView: View {
 
     private func wideHomeTab(_ title: String, symbol: String, tab: Int, size: CGFloat) -> some View {
         Button { selectContentTab(tab) } label: {
-            Image(systemName: symbol)
+            navigationTabGlyph(symbol: symbol, tab: tab)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.primary)
                 .frame(width: size, height: size)
@@ -1084,7 +1084,7 @@ struct NativePrayerTabsView: View {
     private func desktopTab(_ title: String, symbol: String, tab: Int) -> some View {
         let isSelected = selectedTab == tab
         return desktopRailButton { selectedTab = tab } label: {
-            Image(systemName: symbol)
+            navigationTabGlyph(symbol: symbol, tab: tab)
                 .symbolVariant(isSelected ? .fill : .none)
                 .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                 .overlay(alignment: .topTrailing) {
@@ -1141,7 +1141,7 @@ struct NativePrayerTabsView: View {
         let isSelected = selectedTab == tab
         return Button { selectedTab = tab } label: {
             VStack(spacing: 3) {
-                Image(systemName: symbol)
+                navigationTabGlyph(symbol: symbol, tab: tab)
                     .font(.system(size: 20, weight: .semibold))
                     .overlay(alignment: .topTrailing) {
                         if badge > 0 {
@@ -1172,12 +1172,30 @@ struct NativePrayerTabsView: View {
         .accessibilityIdentifier("phoneNavigationTab-\(tab)")
     }
 
+    @ViewBuilder
+    private func navigationTabGlyph(symbol: String, tab: Int) -> some View {
+        if tab == 7 {
+            FamilyArtworkIcon.contacts.glyph.frame(width: 22, height: 22)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
+
+    private var familyTabLabel: some View {
+        Label {
+            Text("Family")
+        } icon: {
+            FamilyArtworkIcon.contactsTabImage
+        }
+    }
+
     @available(iOS 26.0, *)
     private var modernTabs: some View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house", value: 0) { tabContent(0) }
             Tab("Saved", systemImage: "bookmark", value: 2) { tabContent(2) }
-            Tab("Family", systemImage: "person.2", value: 7) { familyTab }.badge(familyStore.unreadCount)
+            Tab(value: 7) { familyTab } label: { familyTabLabel }
+                .badge(familyStore.unreadCount)
             Tab("More", systemImage: "ellipsis", value: 5) { moreTab }
         }.tabBarMinimizeBehavior(.automatic).scrollEdgeEffectHidden(true, for: .all)
     }
@@ -1186,7 +1204,7 @@ struct NativePrayerTabsView: View {
         TabView(selection: $selectedTab) {
             tabContent(0).tabItem { Label("Home", systemImage: "house") }.tag(0)
             tabContent(2).tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
-            familyTab.tabItem { Label("Family", systemImage: "person.2") }.tag(7).badge(familyStore.unreadCount)
+            familyTab.tabItem { familyTabLabel }.tag(7).badge(familyStore.unreadCount)
             moreTab.tabItem { Label("More", systemImage: "ellipsis") }.tag(5)
         }
     }

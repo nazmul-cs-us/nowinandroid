@@ -8,8 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
@@ -19,12 +18,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.starception.submission.R
 import com.starception.submission.core.designsystem.animation.NiaMotion
 import kotlin.math.roundToInt
 
@@ -72,11 +73,11 @@ internal fun FamilyBottomBar(directory: Boolean, unread: Int, contacts: () -> Un
                 var contactsCenter by remember { mutableFloatStateOf(Float.NaN) }
                 var chatsCenter by remember { mutableFloatStateOf(Float.NaN) }
                 val contactsTint by animateColorAsState(
-                    if (directory) colors.primary else colors.primary.copy(alpha = .35f),
+                    if (directory) colors.onPrimaryContainer else colors.onSurfaceVariant,
                     label = "Contacts icon tint",
                 )
                 val chatsTint by animateColorAsState(
-                    if (!directory) colors.primary else colors.primary.copy(alpha = .35f),
+                    if (!directory) colors.onPrimaryContainer else colors.onSurfaceVariant,
                     label = "Chats icon tint",
                 )
                 Box(
@@ -107,33 +108,59 @@ internal fun FamilyBottomBar(directory: Boolean, unread: Int, contacts: () -> Un
                             modifier = Modifier.onPlaced { contactsCenter = it.positionInParent().x + it.size.width / 2f }
                                 .semantics { selected = directory },
                         ) {
-                            Icon(Icons.Outlined.People, "Family contacts", tint = contactsTint)
+                            Icon(
+                                painter = painterResource(R.drawable.family_icon_contacts),
+                                contentDescription = "Family contacts",
+                                modifier = Modifier.size(24.dp),
+                                tint = contactsTint,
+                            )
                         }
                         IconButton(
                             onClick = chats,
                             modifier = Modifier.onPlaced { chatsCenter = it.positionInParent().x + it.size.width / 2f }
                                 .semantics { selected = !directory },
                         ) {
-                            Icon(Icons.Outlined.ChatBubbleOutline, "Family chats", tint = chatsTint)
+                            Icon(
+                                painter = painterResource(R.drawable.family_icon_chats),
+                                contentDescription = "Family chats",
+                                modifier = Modifier.size(24.dp),
+                                tint = chatsTint,
+                            )
                         }
                         Spacer(Modifier.width(64.dp))
                         IconButton(onClick = alerts) {
                             BadgedBox(badge = { if (unread > 0) Badge { Text(unread.coerceAtMost(99).toString()) } }) {
-                                Icon(Icons.Outlined.NotificationsNone, "Family notifications", tint = colors.primary.copy(alpha = .55f))
+                                Icon(
+                                    painter = painterResource(R.drawable.family_icon_notifications),
+                                    contentDescription = "Family notifications",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = if (unread > 0) colors.primary else colors.onSurfaceVariant,
+                                )
                             }
                         }
                         IconButton(onClick = settings) {
-                            Icon(Icons.Outlined.Settings, "Family settings", tint = colors.primary.copy(alpha = .55f))
+                            Icon(
+                                painter = painterResource(R.drawable.family_icon_settings),
+                                contentDescription = "Family settings",
+                                modifier = Modifier.size(24.dp),
+                                tint = colors.onSurfaceVariant,
+                            )
                         }
                     }
                 }
             }
         }
         Box(Modifier.align(Alignment.TopCenter).size(76.dp).background(colors.surface, CircleShape).padding(7.dp)) {
-        FilledIconButton(onClick = invite, modifier = Modifier.fillMaxSize().appGuideAnchor(GuideSection.FAMILY.takeIf { guideInvite }),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer)) {
-            Icon(Icons.Default.Add, "Invite a member", Modifier.size(27.dp))
-        }
+            FilledIconButton(
+                onClick = invite,
+                modifier = Modifier.fillMaxSize().appGuideAnchor(GuideSection.FAMILY.takeIf { guideInvite }),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer,
+                ),
+            ) {
+                Icon(Icons.Rounded.PersonAdd, "Invite a member", Modifier.size(26.dp))
+            }
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ internal fun FamilySettingsSheet(
     state: FamilyUiState, onDismiss: () -> Unit, onInvitations: () -> Unit, actions: FamilyActions,
 ) {
     val colors = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -99,6 +101,18 @@ internal fun FamilySettingsSheet(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(22.dp), tint = colors.error)
                         Text("Sign out", color = colors.error, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    Text(
+                        "Chat by Pixel perfect, Group by Magnific, and Settings by srip.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { uriHandler.openUri("https://www.flaticon.com/") }) {
+                        Text("Family icons from Flaticon")
                     }
                 }
             }

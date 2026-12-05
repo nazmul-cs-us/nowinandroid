@@ -55,6 +55,17 @@ redistributing, or reviewing the asset under Flaticon's applicable license terms
 - Local file: `app/src/main/res/drawable-nodpi/flaticon_open_email_5804404.png`
 - License: Flaticon License with attribution. Credit is bundled in `app/src/main/assets/licenses/flaticon_open_email.txt`.
 
+## Family navigation icons
+
+The iOS asset catalog contains the supplied PNGs. Android bundles the same
+artwork at standard display densities for 24 dp icons. Family settings links
+to Flaticon and lists the credited creators.
+
+- Chat by Pixel perfect. [Flaticon](https://www.flaticon.com/free-icon/chat_589708)
+- Group by Magnific. [Flaticon](https://www.flaticon.com/free-icon/group_681494)
+- Notifications. [Flaticon](https://www.flaticon.com/free-icon/notificaiton_17213912)
+- Settings by srip. [Flaticon](https://www.flaticon.com/free-icon/settings_900797)
+
 ## Shamai'l At-Tirmidhi topic icon
 
 - Asset: Quran icon (`4556746`)

@@ -153,6 +153,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -164,6 +165,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
@@ -765,7 +767,11 @@ private fun NiaFloatingBottomBar(
                                 verticalArrangement = Arrangement.spacedBy(1.dp),
                             ) {
                                 Icon(
-                                    imageVector = destination.selectedIcon,
+                                    painter = if (destination == TopLevelDestination.FAMILY) {
+                                        painterResource(R.drawable.family_icon_contacts)
+                                    } else {
+                                        rememberVectorPainter(destination.selectedIcon)
+                                    },
                                     contentDescription = stringResource(destination.iconTextId),
                                     tint = contentTint,
                                     modifier = Modifier.size(22.dp),

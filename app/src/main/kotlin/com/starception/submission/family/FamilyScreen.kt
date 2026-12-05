@@ -22,13 +22,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.clickable
@@ -296,7 +300,7 @@ private fun FamilyScreenBody(
             .background(brand).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (signedIn) 16.dp else 0.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { focusManager.clearFocus(); actions.exit() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to app", tint = headerInk)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to app", tint = headerInk)
             }
             AnimatedContent(
                 targetState = if (!signedIn) "Family" else if (directory) "Contacts" else "Chats",
@@ -309,7 +313,7 @@ private fun FamilyScreenBody(
             }
             if (signedIn) {
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Family menu", tint = headerInk) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Family menu", tint = headerInk) }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text(if (requests.isEmpty()) "Invitations" else "Invitations · ${requests.size}") }, onClick = { menu = false; invitations = true })
                         DropdownMenuItem(text = { Text("Temporary call alerts") }, onClick = { menu = false; actions.webHelper() })
@@ -323,7 +327,7 @@ private fun FamilyScreenBody(
         if (signedIn) {
             Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth().height(42.dp)
                 .background(headerInk.copy(alpha = .10f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, tint = headerInk.copy(alpha = .7f), modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Search, null, tint = headerInk.copy(alpha = .7f), modifier = Modifier.size(19.dp))
                 androidx.compose.foundation.text.BasicTextField(search, { search = it }, singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(color = headerInk, fontSize = 14.sp),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(headerInk),
@@ -425,13 +429,19 @@ private fun FamilyScreenBody(
                     if (state.serviceReady && shown.isEmpty()) item {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(72.dp).background(colors.field, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(if (invitations) Icons.Default.MailOutline else Icons.Default.PeopleOutline, null, Modifier.size(30.dp), tint = colors.accent)
+                                val icon = when {
+                                    search.isNotBlank() -> Icons.Rounded.Search
+                                    invitations -> Icons.Default.MailOutline
+                                    else -> Icons.Rounded.PersonAdd
+                                }
+                                Icon(icon, null, Modifier.size(30.dp), tint = colors.accent)
                             }
                             Text(if (search.isNotBlank()) "No matches yet" else if (invitations) "All caught up" else "Make room for your people", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                             Text(if (search.isNotBlank()) "Try another name or account." else if (invitations) "New family invitations will appear here." else "Invite someone close. Once they accept, you can call each other anytime.",
                                 color = colors.muted, fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
                             if (!invitations && search.isBlank()) Button(onClick = { inviting = true }, colors = ButtonDefaults.buttonColors(containerColor = colors.button, contentColor = colors.onButton), shape = RoundedCornerShape(16.dp)) {
-                                Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text("Invite family", Modifier.padding(start = 6.dp))
+                                Icon(Icons.Rounded.PersonAdd, null, Modifier.size(18.dp))
+                                Text("Invite family", Modifier.padding(start = 6.dp))
                             }
                         }
                     }
@@ -472,7 +482,7 @@ private fun FamilyScreenBody(
                                     }
                                 }
                                 if (directory && member.status == "accepted") IconButton(onClick = { actions.voice(member.jid) }, enabled = canCall) {
-                                    Icon(Icons.Default.Call, "Call ${callDisplayName(member.jid)}", tint = colors.accent)
+                                    Icon(Icons.Rounded.Call, "Call ${callDisplayName(member.jid)}", tint = colors.accent)
                                 }
                                 if (member.status != "accepted") Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "View invitation", Modifier.size(20.dp), tint = colors.muted)
                             }
