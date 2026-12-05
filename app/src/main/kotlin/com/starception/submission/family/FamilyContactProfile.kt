@@ -41,6 +41,8 @@ internal fun FamilyContactProfile(
     onRemove: (() -> Unit)? = null,
     backDescription: String = "Back to family",
     bottomClearance: androidx.compose.ui.unit.Dp = 0.dp,
+    active: Boolean = true,
+    avatar: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val brand = colors.primaryContainer
@@ -51,16 +53,16 @@ internal fun FamilyContactProfile(
     val canCall = accepted && state.serviceReady && state.call == null
     val view = LocalView.current
     val context = LocalContext.current
-    DisposableEffect(view, brand) {
+    DisposableEffect(view, brand, active) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<android.app.Activity>().firstOrNull()
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: activity?.window
-        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val controller = window?.takeIf { active }?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         val previous = controller?.isAppearanceLightStatusBars
         controller?.isAppearanceLightStatusBars = brand.luminance() > .5f
         onDispose { if (previous != null) controller?.isAppearanceLightStatusBars = previous }
     }
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = active, onBack = onBack)
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.surface)) {
         val heroHeight = (maxHeight * .52f).coerceIn(280.dp, 420.dp) *
             LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
@@ -87,7 +89,7 @@ internal fun FamilyContactProfile(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, backDescription, tint = onBrand)
                 }
                 Box(Modifier.align(Alignment.Center).padding(bottom = 24.dp)) {
-                    ContactAvatar(member.jid, 144)
+                    ContactAvatar(member.jid, 144, modifier = avatar)
                 }
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 28.dp),

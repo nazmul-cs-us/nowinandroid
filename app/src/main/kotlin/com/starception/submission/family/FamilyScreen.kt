@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -35,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
@@ -170,22 +177,72 @@ private fun familyPalette(): FamilyPalette {
         scheme.primary, scheme.primaryContainer, scheme.onPrimaryContainer, scheme.primary, scheme.onPrimary)
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun FamilyScreenContent(state: FamilyUiState, actions: FamilyActions = FamilyActions(),
-    initialAccount: String = "", initialPassword: String = "", suggestedPeer: String = "") {
+internal fun FamilyScreenContent(
+    state: FamilyUiState,
+    actions: FamilyActions = FamilyActions(),
+    initialAccount: String = "",
+    initialPassword: String = "",
+    suggestedPeer: String = "",
+) {
     FamilyDesign {
-        FamilyScreenBody(state, actions, initialAccount, initialPassword, suggestedPeer)
+        val screenState = rememberSaveableStateHolder()
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = state.chatPeer,
+                transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
+                label = "Family conversation",
+            ) { peer ->
+                val active = peer == state.chatPeer
+                var lastVisibleState by remember { mutableStateOf(state) }
+                if (active) SideEffect { lastVisibleState = state }
+                val displayedState = if (active) state else lastVisibleState
+                val avatar: @Composable (String) -> Modifier = { jid ->
+                    Modifier.sharedElement(
+                        sharedContentState = rememberSharedContentState(key = jid),
+                        animatedVisibilityScope = this@AnimatedContent,
+                    )
+                }
+                Box(Modifier.fillMaxSize().familyMotionInteraction(active)) {
+                    if (peer == null) {
+                        screenState.SaveableStateProvider("family-directory") {
+                            FamilyScreenBody(
+                                displayedState, actions, initialAccount, initialPassword, suggestedPeer, avatar,
+                            )
+                        }
+                    } else {
+                        FamilyChatContent(displayedState, actions, active = active, avatar = avatar)
+                    }
+                }
+            }
+        }
     }
+}
+
+// The outgoing surface still draws during a morph, with no input or accessibility focus.
+internal fun Modifier.familyMotionInteraction(active: Boolean): Modifier {
+    if (active) return this
+    return clearAndSetSemantics { hideFromAccessibility() }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                }
+            }
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FamilyScreenBody(
     state: FamilyUiState,
-    actions: FamilyActions = FamilyActions(),
-    initialAccount: String = "", initialPassword: String = "", suggestedPeer: String = "",
+    actions: FamilyActions,
+    initialAccount: String,
+    initialPassword: String,
+    suggestedPeer: String,
+    avatar: @Composable (String) -> Modifier,
 ) {
-    if (state.chatPeer != null) { FamilyChatContent(state, actions); return }
     val signedIn = state.connected || state.reconnecting
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val presenceTime = rememberFamilyPresenceTime()
@@ -213,9 +270,9 @@ private fun FamilyScreenBody(
     var creatingAccount by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf("") }
     var invitation by remember { mutableStateOf(suggestedPeer) }
-    var search by remember { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
 
-    var directory by remember { mutableStateOf(false) }
+    var directory by rememberSaveable { mutableStateOf(false) }
     var invitations by remember { mutableStateOf(false) }
     var inviting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<FamilyMember?>(null) }
@@ -383,7 +440,11 @@ private fun FamilyScreenBody(
                             Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { if (member.status == "accepted" && !directory) actions.openChat(member.jid) else selected = member }
                                 .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                ContactAvatar(member.jid, 48, online = member.status == "accepted" && state.serviceReady && member.presence == "online")
+                                ContactAvatar(
+                                    member.jid, 48,
+                                    online = member.status == "accepted" && state.serviceReady && member.presence == "online",
+                                    modifier = if (!directory && member.status == "accepted") avatar(member.jid) else Modifier,
+                                )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(callDisplayName(member.jid), color = colors.ink, fontSize = 17.sp, letterSpacing = 0.sp, fontWeight = if (state.conversations.any { it.peer == member.jid && it.unread > 0 }) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val presence = if (signedIn && state.serviceReady) member.presence else "unknown"
@@ -552,7 +613,13 @@ private fun LandingIllustration(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ContactAvatar(jid: String, size: Int, ring: Boolean = false, online: Boolean = false) {
+internal fun ContactAvatar(
+    jid: String,
+    size: Int,
+    ring: Boolean = false,
+    online: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val initials = callDisplayName(jid).split(' ').take(2).mapNotNull { it.firstOrNull() }.joinToString("").uppercase()
     val shades = listOf(scheme.primaryContainer to scheme.onPrimaryContainer,
@@ -560,7 +627,7 @@ internal fun ContactAvatar(jid: String, size: Int, ring: Boolean = false, online
         scheme.tertiaryContainer to scheme.onTertiaryContainer,
         scheme.surfaceContainerHigh to scheme.onSurface)
     val shade = shades[(jid.hashCode() and Int.MAX_VALUE) % shades.size]
-    Box(Modifier.size(size.dp)) {
+    Box(modifier.size(size.dp)) {
     Box(Modifier.fillMaxSize().clearAndSetSemantics { }.then(if (ring) Modifier.border(1.5.dp, scheme.primary, CircleShape).padding(4.dp) else Modifier)
         .background(shade.first, CircleShape), contentAlignment = Alignment.Center) {
         Text(initials, color = shade.second, fontSize = (size * 0.30f).sp, fontWeight = FontWeight.Medium)

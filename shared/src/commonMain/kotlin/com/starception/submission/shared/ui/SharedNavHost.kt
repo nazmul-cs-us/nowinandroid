@@ -31,13 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavDestination
@@ -48,7 +41,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.starception.submission.core.designsystem.animation.NiaPageMotion
 import com.starception.submission.shared.audio.QuranAudioPlayer
-import com.starception.submission.core.designsystem.animation.NiaMotion
 import com.starception.submission.shared.content.SharedContentStore
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -353,50 +345,21 @@ fun SharedNavHost(
                     else -> PrayerTimesRoute
                 },
             modifier = Modifier,
-            // Tab switches use the shared page morph. Detail navigation keeps
-            // the native-style horizontal push: the incoming
-            // page slides in from the trailing edge on a no-bounce spring
-            // (interruptible mid-flight), the outgoing page recedes a third
-            // of the width with a gentle fade. Pop reverses the move.
             enterTransition = {
-                if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    NiaPageMotion.enter()
-                } else {
-                    slideInHorizontally(
-                        animationSpec = iosPushSpring(),
-                        initialOffsetX = { it },
-                    ) + fadeIn(tween(200))
-                }
+                if (isTabSwitch(initialState) && isTabSwitch(targetState)) NiaPageMotion.enter()
+                else NiaPageMotion.detailEnter()
             },
             exitTransition = {
-                if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    NiaPageMotion.exit()
-                } else {
-                    slideOutHorizontally(
-                        animationSpec = iosPushSpring(),
-                        targetOffsetX = { -it / 3 },
-                    ) + fadeOut(tween(320))
-                }
+                if (isTabSwitch(initialState) && isTabSwitch(targetState)) NiaPageMotion.exit()
+                else NiaPageMotion.detailExit()
             },
             popEnterTransition = {
-                if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    NiaPageMotion.enter()
-                } else {
-                    slideInHorizontally(
-                        animationSpec = iosPushSpring(),
-                        initialOffsetX = { -it / 3 },
-                    ) + fadeIn(tween(200))
-                }
+                if (isTabSwitch(initialState) && isTabSwitch(targetState)) NiaPageMotion.enter()
+                else NiaPageMotion.detailEnter(returning = true)
             },
             popExitTransition = {
-                if (isTabSwitch(initialState) && isTabSwitch(targetState)) {
-                    NiaPageMotion.exit()
-                } else {
-                    slideOutHorizontally(
-                        animationSpec = iosPushSpring(),
-                        targetOffsetX = { it },
-                    ) + fadeOut(tween(320))
-                }
+                if (isTabSwitch(initialState) && isTabSwitch(targetState)) NiaPageMotion.exit()
+                else NiaPageMotion.detailExit(returning = true)
             },
         ) {
             composable<PrayerTimesRoute> {
@@ -780,10 +743,3 @@ private val tabRouteNames = setOf(
 
 private fun isTabSwitch(state: NavBackStackEntry): Boolean =
     state.destination.route in tabRouteNames
-
-/**
- * Uses the same large-surface spring as Android. An interrupted push hands
- * velocity to the next destination instead of restarting from rest.
- */
-private fun iosPushSpring(): androidx.compose.animation.core.FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset> =
-    NiaMotion.spatialSlow()

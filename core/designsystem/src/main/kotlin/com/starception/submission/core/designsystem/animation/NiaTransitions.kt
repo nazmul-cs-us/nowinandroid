@@ -149,42 +149,18 @@ object NiaTransitions {
             animationSpec = tween(durationMillis, easing = NiaMotion.StandardAccelerate),
         )
 
-    /**
-     * Detail push — full-width slide used when navigating INTO a detail screen
-     * (Surah/Hadith/Dua/Topic/Course detail). The outgoing screen recedes a fifth of
-     * the way with a partial fade, so the pair reads as one connected move.
-     */
+    /** Directional detail motion is shared with the iOS Compose host. */
     fun detailEnter(durationMillis: Int = Duration.MEDIUM_4): EnterTransition =
-        slideInHorizontally(
-            initialOffsetX = { it },
-            animationSpec = NiaMotion.spatialSlow(),
-        ) + fadeIn(
-            animationSpec = NiaMotion.effectsSlow(),
-        )
+        NiaPageMotion.detailEnter()
 
     fun detailExit(durationMillis: Int = Duration.MEDIUM_4): ExitTransition =
-        slideOutHorizontally(
-            targetOffsetX = { -it / 5 },
-            animationSpec = NiaMotion.spatialSlow(),
-        ) + fadeOut(
-            animationSpec = NiaMotion.effectsSlow(),
-        )
+        NiaPageMotion.detailExit()
 
     fun detailPopEnter(durationMillis: Int = Duration.MEDIUM_4): EnterTransition =
-        slideInHorizontally(
-            initialOffsetX = { -it / 5 },
-            animationSpec = NiaMotion.spatialSlow(),
-        ) + fadeIn(
-            animationSpec = NiaMotion.effectsSlow(),
-        )
+        NiaPageMotion.detailEnter(returning = true)
 
     fun detailPopExit(durationMillis: Int = Duration.MEDIUM_3): ExitTransition =
-        slideOutHorizontally(
-            targetOffsetX = { it },
-            animationSpec = NiaMotion.spatialSlow(),
-        ) + fadeOut(
-            animationSpec = NiaMotion.effectsSlow(),
-        )
+        NiaPageMotion.detailExit(returning = true)
 
     /** Scale + fade pair for FABs and small floating controls. */
     fun fabEnter(durationMillis: Int = Duration.MEDIUM_2): EnterTransition =

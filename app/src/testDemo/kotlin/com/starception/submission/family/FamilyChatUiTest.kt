@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.starception.submission.core.designsystem.theme.NiaTheme
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -161,6 +162,29 @@ class FamilyChatUiTest {
         compose.onNodeWithText("New to Family? Create an account").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Confirm password").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to app").assertIsDisplayed()
+    }
+
+    @Test fun returningFromAConversationRestoresTheFilteredFamilyList() {
+        val other = FamilyMember("omar.hassan@xmpp.starception.com", "accepted", "online")
+        val ui = mutableStateOf(state().copy(chatPeer = null, members = state().members + other))
+        compose.setContent {
+            NiaTheme {
+                FamilyScreenContent(
+                    state = ui.value,
+                    actions = FamilyActions(
+                        openChat = { ui.value = ui.value.copy(chatPeer = it) },
+                        closeChat = { ui.value = ui.value.copy(chatPeer = null) },
+                    ),
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Search family").performTextInput("Amina")
+        compose.onNodeWithText("Amina Khan").performClick()
+        compose.onNodeWithContentDescription("Message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to family").performClick()
+        compose.onNodeWithText("Amina Khan").assertIsDisplayed()
+        compose.onNodeWithText("Omar Hassan").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Message").assertDoesNotExist()
     }
 
     @Test fun chatInfoOpensTheFullProfileAndBackPreservesTheDraft() {

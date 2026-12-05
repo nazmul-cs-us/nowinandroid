@@ -848,6 +848,26 @@ private extension View {
     }
 }
 
+extension View {
+    @ViewBuilder
+    func navigationMorphSource<ID: Hashable>(_ id: ID, in namespace: Namespace.ID, reduceMotion: Bool) -> some View {
+        if #available(iOS 18.0, *), !reduceMotion {
+            matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func navigationMorph<ID: Hashable>(from id: ID?, in namespace: Namespace.ID, reduceMotion: Bool) -> some View {
+        if #available(iOS 18.0, *), !reduceMotion, let id {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
+        }
+    }
+}
+
 private struct TabArrivalMorph: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1373,6 +1393,8 @@ private let NowNudgeThinkingVerbs = [
 private struct MorePrayerTabsView: View {
     @Binding var path: [Int]
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var detailMotion
     @ObservedObject private var appearance = FamilyAppearance.shared
     let onSelectTab: (Int) -> Void
     let hideNativeTabBar: Bool
@@ -1384,13 +1406,16 @@ private struct MorePrayerTabsView: View {
                 if FamilyRollout.shared.showForYou() {
                     NavigationLink(value: 1) {
                         Label("For you", systemImage: "shippingbox")
+                            .navigationMorphSource(1, in: detailMotion, reduceMotion: reduceMotion)
                     }
                 }
                 NavigationLink(value: 3) {
                     Label("Course", systemImage: "play.rectangle")
+                        .navigationMorphSource(3, in: detailMotion, reduceMotion: reduceMotion)
                 }
                 NavigationLink(value: 4) {
                     Label("Interests", systemImage: "square.grid.2x2")
+                        .navigationMorphSource(4, in: detailMotion, reduceMotion: reduceMotion)
                 }
             }
             .navigationTitle("More")
@@ -1402,6 +1427,7 @@ private struct MorePrayerTabsView: View {
                     // Detail screens inside Compose supply their own Back button.
                     .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
                     .navigationBarTitleDisplayMode(.inline)
+                    .navigationMorph(from: index, in: detailMotion, reduceMotion: reduceMotion)
                 if index == 4 {
                     tab
                         .toolbarBackground(appearance.palette(dark: colorScheme == .dark).canvasTop, for: .navigationBar)

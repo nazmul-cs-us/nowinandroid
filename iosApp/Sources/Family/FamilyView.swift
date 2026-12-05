@@ -62,6 +62,12 @@ struct FamilyColors {
     var onTertiary: Color { familyColor(raw.onTertiaryContainer) }
 }
 
+private enum FamilyNavigationSource: Hashable {
+    case memberRow(String)
+    case avatarStrip(String)
+    case invitationAction(String)
+}
+
 struct FamilyView: View {
     private let onBackToApp: (() -> Void)?
     private let usesNativeTabBar: Bool
@@ -75,6 +81,9 @@ struct FamilyView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var contactMotion
+    @State private var chatSource: String?
+    @State private var profileSource: FamilyNavigationSource?
     #if DEBUG
     @State private var account = FamilyEndpoint().iosTestAccount
     @State private var password = "12345678"
@@ -183,6 +192,10 @@ struct FamilyView: View {
         }
         .navigationDestination(isPresented: Binding(get: { store.chatPeer != nil }, set: { if !$0 { store.closeChat() } })) {
             FamilyChatView(onProfileAction: { action, member in performProfileAction(action, member: member) })
+                .navigationMorph(
+                    from: chatSource.map(FamilyNavigationSource.memberRow),
+                    in: contactMotion, reduceMotion: reduceMotion
+                )
         }
         .sheet(isPresented: $inbox) { notificationInbox }
         .sheet(isPresented: $settings) { familySettings }
@@ -204,6 +217,7 @@ struct FamilyView: View {
         .navigationDestination(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             if let member = selected {
                 contactProfile(member).toolbar(.hidden, for: .navigationBar)
+                    .navigationMorph(from: profileSource, in: contactMotion, reduceMotion: reduceMotion)
                     .onDisappear { let action = pendingProfileAction; pendingProfileAction = nil; action?() }
             }
         }
@@ -251,9 +265,11 @@ struct FamilyView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(family) { member in
-                            Button { selected = member } label: {
+                            let source = FamilyNavigationSource.avatarStrip(member.jid)
+                            Button { showProfile(member, from: source) } label: {
                                 FamilyContactAvatar(jid: member.jid, size: 44, online: store.serviceReady && member.presence == "online")
                                     .accessibilityElement(children: .ignore).accessibilityLabel("Contact details for \(familyName(member.jid))")
+                                    .navigationMorphSource(source, in: contactMotion, reduceMotion: reduceMotion)
                             }
                         }
                     }.padding(.horizontal, 20).padding(.bottom, 24)
@@ -290,11 +306,20 @@ struct FamilyView: View {
     }
 
     private func memberRow(_ member: FamilyMemberRow) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let source = FamilyNavigationSource.memberRow(member.jid)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                Button { if member.status == "accepted" && !directory { store.openChat(member.jid) } else { selected = member } } label: {
+                Button {
+                    if member.status == "accepted" && !directory {
+                        chatSource = member.jid
+                        store.openChat(member.jid)
+                    } else {
+                        showProfile(member, from: source)
+                    }
+                } label: {
                     HStack(spacing: 14) {
                         FamilyContactAvatar(jid: member.jid, size: 46, online: member.status == "accepted" && store.serviceReady && member.presence == "online")
+                            .navigationMorphSource(source, in: contactMotion, reduceMotion: reduceMotion)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(familyName(member.jid)).font(.system(size: 15, weight: .medium)).foregroundStyle(colors.ink).lineLimit(1)
                             let presence = store.signedIn && store.serviceReady ? member.presence : "unknown"
@@ -326,8 +351,12 @@ struct FamilyView: View {
                         .disabled(!canCall).accessibilityLabel("Call \(familyName(member.jid))")
                 }
                 if member.status != "accepted" {
-                    Button { selected = member } label: { Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(colors.muted).frame(width: 32, height: 44) }
-                        .accessibilityLabel("View invitation")
+                    let actionSource = FamilyNavigationSource.invitationAction(member.jid)
+                    Button { showProfile(member, from: actionSource) } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(colors.muted).frame(width: 32, height: 44)
+                    }
+                    .navigationMorphSource(actionSource, in: contactMotion, reduceMotion: reduceMotion)
+                    .accessibilityLabel("View invitation")
                 }
             }.padding(.leading, 24).padding(.trailing, 24).padding(.vertical, 12)
             if member.status == "incoming" {
@@ -380,8 +409,12 @@ struct FamilyView: View {
                         Button {
                             inbox = false
                             if notice.kind == "invitation" { invitations = true }
-                            else if notice.kind == "message" || notice.kind == "missed_call" { store.openChat(notice.peer) }
-                            else { selected = store.members.first { $0.jid == notice.peer } }
+                            else if notice.kind == "message" || notice.kind == "missed_call" {
+                                chatSource = nil
+                                store.openChat(notice.peer)
+                            } else if let member = store.members.first(where: { $0.jid == notice.peer }) {
+                                showProfile(member)
+                            }
                         } label: {
                             HStack(spacing: 12) {
                                 FamilyContactAvatar(jid: notice.peer, size: 44)
@@ -482,6 +515,11 @@ struct FamilyView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button { inviting = false } label: { Image(systemName: "xmark").foregroundStyle(colors.muted) }.accessibilityLabel("Close invitation") } }
         }.presentationDetents([.height(380), .large]).presentationDragIndicator(.visible)
     }
+    private func showProfile(_ member: FamilyMemberRow, from source: FamilyNavigationSource? = nil) {
+        profileSource = source
+        selected = member
+    }
+
     private func contactProfile(_ member: FamilyMemberRow) -> some View {
         FamilyContactProfileView(jid: member.jid, onBack: { selected = nil }) { action, current in
             pendingProfileAction = { performProfileAction(action, member: current) }
@@ -494,7 +532,10 @@ struct FamilyView: View {
         case .voice: store.startCall(member.jid, video: false)
         case .video: store.startCall(member.jid, video: true)
         case .message:
-            if store.chatPeer != member.jid { store.openChat(member.jid) }
+            if store.chatPeer != member.jid {
+                chatSource = nil
+                store.openChat(member.jid)
+            }
         case .accept: store.acceptMember(member.jid)
         case .remove: store.closeChat(); removing = member
         case .contacts: store.closeChat(); directory = true
@@ -1188,6 +1229,8 @@ private struct FamilyChatView: View {
     @ObservedObject private var appearance = FamilyAppearance.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var profileMotion
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
     @State private var details = false
     @State private var pendingProfileAction: (() -> Void)?
@@ -1262,6 +1305,7 @@ private struct FamilyChatView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
                     FamilyContactAvatar(jid: peer, size: 28)
+                        .navigationMorphSource(peer, in: profileMotion, reduceMotion: reduceMotion)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(familyName(peer)).font(.system(size: 15, weight: .semibold)).foregroundStyle(colors.ink).lineLimit(1)
                         Text(familyPresenceText(store.members.first(where: { $0.jid == peer }), available: store.serviceReady))
@@ -1279,7 +1323,9 @@ private struct FamilyChatView: View {
             FamilyContactProfileView(jid: peer, onBack: { details = false }) { action, member in
                 pendingProfileAction = { onProfileAction(action, member) }
                 details = false
-            }.onDisappear {
+            }
+            .navigationMorph(from: peer, in: profileMotion, reduceMotion: reduceMotion)
+            .onDisappear {
                 let action = pendingProfileAction
                 pendingProfileAction = nil
                 action?()
