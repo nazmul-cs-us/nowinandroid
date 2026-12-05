@@ -3576,10 +3576,6 @@ fun PrayerTimesScreen(
                             .clipToBounds()
                             .onSizeChanged { measuredHomeViewport = it }
                             .onGloballyPositioned { homeViewportTopInWindowPx = it.positionInWindow().y }
-                            // The floating dock overlays the window, so end the scroll viewport at
-                            // its top. Keeping the same clearance as content padding leaves a
-                            // second dock-sized gap after the final Home card.
-                            .padding(bottom = floatingNavigationClearance)
                             .then(syncState.pullModifier)
                             .then(
                                 if (!outerIsLandscape) {
@@ -4085,9 +4081,9 @@ fun PrayerTimesScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            // Short feeds still fill the space above the floating dock.
-                                            .heightIn(min = if (insightTileExpanded) 0.dp else homeViewport.height.let {
-                                                with(LocalDensity.current) { it.toDp() }
+                                            // Even a short feed paints the full window behind the dock.
+                                            .heightIn(min = if (insightTileExpanded) 0.dp else with(LocalDensity.current) {
+                                                measuredHomeViewport.height.toDp()
                                             })
                                             .drawBehind {
                                                 if (!insightTileExpanded && insightHeightPx > 0) {
@@ -4111,7 +4107,8 @@ fun PrayerTimesScreen(
                                             .padding(horizontal = feedGutter)
                                             .padding(
                                                 top = feedTopPadding,
-                                                bottom = if (outerIsLandscape) 0.dp else 8.dp,
+                                                // The final card can clear the dock, while the feed still draws behind it.
+                                                bottom = if (outerIsLandscape) 0.dp else 8.dp + floatingNavigationClearance,
                                             ),
                                         verticalArrangement = Arrangement.Top,
                                     ) {
