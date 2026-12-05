@@ -3158,6 +3158,7 @@ fun PrayerTimesScreen(
                 }
                 BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
+                val coverSkyScene = remember { HomeCoverSkyScene() }
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
                     HomePageRecommendationStore(screenContext.applicationContext)
                 }
@@ -3539,6 +3540,7 @@ fun PrayerTimesScreen(
                 if (!outerIsLandscape) {
                     HomeCoverArtworkBackdrop(
                         position = coverScrollPosition,
+                        skyScene = coverSkyScene,
                         useNightArtwork = prayerArtworkNight,
                         isDarkTheme = true,
                         isExpanded = insightTileExpanded,
@@ -4321,6 +4323,7 @@ fun PrayerTimesScreen(
                                                  readingSurahNumber = coverReading.number,
                                                  onSelectionChanged = { coverPage = it },
                                                     onScrollPositionChanged = { coverScrollPosition.floatValue = it },
+                                                    skyScene = coverSkyScene,
                                                     skyInformation = HomeCoverSkyInformation(
                                                         prayerTime = coverCurrentPrayer?.let {
                                                             "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"

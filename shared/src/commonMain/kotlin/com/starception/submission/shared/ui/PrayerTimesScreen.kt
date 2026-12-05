@@ -19,6 +19,7 @@ package com.starception.submission.shared.ui
 import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
+import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
 import com.starception.submission.feature.prayertimes.homeHeaderLocation
 import com.starception.submission.feature.prayertimes.HomeHeaderDetail
 import com.starception.submission.feature.prayertimes.HomeHeaderDetailKind
@@ -663,6 +664,7 @@ fun PrayerTimesScreen(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
+                val coverSkyScene = remember { HomeCoverSkyScene() }
                 val preferredCoverHeight = if (maxWidth >= 1000.dp)
                     (maxHeight * .50f).coerceIn(260.dp, 440.dp)
                 else (maxHeight * .69f).coerceIn(320.dp, 640.dp)
@@ -755,6 +757,7 @@ fun PrayerTimesScreen(
                     if (usesArtworkHome) {
                         HomeCoverArtworkBackdrop(
                             position = coverScrollPosition,
+                            skyScene = coverSkyScene,
                             useNightArtwork = coverNightArtwork,
                             isDarkTheme = homeIsDark,
                             isExpanded = isPagerRevealed,
@@ -1091,6 +1094,7 @@ fun PrayerTimesScreen(
                                               readingSurahNumber = coverReadingSurah.number,
                                               onSelectionChanged = { coverPage = it },
                                               skyInformation = coverSkyInformation,
+                                              skyScene = coverSkyScene,
                                               onScrollPositionChanged = {
                                                   coverScrollPosition.floatValue = it
                                               },

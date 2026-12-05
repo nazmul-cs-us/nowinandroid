@@ -8,14 +8,17 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.model.deenly.DeenlyNudge
 import com.starception.submission.core.model.deenly.DeenlyNudgeAction
@@ -134,6 +138,60 @@ class HomeScreenBugFixTest {
                 height + reflection + 32f <= 660f)
         }
         assertEquals(560f, homeRestingCoverHeight(0f, 560f, 200f, 32f), .01f)
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingIsClippedByTheArtworkSkylineWhileSwiping() {
+        val swipe = mutableFloatStateOf(0f)
+        val verticalOffset = mutableIntStateOf(0)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(240.dp, 360.dp).testTag("skyline-scene")) {
+                    Box(Modifier.fillMaxSize().homeCoverArtworkLayer(scene)) {
+                        HomeCoverArtworkImages(lowerPage = 1, swipeProgress = swipe.floatValue,
+                            useNightArtwork = false, skyScene = scene)
+                    }
+                    // This layer also disappears where the separate terrain is drawn over it.
+                    Box(Modifier.fillMaxSize().background(Color.Yellow))
+                    // Solid ink makes the terrain edge measurable without depending on a glyph.
+                    Box(Modifier.fillMaxSize().offset { IntOffset(0, verticalOffset.intValue) }
+                        .homeCoverForeground(scene).background(Color.Magenta))
+                }
+            }
+        }
+        val file = temporary.newFile("skyline.png")
+        fun sample(name: String, check: (android.graphics.Bitmap) -> Unit) {
+            compose.onNodeWithTag("skyline-scene").captureRoboImage(file.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { name }
+            try {
+                check(pixels)
+            } finally {
+                pixels.recycle()
+            }
+        }
+        val ink = android.graphics.Color.MAGENTA
+        sample("Salah skyline") { pixels ->
+            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
+            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 140))
+            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 140))
+        }
+        compose.runOnIdle { verticalOffset.intValue = -40 }
+        sample("Engraving scrolled over a fixed artwork") { pixels ->
+            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
+            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 140))
+            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 140))
+        }
+        compose.runOnIdle { swipe.floatValue = .5f }
+        sample("Salah and Reading skylines") { pixels ->
+            assertEquals(ink, pixels.getPixel(pixels.width / 2, 22))
+            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 78))
+            assertNotEquals(android.graphics.Color.YELLOW, pixels.getPixel(pixels.width / 2, 78))
+        }
     }
 
     @Test fun brightSkyIsDarkenedOnlyWhereHeaderNeedsReadableWhiteInk() {

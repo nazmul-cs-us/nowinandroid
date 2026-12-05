@@ -1,7 +1,6 @@
 package com.starception.submission.feature.prayertimes
 
 import com.starception.submission.core.designsystem.theme.homeFeedPalette
-import com.starception.submission.core.designsystem.component.ArtworkBackdropImage
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -152,21 +151,6 @@ internal fun homeCoverScrim(
     1f to feedBackground.copy(alpha = if (isExpanded) .28f else 1f),
 )
 
-@Composable
-private fun HomeCoverArtworkImages(lowerPage: Int, swipeProgress: Float, useNightArtwork: Boolean) {
-    val nextPage = (lowerPage + 1) % 5
-    for (layer in 0..1) {
-        if (layer == 1 && swipeProgress <= .001f) continue
-        val page = if (layer == 0) lowerPage else nextPage
-        ArtworkBackdropImage(
-            painter = com.starception.submission.core.images.currentHomeArtworkPainter(page, useNightArtwork),
-            overscan = 1.12f,
-            horizontalTravel = (if (layer == 0) -swipeProgress else 1f - swipeProgress) * .06f,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (layer == 0) 1f else swipeProgress },
-        )
-    }
-}
-
 /** Recompose only the artwork while dragging, rather than the entire home feed. */
 @Composable
 internal fun HomeCoverArtworkBackdrop(
@@ -176,6 +160,7 @@ internal fun HomeCoverArtworkBackdrop(
     isExpanded: Boolean,
     scrollOffsetPx: () -> Int = { 0 },
     coverHeightPx: Int = 0,
+    skyScene: HomeCoverSkyScene? = null,
 ) {
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
     val scrollPosition = position.value
@@ -186,21 +171,23 @@ internal fun HomeCoverArtworkBackdrop(
         4 -> swipeProgress
         else -> 0f
     }
-    HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork)
-    // Keep bright skies from erasing the greeting, weather and system icons.
-    // Shade only the header region; the photograph's focal area remains untouched.
-    if (!isExpanded) Box(Modifier.fillMaxWidth().height(homeHeaderScrimHeight).background(homeHeaderArtworkScrim()))
-    Box(Modifier.fillMaxSize().background(
-        homeCoverScrim(prayerVisibility, feedBackground, isExpanded)
-    ))
-    // The cover scene is fixed behind the vertically scrolling feed. Once the
-    // cover leaves the viewport, fully cover it so no stale artwork shows
-    // through the transparent top of the next section.
-    if (!isExpanded && coverHeightPx > 0) {
-        Box(Modifier.fillMaxSize().drawBehind {
-            val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx().toFloat(), coverHeightPx.toFloat())
-            if (feedOpacity > 0f) drawRect(feedBackground.copy(alpha = feedOpacity))
-        })
+    Box(Modifier.fillMaxSize().homeCoverArtworkLayer(skyScene)) {
+        HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
+        // Keep bright skies from erasing the greeting, weather and system icons.
+        // Shade only the header region; the photograph's focal area remains untouched.
+        if (!isExpanded) Box(Modifier.fillMaxWidth().height(homeHeaderScrimHeight).background(homeHeaderArtworkScrim()))
+        Box(Modifier.fillMaxSize().background(
+            homeCoverScrim(prayerVisibility, feedBackground, isExpanded)
+        ))
+        // The cover scene is fixed behind the vertically scrolling feed. Once the
+        // cover leaves the viewport, fully cover it so no stale artwork shows
+        // through the transparent top of the next section.
+        if (!isExpanded && coverHeightPx > 0) {
+            Box(Modifier.fillMaxSize().drawBehind {
+                val feedOpacity = homeBackdropFeedOpacity(scrollOffsetPx().toFloat(), coverHeightPx.toFloat())
+                if (feedOpacity > 0f) drawRect(feedBackground.copy(alpha = feedOpacity))
+            })
+        }
     }
 }
 
@@ -218,6 +205,7 @@ internal fun ImmersiveHomeCover(
     onSelectionChanged: (Int) -> Unit,
     onScrollPositionChanged: (Float) -> Unit = {},
     skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
+    skyScene: HomeCoverSkyScene? = null,
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -240,10 +228,32 @@ internal fun ImmersiveHomeCover(
     }
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    fun swipeLayer(page: Int) = Modifier
+        .graphicsLayer {
+            val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
+            translationX = -offset * 16.dp.toPx() * swipeDirection
+            translationY = abs(offset) * 8.dp.toPx()
+            alpha = homeCoverCopyOpacity(offset)
+        }
+        .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
     BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .012f
         val informationTop = (maxHeight * .24f).coerceIn(68.dp, 152.dp)
         val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = informationTop)
+                .homeCoverForeground(skyScene).padding(bottom = 8.dp),
+        ) {
+            repeat(5) { page ->
+                skyInformation.detailFor(page)?.let { detail ->
+                    HomeCoverEngraving(
+                        detail = detail,
+                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                            .then(swipeLayer(page)).padding(horizontal = 32.dp),
+                    )
+                }
+            }
+        }
         // Keep the text outside the recycled pager pages so it crossfades during the drag.
         repeat(5) { page ->
             val (eyebrow, title, detail) = homeCoverCopy(
@@ -253,21 +263,7 @@ internal fun ImmersiveHomeCover(
             val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
             val ink = if (useLightText) Color.White else Color(0xFF211C2B)
             val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
-            val swipeLayer = Modifier
-                .graphicsLayer {
-                    val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
-                    translationX = -offset * 16.dp.toPx() * swipeDirection
-                    translationY = abs(offset) * 8.dp.toPx()
-                    alpha = homeCoverCopyOpacity(offset)
-                }
-                .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
-            skyInformation.detailFor(page)?.let { detail ->
-                HomeCoverEngraving(
-                    detail = detail,
-                    modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
-                        .then(swipeLayer).padding(start = 32.dp, end = 32.dp, top = informationTop),
-                )
-            }
+            val swipeLayer = swipeLayer(page)
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .then(swipeLayer)

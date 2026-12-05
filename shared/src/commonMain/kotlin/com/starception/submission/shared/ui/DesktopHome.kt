@@ -31,6 +31,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.HomeCoverEngraving
+import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
+import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
+import com.starception.submission.feature.prayertimes.homeCoverArtworkLayer
+import com.starception.submission.feature.prayertimes.homeCoverForeground
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.feature.prayertimes.wobble.AlertPhase
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
@@ -183,16 +187,22 @@ private fun DesktopHomeInsights(
         val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
         Surface(onClick = { onOpenInsight(index) }, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
-                HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork)
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
-                )))
+                val skyScene = remember { HomeCoverSkyScene() }
+                Box(Modifier.matchParentSize().homeCoverArtworkLayer(skyScene)) {
+                    HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork, skyScene = skyScene)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
+                    )))
+                }
                 skyInformation.detailFor(index)?.let { detail ->
-                    HomeCoverEngraving(
-                        detail,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 24.dp, end = 72.dp),
-                        textAlign = TextAlign.Start,
-                    )
+                    Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 24.dp)
+                        .homeCoverForeground(skyScene)) {
+                        HomeCoverEngraving(
+                            detail,
+                            modifier = Modifier.align(Alignment.TopStart).padding(start = 22.dp, end = 72.dp),
+                            textAlign = TextAlign.Start,
+                        )
+                    }
                 }
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(22.dp).fillMaxWidth(),
