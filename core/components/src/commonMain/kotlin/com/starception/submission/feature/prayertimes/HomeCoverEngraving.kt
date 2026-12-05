@@ -76,10 +76,10 @@ fun HomeCoverEngraving(
         horizontalAlignment = if (textAlign == TextAlign.Start) Alignment.Start else Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        EngravedLine(detail.headline, TextStyle(fontFamily = fontFamily, fontSize = 19.sp, lineHeight = 23.sp,
+        EngravedLine(detail.headline, TextStyle(fontFamily = fontFamily, fontSize = 24.sp, lineHeight = 29.sp,
             fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .2.sp))
         detail.supporting?.let { supporting ->
-            EngravedLine(supporting, TextStyle(fontFamily = fontFamily, fontSize = 15.sp, lineHeight = 20.sp,
+            EngravedLine(supporting, TextStyle(fontFamily = fontFamily, fontSize = 18.sp, lineHeight = 23.sp,
                 fontWeight = FontWeight.Normal, textAlign = textAlign, letterSpacing = .2.sp))
         }
     }
