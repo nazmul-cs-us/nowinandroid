@@ -178,17 +178,20 @@ class HomeScreenBugFixTest {
         val ink = android.graphics.Color.MAGENTA
         var terrainColor = 0
         sample("Salah artwork before the engraving") { pixels ->
-            terrainColor = pixels.getPixel(pixels.width / 2, 140)
+            terrainColor = pixels.getPixel(pixels.width / 2, 180)
         }
         compose.runOnIdle { showInk.value = true }
-        sample("Salah skyline") { pixels ->
-            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 140))
+        sample("Salah fog and foreground trees") { pixels ->
+            assertEquals("Distant fog must stay behind the engraving", ink, pixels.getPixel(pixels.width / 2, 124))
+            val right = pixels.width * 5 / 6
+            assertEquals("The washed-out far ridge must stay behind the engraving", ink, pixels.getPixel(right, 98))
+            assertNotEquals("The nearer trees must cover the engraving", ink, pixels.getPixel(right, 135))
+            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
         }
         compose.runOnIdle { verticalOffset.intValue = -40 }
         sample("Engraving scrolled over a fixed artwork") { pixels ->
-            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 140))
+            assertEquals(ink, pixels.getPixel(pixels.width / 2, 124))
+            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
         }
         compose.runOnIdle { swipe.floatValue = .5f }
         sample("Salah and Reading skylines") { pixels ->
