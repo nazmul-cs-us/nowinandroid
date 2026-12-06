@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -22,6 +23,7 @@ fun ArtworkBackdropImage(
     modifier: Modifier = Modifier,
     overscan: Float = 1f,
     horizontalTravel: Float = 0f,
+    topAlignedPortraitOverscan: Float? = null,
 ) {
     BoxWithConstraints(modifier.clipToBounds().background(MaterialTheme.colorScheme.surface)) {
         val source = painter.intrinsicSize
@@ -32,11 +34,15 @@ fun ArtworkBackdropImage(
                 contentScale = ContentScale.Crop, alpha = .4f)
             Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, alignment = Alignment.Center)
         } else {
+            val portraitOverscan = topAlignedPortraitOverscan.takeIf { maxHeight > maxWidth }
+            val scale = portraitOverscan ?: overscan
             Image(painter, null, Modifier.fillMaxSize().graphicsLayer {
-                scaleX = overscan
-                scaleY = overscan
+                scaleX = scale
+                scaleY = scale
                 translationX = size.width * horizontalTravel
-            }, contentScale = ContentScale.Crop, alignment = Alignment.Center)
+                if (portraitOverscan != null) transformOrigin = TransformOrigin(.5f, 0f)
+            }, contentScale = ContentScale.Crop,
+                alignment = if (portraitOverscan != null) Alignment.TopCenter else Alignment.Center)
         }
     }
 }

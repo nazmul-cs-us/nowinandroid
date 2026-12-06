@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -204,8 +206,9 @@ class HomeScreenBugFixTest {
         }
         compose.runOnIdle { swipe.floatValue = .5f }
         sample("Salah and Reading skylines") { pixels ->
-            assertEquals(ink, pixels.getPixel(pixels.width / 2, 22))
-            assertNotEquals(ink, pixels.getPixel(pixels.width / 2, 78))
+            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
+            assertNotEquals("The incoming Reading ridge must clip both engravings during the swipe",
+                ink, pixels.getPixel(pixels.width / 2, 90))
         }
         compose.runOnIdle {
             page.intValue = 2
@@ -214,8 +217,90 @@ class HomeScreenBugFixTest {
         }
         sample("Reading skyline on the right of the summit") { pixels ->
             val shoulder = (pixels.width * .70f).toInt()
-            assertEquals(ink, pixels.getPixel(shoulder, 75))
-            assertNotEquals(ink, pixels.getPixel(shoulder, 86))
+            assertEquals("The lower Reading crop must leave sky where the mountain previously was",
+                ink, pixels.getPixel(shoulder, 94))
+            assertNotEquals("The shoulder must still clip the engraving at its new position",
+                ink, pixels.getPixel(shoulder, 108))
+        }
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun everyEngravingRisesAndSettlesJustAboveItsOwnForeground() {
+        val page = mutableIntStateOf(0)
+        val offset = mutableFloatStateOf(-.85f)
+        val showMask = mutableStateOf(false)
+        val details = listOf(
+            HomeCoverSkyDetail("Fajr began at 5:27 AM", "Dhuhr starts at 12:16 PM"),
+            HomeCoverSkyDetail("0 of 5 prayers completed today", "Next unmarked prayer · Fajr"),
+            HomeCoverSkyDetail("Meccan revelation", "المسد"),
+            HomeCoverSkyDetail("Qibla bearing 258° from true north", "1630 km to the Kaaba"),
+            HomeCoverSkyDetail("Evening guidance", "Mercy and forgiveness"),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(360.dp, 540.dp).testTag("foreground-reveal")) {
+                    val drag = offset.floatValue
+                    val tile = page.intValue
+                    HomeCoverArtworkImages(
+                        lowerPage = if (drag < 0f) (tile + 4) % 5 else tile,
+                        swipeProgress = if (drag < 0f) 1f + drag else 0f,
+                        useNightArtwork = false,
+                        skyScene = scene,
+                    )
+                    if (showMask.value) {
+                        Box(Modifier.fillMaxSize().homeCoverForeground(scene).background(Color.Magenta))
+                    } else {
+                        Box(Modifier.fillMaxSize().homeCoverForeground(scene).padding(top = 84.dp)) {
+                            HomeForegroundEngraving(
+                                detail = details[tile],
+                                scene = scene,
+                                page = tile,
+                                pageOffset = { offset.floatValue },
+                                opacity = ::homeCoverCopyOpacity,
+                                swipeDirection = 1f,
+                                maxBottomFromTextTop = 210.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val file = temporary.newFile("foreground-reveal.png")
+        details.forEachIndexed { index, detail ->
+            compose.runOnIdle {
+                page.intValue = index
+                offset.floatValue = -.85f
+                showMask.value = false
+            }
+            val lastLine = compose.onNodeWithText(requireNotNull(detail.supporting), useUnmergedTree = true)
+            val entering = lastLine.getUnclippedBoundsInRoot().bottom.value
+            compose.runOnIdle { offset.floatValue = -.4f }
+            val halfway = lastLine.getUnclippedBoundsInRoot().bottom.value
+            compose.runOnIdle { offset.floatValue = 0f }
+            val settled = lastLine.getUnclippedBoundsInRoot()
+            assertTrue("Tile $index must keep rising as it arrives: $entering, $halfway, $settled",
+                entering > halfway && halfway > settled.bottom.value + 4f)
+            compose.runOnIdle { offset.floatValue = -.4f }
+            assertEquals("Tile $index must reverse its motion", halfway, lastLine.getUnclippedBoundsInRoot().bottom.value, 1f)
+
+            compose.runOnIdle {
+                offset.floatValue = 0f
+                showMask.value = true
+            }
+            compose.onNodeWithTag("foreground-reveal").captureRoboImage(file.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+            val highestEdge = (settled.left.value.toInt() until settled.right.value.toInt()).minOf { x ->
+                (0 until pixels.height).first { y -> pixels.getPixel(x, y) != android.graphics.Color.MAGENTA }
+            }
+            pixels.recycle()
+            val gap = highestEdge - settled.bottom.value
+            assertTrue("Tile $index should end just above its foreground: gap=$gap", gap in 1f..7f)
         }
     }
 

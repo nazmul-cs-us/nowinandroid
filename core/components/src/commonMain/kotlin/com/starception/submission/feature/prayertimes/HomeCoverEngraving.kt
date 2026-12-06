@@ -1,7 +1,12 @@
 package com.starception.submission.feature.prayertimes
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,16 +17,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class HomeCoverSkyInformation(
@@ -64,11 +77,93 @@ data class HomeCoverSkyInformation(
 
 data class HomeCoverSkyDetail(val headline: String, val supporting: String? = null)
 
+/** Lay out the engravings independently of the pager so both tiles can draw during a swipe. */
+@Composable
+fun HomeCoverSkyEngravings(
+    information: HomeCoverSkyInformation,
+    scene: HomeCoverSkyScene?,
+    coverHeight: Dp,
+    currentPage: Int,
+    pageOffset: (Int) -> Float,
+    opacity: (Float) -> Float,
+    swipeDirection: Float,
+) {
+    val informationTop = (coverHeight * .24f).coerceIn(68.dp, 152.dp)
+    val maxBottomFromTextTop = coverHeight * .56f - informationTop
+    Box(Modifier.fillMaxSize().homeCoverForeground(scene).padding(top = informationTop)) {
+        repeat(5) { page ->
+            information.detailFor(page)?.let { detail ->
+                HomeForegroundEngraving(
+                    detail = detail,
+                    scene = scene,
+                    page = page,
+                    pageOffset = { pageOffset(page) },
+                    opacity = opacity,
+                    swipeDirection = swipeDirection,
+                    maxBottomFromTextTop = maxBottomFromTextTop,
+                    modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                        .padding(horizontal = 32.dp)
+                        .then(if (page != currentPage) Modifier.clearAndSetSemantics { } else Modifier),
+                )
+            }
+        }
+    }
+}
+
+/** Let the text rise into view and settle just above the tile's foreground edge. */
+@Composable
+fun HomeForegroundEngraving(
+    detail: HomeCoverSkyDetail,
+    scene: HomeCoverSkyScene?,
+    page: Int,
+    pageOffset: () -> Float,
+    opacity: (Float) -> Float,
+    swipeDirection: Float,
+    maxBottomFromTextTop: Dp,
+    modifier: Modifier = Modifier,
+) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    var lastLineWidth by remember(detail) { mutableStateOf(0f) }
+    Box(modifier.onGloballyPositioned { bounds = Rect(it.localToWindow(Offset.Zero), it.size.toSize()) }) {
+        HomeCoverEngraving(
+            detail = detail,
+            modifier = Modifier.fillMaxWidth().graphicsLayer {
+                val offset = pageOffset()
+                val distance = abs(offset).coerceIn(0f, 1f)
+                alpha = opacity(offset)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+
+                val text = bounds
+                val halfLine = lastLineWidth / 2f
+                val ridge = if (text != null && halfLine > 0f) {
+                    scene?.foregroundEdge(page, text.center.x - halfLine, text.center.x + halfLine)
+                } else null
+                if (ridge != null && text != null) {
+                    val gap = 4.dp.toPx()
+                    // On tight layouts, leave room for the greeting above and hero title below.
+                    val earliestTop = text.top - 32.dp.toPx()
+                    val latestTop = (text.top + maxBottomFromTextTop.toPx() - text.height)
+                        .coerceAtLeast(earliestTop)
+                    val settledTop = (ridge - gap - text.height).coerceIn(earliestTop, latestTop)
+                    val hiddenTop = maxOf(ridge + gap, settledTop)
+                    translationX = 0f
+                    translationY = settledTop - text.top + (hiddenTop - settledTop) * distance * distance
+                } else {
+                    translationX = -offset * 16.dp.toPx() * swipeDirection
+                    translationY = abs(offset) * 8.dp.toPx()
+                }
+            },
+            onLastLineWidth = { lastLineWidth = it },
+        )
+    }
+}
+
 @Composable
 fun HomeCoverEngraving(
     detail: HomeCoverSkyDetail,
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Center,
+    onLastLineWidth: ((Float) -> Unit)? = null,
 ) {
     val fontFamily = HomeHeaderTypography.detail.fontFamily
     Column(
@@ -76,24 +171,36 @@ fun HomeCoverEngraving(
         horizontalAlignment = if (textAlign == TextAlign.Start) Alignment.Start else Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        EngravedLine(detail.headline, TextStyle(fontFamily = fontFamily, fontSize = 24.sp, lineHeight = 29.sp,
-            fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .2.sp))
+        EngravedLine(
+            detail.headline,
+            TextStyle(fontFamily = fontFamily, fontSize = 24.sp, lineHeight = 29.sp,
+                fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .2.sp),
+            onLineWidth = onLastLineWidth.takeIf { detail.supporting == null },
+        )
         detail.supporting?.let { supporting ->
-            EngravedLine(supporting, TextStyle(fontFamily = fontFamily, fontSize = 18.sp, lineHeight = 23.sp,
-                fontWeight = FontWeight.Normal, textAlign = textAlign, letterSpacing = .2.sp))
+            EngravedLine(
+                supporting,
+                TextStyle(fontFamily = fontFamily, fontSize = 18.sp, lineHeight = 23.sp,
+                    fontWeight = FontWeight.Normal, textAlign = textAlign, letterSpacing = .2.sp),
+                onLineWidth = onLastLineWidth,
+            )
         }
     }
 }
 
 @Composable
-private fun EngravedLine(text: String, style: TextStyle) {
+private fun EngravedLine(text: String, style: TextStyle, onLineWidth: ((Float) -> Unit)?) {
     var layout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = text,
         style = style,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout = it },
+        onTextLayout = {
+            layout = it
+            val lastLine = it.lineCount - 1
+            if (lastLine >= 0) onLineWidth?.invoke(it.getLineRight(lastLine) - it.getLineLeft(lastLine))
+        },
         modifier = Modifier.drawWithContent {
             val glyphs = layout ?: return@drawWithContent
             // Shade the photo under each glyph so its color and detail show through the recess.

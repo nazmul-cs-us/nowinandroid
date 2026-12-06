@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,10 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
-import com.starception.submission.feature.prayertimes.HomeCoverEngraving
+import com.starception.submission.feature.prayertimes.HomeCoverSkyEngravings
 import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
 import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
-import com.starception.submission.feature.prayertimes.homeCoverForeground
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.core.images.resources.Res
 import org.jetbrains.compose.resources.DrawableResource
@@ -233,34 +231,26 @@ internal fun ImmersiveHomeCover(
     }
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    fun swipeLayer(page: Int, engraving: Boolean = false) = Modifier
+    fun swipeLayer(page: Int) = Modifier
         .graphicsLayer {
             val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
             translationX = -offset * 16.dp.toPx() * swipeDirection
             translationY = abs(offset) * 8.dp.toPx()
             alpha = homeCoverCopyOpacity(offset)
-            // Keep the engraving's blend modes on the photo while the layer fades.
-            if (engraving) compositingStrategy = CompositingStrategy.ModulateAlpha
         }
         .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
     BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .012f
-        val informationTop = (maxHeight * .24f).coerceIn(68.dp, 152.dp)
         val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = informationTop)
-                .homeCoverForeground(skyScene).padding(bottom = 8.dp),
-        ) {
-            repeat(5) { page ->
-                skyInformation.detailFor(page)?.let { detail ->
-                    HomeCoverEngraving(
-                        detail = detail,
-                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
-                            .then(swipeLayer(page, engraving = true)).padding(horizontal = 32.dp),
-                    )
-                }
-            }
-        }
+        HomeCoverSkyEngravings(
+            information = skyInformation,
+            scene = skyScene,
+            coverHeight = maxHeight,
+            currentPage = currentCover,
+            pageOffset = { page -> homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page) },
+            opacity = ::homeCoverCopyOpacity,
+            swipeDirection = swipeDirection,
+        )
         // Keep the text outside the recycled pager pages so it crossfades during the drag.
         repeat(5) { page ->
             val (eyebrow, title, detail) = homeCoverCopy(

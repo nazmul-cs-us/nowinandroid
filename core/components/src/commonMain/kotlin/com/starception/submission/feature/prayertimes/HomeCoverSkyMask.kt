@@ -24,9 +24,12 @@ import androidx.compose.ui.unit.toSize
 import com.starception.submission.core.designsystem.component.ArtworkBackdropImage
 import com.starception.submission.core.images.currentHomeArtwork
 import com.starception.submission.core.images.currentHomeArtworkBitmap
+import com.starception.submission.core.images.resources.Res
+import com.starception.submission.core.images.resources.home_cover_reading_forest_lake
 import org.jetbrains.compose.resources.painterResource
 
 private const val ArtworkOverscan = 1.12f
+private const val ReadingPortraitOverscan = 1.18f
 
 /** Coordinates and silhouettes for the actual artwork underneath the scrolling cover. */
 class HomeCoverSkyScene {
@@ -34,7 +37,13 @@ class HomeCoverSkyScene {
     internal var layers by mutableStateOf<List<SkyLayer>>(emptyList())
 }
 
-internal data class SkyLayer(val skyline: List<Offset>?, val imageSize: Size, val travel: Float)
+internal data class SkyLayer(
+    val page: Int,
+    val skyline: List<Offset>?,
+    val imageSize: Size,
+    val travel: Float,
+    val topAlignedPortraitOverscan: Float?,
+)
 
 @Composable
 fun HomeCoverArtworkImages(
@@ -51,7 +60,15 @@ fun HomeCoverArtworkImages(
         val painter = if (resource != null) painterResource(resource) else remember(downloaded) {
             BitmapPainter(requireNotNull(downloaded))
         }
-        painter to SkyLayer(resource?.let(::skylineFor), painter.intrinsicSize, (layer - swipeProgress) * .06f)
+        painter to SkyLayer(
+            page = page,
+            skyline = resource?.let(::skylineFor),
+            imageSize = painter.intrinsicSize,
+            travel = (layer - swipeProgress) * .06f,
+            topAlignedPortraitOverscan = ReadingPortraitOverscan.takeIf {
+                resource == Res.drawable.home_cover_reading_forest_lake
+            },
+        )
     }
     val trackScene = if (skyScene == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
         skyScene.artworkBounds = Rect(coordinates.localToWindow(Offset.Zero), coordinates.size.toSize())
@@ -62,6 +79,7 @@ fun HomeCoverArtworkImages(
                 painter = painter,
                 overscan = ArtworkOverscan,
                 horizontalTravel = sky.travel,
+                topAlignedPortraitOverscan = sky.topAlignedPortraitOverscan,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (index == 0) 1f else swipeProgress },
             )
         }
@@ -103,19 +121,50 @@ fun Modifier.homeCoverForeground(scene: HomeCoverSkyScene?): Modifier {
         }
 }
 
-private fun SkyLayer.skyPath(bounds: Rect): Path {
-    // Match ArtworkBackdropImage's centered crop, overscan and horizontal travel.
-    val scale = maxOf(bounds.width / imageSize.width, bounds.height / imageSize.height) * ArtworkOverscan
+/** Find the highest part of this tile's foreground beneath the final line. */
+internal fun HomeCoverSkyScene.foregroundEdge(page: Int, left: Float, right: Float): Float? {
+    val bounds = artworkBounds ?: return null
+    if (bounds.height <= bounds.width) return null
+    val layer = layers.firstOrNull { it.page == page } ?: return null
+    val skyline = layer.skyline ?: return null
+    val crop = layer.artworkRect(bounds)
+    if (crop.width <= 0f || !crop.width.isFinite()) return null
+
+    val last = skyline.lastIndex
+    val start = ((left - crop.left) / crop.width).coerceIn(0f, 1f) * last
+    val end = ((right - crop.left) / crop.width).coerceIn(0f, 1f) * last
+    fun ridgeAt(index: Float): Float {
+        val lower = index.toInt()
+        val y = skyline[lower].y
+        return y + (skyline[(lower + 1).coerceAtMost(last)].y - y) * (index - lower)
+    }
+    var highest = minOf(ridgeAt(start), ridgeAt(end))
+    for (index in kotlin.math.ceil(start).toInt()..end.toInt()) {
+        highest = minOf(highest, skyline[index].y)
+    }
+    return crop.top + highest * crop.height
+}
+
+private fun SkyLayer.artworkRect(bounds: Rect): Rect {
+    // Match ArtworkBackdropImage's crop alignment, overscan and horizontal travel.
+    val portraitOverscan = topAlignedPortraitOverscan.takeIf { bounds.height > bounds.width }
+    val overscan = portraitOverscan ?: ArtworkOverscan
+    val scale = maxOf(bounds.width / imageSize.width, bounds.height / imageSize.height) * overscan
     val width = imageSize.width * scale
     val height = imageSize.height * scale
     val left = bounds.center.x - width / 2f + bounds.width * travel
-    val top = bounds.center.y - height / 2f
+    val top = if (portraitOverscan != null) bounds.top else bounds.center.y - height / 2f
+    return Rect(Offset(left, top), Size(width, height))
+}
+
+private fun SkyLayer.skyPath(bounds: Rect): Path {
+    val crop = artworkRect(bounds)
     val skyline = requireNotNull(skyline)
     return Path().apply {
-        moveTo(left, bounds.top)
-        lineTo(left + width, bounds.top)
+        moveTo(crop.left, bounds.top)
+        lineTo(crop.right, bounds.top)
         skyline.asReversed().forEach { point ->
-            lineTo(left + point.x * width, (top + point.y * height - .5f).coerceAtLeast(bounds.top))
+            lineTo(crop.left + point.x * crop.width, (crop.top + point.y * crop.height - .5f).coerceAtLeast(bounds.top))
         }
         close()
     }
