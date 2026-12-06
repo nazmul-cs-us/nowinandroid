@@ -231,9 +231,9 @@ class HomeScreenBugFixTest {
         val showMask = mutableStateOf(false)
         val details = listOf(
             HomeCoverSkyDetail("Fajr began at 5:27 AM", "Dhuhr starts at 12:16 PM"),
-            HomeCoverSkyDetail("0 of 5 prayers completed today", "Next unmarked prayer · Fajr"),
+            HomeCoverSkyDetail("0 of 5 completed", "Next to log · Fajr"),
             HomeCoverSkyDetail("Meccan revelation", "المسد"),
-            HomeCoverSkyDetail("Qibla bearing 258° from true north", "1630 km to the Kaaba"),
+            HomeCoverSkyDetail("258° from true north", "1630 km to the Kaaba"),
             HomeCoverSkyDetail("Evening guidance", "Mercy and forgiveness"),
         )
         compose.setContent {
@@ -302,6 +302,94 @@ class HomeScreenBugFixTest {
             val gap = highestEdge - settled.bottom.value
             assertTrue("Tile $index should end just above its foreground: gap=$gap", gap in 1f..7f)
         }
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingStartsCompletelyBehindTheMountainBeforeItRises() {
+        val offset = mutableFloatStateOf(-.99f)
+        val drawText = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(360.dp, 540.dp).testTag("mountain-reveal")) {
+                    HomeCoverArtworkImages(lowerPage = 2, swipeProgress = 0f, useNightArtwork = false, skyScene = scene)
+                    if (drawText.value) {
+                        Box(Modifier.fillMaxSize().homeCoverForeground(scene).padding(top = 84.dp)) {
+                            HomeForegroundEngraving(
+                                detail = HomeCoverSkyDetail("Meccan revelation", "المسد"),
+                                scene = scene,
+                                page = 2,
+                                pageOffset = { offset.floatValue },
+                                opacity = { 1f }, // Measure concealment by the terrain itself.
+                                swipeDirection = 1f,
+                                maxBottomFromTextTop = 210.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val file = temporary.newFile("mountain-reveal.png")
+        fun capture(): IntArray {
+            compose.onNodeWithTag("mountain-reveal").captureRoboImage(file.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+            return try {
+                IntArray(bitmap.width * bitmap.height).also {
+                    bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+
+        val landscape = capture()
+        compose.runOnIdle { drawText.value = true }
+        assertArrayEquals("Even a wide headline must start fully hidden by the mountain", landscape, capture())
+        compose.runOnIdle { offset.floatValue = -.4f }
+        assertFalse("The text should be visible as it rises from the ridge", landscape.contentEquals(capture()))
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingNeverExceedsTwoLinesAndFitsTypicalHeadlines() {
+        val headline = "258° from true north"
+        val supporting = "Makkah is 1630 km away from your current location"
+        val standalone = "A longer reflection headline with enough words for more than two lines"
+        val availableWidth = mutableIntStateOf(329)
+        val detail = mutableStateOf(HomeCoverSkyDetail(headline, supporting))
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                Box(Modifier.size(availableWidth.intValue.dp, 140.dp)) {
+                    HomeCoverEngraving(detail.value)
+                }
+            }
+        }
+
+        fun textLayout(text: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single()
+        }
+        val fittedHeadline = textLayout(headline)
+        assertEquals(1, fittedHeadline.lineCount)
+        assertFalse("A typical headline should fit in full on a phone", fittedHeadline.isLineEllipsized(0))
+        assertTrue("The headline should keep its larger display size on a phone",
+            fittedHeadline.layoutInput.style.fontSize.value >= 28f)
+        assertEquals(1, textLayout(supporting).lineCount)
+
+        compose.runOnIdle { availableWidth.intValue = 180 }
+        assertEquals(1, textLayout(headline).lineCount)
+        assertEquals(1, textLayout(supporting).lineCount)
+
+        compose.runOnIdle { detail.value = HomeCoverSkyDetail(standalone) }
+        assertEquals(2, textLayout(standalone).lineCount)
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)

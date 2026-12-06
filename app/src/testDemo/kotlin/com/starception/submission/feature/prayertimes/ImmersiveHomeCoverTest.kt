@@ -268,15 +268,15 @@ class ImmersiveHomeCoverTest {
         compose.setContent { CoverTestScene(dark = true, onOpen = {}) }
         val fixture = listOf(
             Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Fajr began at 5:27 AM"),
-            Triple("TODAY'S SALAH", "Read a narration for this prayer", "2 of 5 prayers completed today"),
+            Triple("TODAY'S SALAH", "Read a narration for this prayer", "2 of 5 completed"),
             Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Meccan revelation"),
-            Triple("QIBLA DIRECTION", "Live compass toward Makkah", "Qibla bearing 258° from true north"),
-            Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Reading from Sahih al-Bukhari"),
+            Triple("QIBLA DIRECTION", "Live compass toward Makkah", "258° from true north"),
+            Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Sahih al-Bukhari"),
         )
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         val midpoint = (viewport.top + viewport.bottom) / 2
         val insideCover = hasAnyAncestor(hasTestTag("home-cover-fixture"))
-        val followingFacts = listOf("Asr starts at 3:12 PM", "Next unmarked prayer · Asr", "الكهف",
+        val followingFacts = listOf("Asr starts at 3:12 PM", "Next to log · Asr", "الكهف",
             "1630 km to the Kaaba", "Mercy and forgiveness")
         fixture.forEachIndexed { index, (label, detail, fact) ->
             compose.onNodeWithContentDescription("Show insight ${index + 1} of 5").performClick()

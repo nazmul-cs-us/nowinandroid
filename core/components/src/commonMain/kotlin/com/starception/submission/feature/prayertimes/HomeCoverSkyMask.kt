@@ -121,8 +121,8 @@ fun Modifier.homeCoverForeground(scene: HomeCoverSkyScene?): Modifier {
         }
 }
 
-/** Find the highest part of this tile's foreground beneath the final line. */
-internal fun HomeCoverSkyScene.foregroundEdge(page: Int, left: Float, right: Float): Float? {
+/** Measure the highest and lowest edges of the foreground across a span of text. */
+internal fun HomeCoverSkyScene.foregroundSpan(page: Int, left: Float, right: Float): ClosedFloatingPointRange<Float>? {
     val bounds = artworkBounds ?: return null
     if (bounds.height <= bounds.width) return null
     val layer = layers.firstOrNull { it.page == page } ?: return null
@@ -138,11 +138,15 @@ internal fun HomeCoverSkyScene.foregroundEdge(page: Int, left: Float, right: Flo
         val y = skyline[lower].y
         return y + (skyline[(lower + 1).coerceAtMost(last)].y - y) * (index - lower)
     }
-    var highest = minOf(ridgeAt(start), ridgeAt(end))
+    val leftHeight = ridgeAt(start)
+    val rightHeight = ridgeAt(end)
+    var highest = minOf(leftHeight, rightHeight)
+    var lowest = maxOf(leftHeight, rightHeight)
     for (index in kotlin.math.ceil(start).toInt()..end.toInt()) {
         highest = minOf(highest, skyline[index].y)
+        lowest = maxOf(lowest, skyline[index].y)
     }
-    return crop.top + highest * crop.height
+    return (crop.top + highest * crop.height)..(crop.top + lowest * crop.height)
 }
 
 private fun SkyLayer.artworkRect(bounds: Rect): Rect {

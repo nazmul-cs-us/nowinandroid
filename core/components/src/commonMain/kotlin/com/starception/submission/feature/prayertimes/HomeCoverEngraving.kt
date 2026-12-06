@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -55,20 +58,20 @@ data class HomeCoverSkyInformation(
             HomeCoverSkyDetail(headline, nextPrayerTime.takeUnless { it == headline })
         }
         1 -> HomeCoverSkyDetail(
-            "${completedPrayers.coerceIn(0, 5)} of 5 prayers completed today",
-            nextUnmarkedPrayer?.let { "Next unmarked prayer · $it" },
+            "${completedPrayers.coerceIn(0, 5)} of 5 completed",
+            nextUnmarkedPrayer?.let { "Next to log · $it" },
         )
         2 -> revelationType?.let { HomeCoverSkyDetail("$it revelation", surahArabicName) }
         3 -> qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
             HomeCoverSkyDetail(
-                "Qibla bearing ${bearing.roundToInt().mod(360)}° from true north",
+                "${bearing.roundToInt().mod(360)}° from true north",
                 qiblaDistanceKm?.takeIf(Double::isFinite)?.let { "${it.roundToInt()} km to the Kaaba" },
             )
         }
         4 -> {
             val time = readingTime?.let { "${it.replaceFirstChar(Char::uppercaseChar)} guidance" }
             suggestionSource?.takeIf(String::isNotBlank)
-                ?.let { HomeCoverSkyDetail("Reading from $it", suggestionTopic ?: time) }
+                ?.let { HomeCoverSkyDetail(it, suggestionTopic ?: time) }
                 ?: time?.let { HomeCoverSkyDetail(it) }
         }
         else -> null
@@ -123,7 +126,9 @@ fun HomeForegroundEngraving(
     modifier: Modifier = Modifier,
 ) {
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    var lastLineWidth by remember(detail) { mutableStateOf(0f) }
+    var headlineWidth by remember(detail) { mutableFloatStateOf(0f) }
+    var supportingWidth by remember(detail) { mutableFloatStateOf(0f) }
+    var lastLineWidth by remember(detail) { mutableFloatStateOf(0f) }
     Box(modifier.onGloballyPositioned { bounds = Rect(it.localToWindow(Offset.Zero), it.size.toSize()) }) {
         HomeCoverEngraving(
             detail = detail,
@@ -135,17 +140,22 @@ fun HomeForegroundEngraving(
 
                 val text = bounds
                 val halfLine = lastLineWidth / 2f
-                val ridge = if (text != null && halfLine > 0f) {
-                    scene?.foregroundEdge(page, text.center.x - halfLine, text.center.x + halfLine)
+                val edge = if (text != null && halfLine > 0f) {
+                    scene?.foregroundSpan(page, text.center.x - halfLine, text.center.x + halfLine)
                 } else null
-                if (ridge != null && text != null) {
+                if (edge != null && text != null) {
                     val gap = 4.dp.toPx()
                     // On tight layouts, leave room for the greeting above and hero title below.
                     val earliestTop = text.top - 32.dp.toPx()
                     val latestTop = (text.top + maxBottomFromTextTop.toPx() - text.height)
                         .coerceAtLeast(earliestTop)
-                    val settledTop = (ridge - gap - text.height).coerceIn(earliestTop, latestTop)
-                    val hiddenTop = maxOf(ridge + gap, settledTop)
+                    val settledTop = (edge.start - gap - text.height).coerceIn(earliestTop, latestTop)
+                    // Start the whole engraving behind the lowest part of the ridge it crosses.
+                    // The foreground mask then reveals each letter as it clears that edge.
+                    val halfWidth = maxOf(halfLine, headlineWidth / 2f, supportingWidth / 2f)
+                    val hiddenEdge = scene?.foregroundSpan(page, text.center.x - halfWidth, text.center.x + halfWidth)
+                        ?.endInclusive ?: edge.endInclusive
+                    val hiddenTop = maxOf(hiddenEdge + gap, settledTop)
                     translationX = 0f
                     translationY = settledTop - text.top + (hiddenTop - settledTop) * distance * distance
                 } else {
@@ -153,6 +163,8 @@ fun HomeForegroundEngraving(
                     translationY = abs(offset) * 8.dp.toPx()
                 }
             },
+            onHeadlineWidth = { headlineWidth = it },
+            onSupportingWidth = { supportingWidth = it },
             onLastLineWidth = { lastLineWidth = it },
         )
     }
@@ -164,42 +176,70 @@ fun HomeCoverEngraving(
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Center,
     onLastLineWidth: ((Float) -> Unit)? = null,
+    onHeadlineWidth: ((Float) -> Unit)? = null,
+    onSupportingWidth: ((Float) -> Unit)? = null,
 ) {
     val fontFamily = HomeHeaderTypography.detail.fontFamily
+    val supporting = detail.supporting?.takeUnless(String::isBlank)
     Column(
         modifier,
         horizontalAlignment = if (textAlign == TextAlign.Start) Alignment.Start else Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         EngravedLine(
             detail.headline,
-            TextStyle(fontFamily = fontFamily, fontSize = 24.sp, lineHeight = 29.sp,
-                fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .2.sp),
-            onLineWidth = onLastLineWidth.takeIf { detail.supporting == null },
+            TextStyle(fontFamily = fontFamily, fontSize = 32.sp, lineHeight = 37.sp,
+                fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
+            maxLines = if (supporting == null) 2 else 1,
+            minFontSize = 18.sp,
+            depth = .44f,
+            onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
+            onWidestLine = onHeadlineWidth,
         )
-        detail.supporting?.let { supporting ->
+        if (supporting != null) {
             EngravedLine(
                 supporting,
-                TextStyle(fontFamily = fontFamily, fontSize = 18.sp, lineHeight = 23.sp,
-                    fontWeight = FontWeight.Normal, textAlign = textAlign, letterSpacing = .2.sp),
-                onLineWidth = onLastLineWidth,
+                TextStyle(fontFamily = fontFamily, fontSize = 17.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
+                maxLines = 1,
+                minFontSize = 15.sp,
+                depth = .38f,
+                onLastLineWidth = onLastLineWidth,
+                onWidestLine = onSupportingWidth,
             )
         }
     }
 }
 
 @Composable
-private fun EngravedLine(text: String, style: TextStyle, onLineWidth: ((Float) -> Unit)?) {
+private fun EngravedLine(
+    text: String,
+    style: TextStyle,
+    maxLines: Int,
+    minFontSize: TextUnit,
+    depth: Float,
+    onLastLineWidth: ((Float) -> Unit)?,
+    onWidestLine: ((Float) -> Unit)?,
+) {
     var layout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
+    val autoSize = remember(minFontSize, style.fontSize) {
+        TextAutoSize.StepBased(minFontSize = minFontSize, maxFontSize = style.fontSize, stepSize = .5.sp)
+    }
+    BasicText(
         text = text,
         style = style,
-        maxLines = 2,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
+        autoSize = autoSize,
         onTextLayout = {
             layout = it
-            val lastLine = it.lineCount - 1
-            if (lastLine >= 0) onLineWidth?.invoke(it.getLineRight(lastLine) - it.getLineLeft(lastLine))
+            if (it.lineCount > 0) {
+                val lastLine = it.lineCount - 1
+                onLastLineWidth?.invoke(it.getLineRight(lastLine) - it.getLineLeft(lastLine))
+                onWidestLine?.invoke((0..lastLine).maxOf { line ->
+                    it.getLineRight(line) - it.getLineLeft(line)
+                })
+            }
         },
         modifier = Modifier.drawWithContent {
             val glyphs = layout ?: return@drawWithContent
@@ -207,11 +247,11 @@ private fun EngravedLine(text: String, style: TextStyle, onLineWidth: ((Float) -
             drawText(
                 glyphs,
                 color = Color.White,
-                topLeft = Offset(0f, .5.dp.toPx()),
-                alpha = .20f,
+                topLeft = Offset(0f, .65.dp.toPx()),
+                alpha = .24f,
                 blendMode = BlendMode.Screen,
             )
-            drawText(glyphs, color = Color.Black, alpha = .38f, blendMode = BlendMode.Multiply)
+            drawText(glyphs, color = Color.Black, alpha = depth, blendMode = BlendMode.Multiply)
         },
     )
 }
