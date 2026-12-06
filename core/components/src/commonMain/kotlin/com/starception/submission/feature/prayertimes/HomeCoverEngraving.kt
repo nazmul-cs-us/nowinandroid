@@ -22,7 +22,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -101,7 +100,8 @@ fun HomeCoverSkyEngravings(
                     scene = scene,
                     page = page,
                     pageOffset = { pageOffset(page) },
-                    opacity = opacity,
+                    // Hand off at the midpoint so the two engravings never share the same space.
+                    opacity = { offset -> opacity(offset * 2f) },
                     swipeDirection = swipeDirection,
                     maxBottomFromTextTop = maxBottomFromTextTop,
                     modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
@@ -135,9 +135,6 @@ fun HomeForegroundEngraving(
             modifier = Modifier.fillMaxWidth().graphicsLayer {
                 val offset = pageOffset()
                 val distance = abs(offset).coerceIn(0f, 1f)
-                alpha = opacity(offset)
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-
                 val text = bounds
                 val halfLine = lastLineWidth / 2f
                 val edge = if (text != null && halfLine > 0f) {
@@ -166,6 +163,7 @@ fun HomeForegroundEngraving(
             onHeadlineWidth = { headlineWidth = it },
             onSupportingWidth = { supportingWidth = it },
             onLastLineWidth = { lastLineWidth = it },
+            drawOpacity = { opacity(pageOffset()) },
         )
     }
 }
@@ -178,6 +176,7 @@ fun HomeCoverEngraving(
     onLastLineWidth: ((Float) -> Unit)? = null,
     onHeadlineWidth: ((Float) -> Unit)? = null,
     onSupportingWidth: ((Float) -> Unit)? = null,
+    drawOpacity: () -> Float = { 1f },
 ) {
     val fontFamily = HomeHeaderTypography.detail.fontFamily
     val supporting = detail.supporting?.takeUnless(String::isBlank)
@@ -193,6 +192,7 @@ fun HomeCoverEngraving(
             maxLines = if (supporting == null) 2 else 1,
             minFontSize = 18.sp,
             depth = .44f,
+            drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
         )
@@ -204,6 +204,7 @@ fun HomeCoverEngraving(
                 maxLines = 1,
                 minFontSize = 15.sp,
                 depth = .38f,
+                drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
             )
@@ -218,6 +219,7 @@ private fun EngravedLine(
     maxLines: Int,
     minFontSize: TextUnit,
     depth: Float,
+    drawOpacity: () -> Float,
     onLastLineWidth: ((Float) -> Unit)?,
     onWidestLine: ((Float) -> Unit)?,
 ) {
@@ -243,15 +245,18 @@ private fun EngravedLine(
         },
         modifier = Modifier.drawWithContent {
             val glyphs = layout ?: return@drawWithContent
+            // Apply the fade to each blend pass so it works with the artwork on Skia.
+            val opacity = drawOpacity()
+            if (opacity <= 0f) return@drawWithContent
             // Shade the photo under each glyph so its color and detail show through the recess.
             drawText(
                 glyphs,
                 color = Color.White,
                 topLeft = Offset(0f, .65.dp.toPx()),
-                alpha = .24f,
+                alpha = .24f * opacity,
                 blendMode = BlendMode.Screen,
             )
-            drawText(glyphs, color = Color.Black, alpha = depth, blendMode = BlendMode.Multiply)
+            drawText(glyphs, color = Color.Black, alpha = depth * opacity, blendMode = BlendMode.Multiply)
         },
     )
 }

@@ -22,8 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -428,10 +426,10 @@ class HomeScreenBugFixTest {
                 Box(Modifier.size(160.dp, 72.dp).background(sky.value).testTag("engraving-sky"),
                     contentAlignment = androidx.compose.ui.Alignment.Center,
                 ) {
-                    HomeCoverEngraving(HomeCoverSkyDetail("Fajr"), Modifier.graphicsLayer {
-                        alpha = fade.floatValue
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    })
+                    HomeCoverEngraving(
+                        HomeCoverSkyDetail("Fajr"),
+                        drawOpacity = { fade.floatValue },
+                    )
                 }
             }
         }
@@ -443,7 +441,7 @@ class HomeScreenBugFixTest {
 
         val file = temporary.newFile("engraving-sky.png")
         for (backdrop in listOf(Color(0xFFE0B578), Color(0xFF4E6F9C))) {
-            for (opacity in listOf(1f, .5f)) {
+            for (opacity in listOf(0f, .5f, 1f)) {
                 compose.runOnIdle {
                     sky.value = backdrop
                     fade.floatValue = opacity
@@ -455,8 +453,12 @@ class HomeScreenBugFixTest {
                 pixels.getPixels(argb, 0, pixels.width, 0, 0, pixels.width, pixels.height)
                 pixels.recycle()
 
-                val face = argb.minBy(::brightness)
                 val background = backdrop.toArgb()
+                if (opacity == 0f) {
+                    assertTrue("A hidden engraving must leave every pixel untouched", argb.all { it == background })
+                    continue
+                }
+                val face = argb.minBy(::brightness)
                 val shade = brightness(face).toFloat() / brightness(background)
                 assertTrue("The recess must gently darken the sky at alpha $opacity: $shade",
                     shade in (1f - opacity * .45f)..(1f - opacity * .12f))

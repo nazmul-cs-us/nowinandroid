@@ -13,6 +13,7 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import com.starception.submission.core.images.currentHomeArtwork
 import com.starception.submission.core.images.currentHomeArtworkBitmap
+import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
