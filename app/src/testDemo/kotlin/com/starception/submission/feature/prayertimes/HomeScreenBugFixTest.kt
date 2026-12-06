@@ -145,9 +145,9 @@ class HomeScreenBugFixTest {
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
     @Test fun engravingIsClippedByTheArtworkSkylineWhileSwiping() {
-        val page = mutableIntStateOf(1)
+        val page = mutableIntStateOf(0)
         val swipe = mutableFloatStateOf(0f)
-        val showInk = mutableStateOf(false)
+        val showInk = mutableStateOf(true)
         val verticalOffset = mutableIntStateOf(0)
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -155,7 +155,7 @@ class HomeScreenBugFixTest {
             }
             MaterialTheme {
                 val scene = remember { HomeCoverSkyScene() }
-                Box(Modifier.size(240.dp, 360.dp).testTag("skyline-scene")) {
+                Box(Modifier.size(240.dp, 480.dp).testTag("skyline-scene")) {
                     HomeCoverArtworkImages(lowerPage = page.intValue, swipeProgress = swipe.floatValue,
                         useNightArtwork = false, skyScene = scene)
                     Box(Modifier.fillMaxSize().background(Color.Yellow.copy(alpha = .24f)))
@@ -168,10 +168,10 @@ class HomeScreenBugFixTest {
             }
         }
         val file = temporary.newFile("skyline.png")
-        fun sample(name: String, check: (android.graphics.Bitmap) -> Unit) {
+        fun sample(check: (android.graphics.Bitmap) -> Unit) {
             compose.onNodeWithTag("skyline-scene").captureRoboImage(file.absolutePath,
                 roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
-            val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) { name }
+            val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
             try {
                 check(pixels)
             } finally {
@@ -179,69 +179,56 @@ class HomeScreenBugFixTest {
             }
         }
         val ink = android.graphics.Color.MAGENTA
-        var terrainColor = 0
-        sample("Salah artwork before the engraving") { pixels ->
-            terrainColor = pixels.getPixel(pixels.width / 2, 180)
+        fun silhouette(pixels: android.graphics.Bitmap): List<Int> = List(pixels.width) { x ->
+            (0 until pixels.height).first { y -> pixels.getPixel(x, y) != ink }
         }
-        compose.runOnIdle { showInk.value = true }
-        sample("Salah mist and the right-hand pine ridge") { pixels ->
-            val inMist = pixels.width * 3 / 5
-            val nearCrest = pixels.width * 5 / 6
-            assertEquals("The mist above the middle ridge must leave the engraving visible",
-                ink, pixels.getPixel(inMist, 94))
-            assertEquals("Ink immediately above the right crest must remain visible",
-                ink, pixels.getPixel(nearCrest, 73))
-            assertNotEquals("The right-hand ridge must hide ink where the prayer name crosses it",
-                ink, pixels.getPixel(nearCrest, 88))
-            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
+
+        val skylines = (0..4).map { tile ->
+            compose.runOnIdle { page.intValue = tile }
+            var ridge = emptyList<Int>()
+            sample { pixels ->
+                ridge = silhouette(pixels)
+                val center = ridge.subList(pixels.width / 5, pixels.width * 4 / 5)
+                val skyFraction = center.min().toFloat() / pixels.height
+                assertTrue("Tile $tile needs about one quarter sky, got $skyFraction", skyFraction in 0.22f..0.28f)
+            }
+            ridge
         }
-        compose.runOnIdle { verticalOffset.intValue = -40 }
-        sample("Engraving scrolled over a fixed artwork") { pixels ->
-            val nearCrest = pixels.width * 5 / 6
-            assertEquals(ink, pixels.getPixel(nearCrest, 73))
-            assertNotEquals(ink, pixels.getPixel(nearCrest, 88))
-            assertEquals(terrainColor, pixels.getPixel(pixels.width / 2, 180))
-        }
-        compose.runOnIdle { swipe.floatValue = .5f }
-        sample("Salah and Reading skylines") { pixels ->
-            assertEquals(ink, pixels.getPixel(pixels.width / 2, 78))
-            assertNotEquals("The incoming Reading ridge must clip both engravings during the swipe",
-                ink, pixels.getPixel(pixels.width / 2, 90))
-        }
+
         compose.runOnIdle {
-            page.intValue = 2
-            swipe.floatValue = 0f
-            verticalOffset.intValue = 0
+            page.intValue = 1
+            verticalOffset.intValue = -40
         }
-        sample("Reading skyline on the right of the summit") { pixels ->
-            val shoulder = (pixels.width * .70f).toInt()
-            assertEquals("The lower Reading crop must leave sky where the mountain previously was",
-                ink, pixels.getPixel(shoulder, 94))
-            assertNotEquals("The shoulder must still clip the engraving at its new position",
-                ink, pixels.getPixel(shoulder, 108))
+        sample { pixels ->
+            assertEquals("Scrolling the caption must keep the skyline in place", skylines[1], silhouette(pixels))
         }
+
+        compose.runOnIdle { swipe.floatValue = .5f }
+        sample { pixels ->
+            val x = pixels.width / 2
+            val edge = silhouette(pixels)[x]
+            assertTrue("The nearer of the two foregrounds must clip the engraving during the swipe",
+                edge <= minOf(skylines[1][x], skylines[2][x]) + 8)
+            assertEquals(ink, pixels.getPixel(x, edge - 3))
+            assertNotEquals(ink, pixels.getPixel(x, edge + 3))
+        }
+
         compose.runOnIdle {
             page.intValue = 3
+            swipe.floatValue = 0f
+            verticalOffset.intValue = 0
             showInk.value = false
         }
-        val coastEdge = mutableListOf<Int>()
-        val columns = listOf(.16f to 183..191, .50f to 158..168, .74f to 123..135)
-        sample("Qibla coast without the engraving") { pixels ->
-            columns.forEach { (fraction, rows) ->
+        sample { pixels ->
+            listOf(.16f, .50f, .74f).forEach { fraction ->
                 val x = (pixels.width * fraction).toInt()
-                coastEdge += rows.maxBy { y ->
+                val mask = skylines[3][x]
+                val photoEdge = (mask - 4..mask + 4).maxBy { y ->
                     android.graphics.Color.blue(pixels.getPixel(x, y - 2)) -
                         android.graphics.Color.blue(pixels.getPixel(x, y + 2))
                 }
-            }
-        }
-        compose.runOnIdle { showInk.value = true }
-        sample("Qibla engraving meets the sea horizon and headland") { pixels ->
-            columns.forEachIndexed { column, (fraction, _) ->
-                val x = (pixels.width * fraction).toInt()
-                val y = coastEdge[column]
-                assertEquals(ink, pixels.getPixel(x, y - 3))
-                assertNotEquals(ink, pixels.getPixel(x, y + 3))
+                assertTrue("The Qibla mask must follow the reframed photo at x=$x: mask=$mask, photo=$photoEdge",
+                    kotlin.math.abs(mask - photoEdge) <= 3)
             }
         }
     }
