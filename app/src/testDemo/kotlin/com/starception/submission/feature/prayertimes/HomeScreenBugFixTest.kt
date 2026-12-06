@@ -222,6 +222,30 @@ class HomeScreenBugFixTest {
             assertNotEquals("The shoulder must still clip the engraving at its new position",
                 ink, pixels.getPixel(shoulder, 108))
         }
+        compose.runOnIdle {
+            page.intValue = 3
+            showInk.value = false
+        }
+        val coastEdge = mutableListOf<Int>()
+        val columns = listOf(.16f to 183..191, .50f to 158..168, .74f to 123..135)
+        sample("Qibla coast without the engraving") { pixels ->
+            columns.forEach { (fraction, rows) ->
+                val x = (pixels.width * fraction).toInt()
+                coastEdge += rows.maxBy { y ->
+                    android.graphics.Color.blue(pixels.getPixel(x, y - 2)) -
+                        android.graphics.Color.blue(pixels.getPixel(x, y + 2))
+                }
+            }
+        }
+        compose.runOnIdle { showInk.value = true }
+        sample("Qibla engraving meets the sea horizon and headland") { pixels ->
+            columns.forEachIndexed { column, (fraction, _) ->
+                val x = (pixels.width * fraction).toInt()
+                val y = coastEdge[column]
+                assertEquals(ink, pixels.getPixel(x, y - 3))
+                assertNotEquals(ink, pixels.getPixel(x, y + 3))
+            }
+        }
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)

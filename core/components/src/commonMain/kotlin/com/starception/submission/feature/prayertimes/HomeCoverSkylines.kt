@@ -3,13 +3,13 @@ package com.starception.submission.feature.prayertimes
 import androidx.compose.ui.geometry.Offset
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.home_cover_prayer_sunrise_lake
-import com.starception.submission.core.images.resources.home_cover_qibla_dunes
+import com.starception.submission.core.images.resources.home_cover_qibla_red_sea
 import com.starception.submission.core.images.resources.home_cover_reading_forest_lake
 import com.starception.submission.core.images.resources.home_cover_salah_misty_pines
 import com.starception.submission.core.images.resources.home_cover_suggestion_mountain_road
 import org.jetbrains.compose.resources.DrawableResource
 
-/** Per-artwork mattes traced against a 512px-wide copy of the supplied photographs. */
+/** Per-artwork mattes traced against the source artwork and normalized to its bounds. */
 private fun trace(height: Int, vararg samples: Int): List<Offset> =
     samples.mapIndexed { index, y -> Offset(index.toFloat() / samples.lastIndex, y.toFloat() / height) }
 
@@ -54,16 +54,18 @@ private val readingSkyline = trace(
 )
 
 private val qiblaSkyline = trace(
-    910,
-    444, 444, 444, 443, 442, 441, 439, 437, 436, 435, 433, 432, 432, 431, 430, 430, 431, 431, 431, 431,
-    430, 429, 426, 425, 423, 423, 422, 422, 422, 422, 423, 423, 424, 424, 425, 426, 426, 427, 428, 429,
-    430, 431, 432, 433, 435, 436, 437, 438, 442, 444, 445, 447, 448, 448, 448, 448, 449, 449, 449, 449,
-    449, 450, 451, 453, 453, 453, 455, 456, 446, 444, 444, 444, 445, 445, 446, 446, 447, 447, 447, 448,
-    448, 448, 448, 447, 447, 447, 447, 449, 451, 452, 452, 447, 440, 433, 428, 427, 428, 428, 423, 421,
-    420, 421, 422, 421, 414, 409, 406, 404, 403, 401, 400, 399, 398, 398, 398, 398, 399, 401, 402, 403,
-    402, 400, 400, 395, 390, 387, 384, 383, 383, 385, 384, 378, 374, 373, 373, 373, 369, 363, 361, 360,
-    359, 359, 359, 359, 359, 361, 363, 364, 365, 365, 365, 364, 364, 364, 365, 367, 369, 372, 372, 372,
-    373, 375, 378, 380, 382, 384, 385, 386, 386, 387, 389,
+    1536,
+    794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794,
+    794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794, 794,
+    794, 794, 794, 794, 794, 794, 794, 794, 791, 791, 794, 786, 794, 783, 782, 781,
+    780, 778, 777, 775, 775, 770, 769, 766, 774, 774, 764, 764, 759, 757, 757, 757,
+    756, 754, 753, 746, 746, 744, 741, 737, 733, 733, 731, 731, 729, 726, 721, 720,
+    718, 716, 713, 710, 707, 702, 702, 699, 693, 693, 691, 685, 681, 675, 671, 670,
+    668, 665, 659, 658, 652, 653, 651, 642, 632, 628, 631, 629, 627, 623, 620, 615,
+    612, 592, 591, 589, 586, 577, 574, 574, 573, 573, 568, 566, 565, 564, 567, 570,
+    571, 582, 588, 590, 591, 593, 598, 595, 595, 591, 593, 594, 596, 599, 599, 600,
+    600, 604, 605, 604, 605, 606, 607, 610, 614, 615, 616, 617, 617, 618, 618, 623,
+    625, 627, 628, 629, 630, 631, 632, 630, 633, 633, 633,
 )
 
 private val roadSkyline = trace(
@@ -83,7 +85,7 @@ internal fun skylineFor(resource: DrawableResource): List<Offset>? = when (resou
     Res.drawable.home_cover_prayer_sunrise_lake -> prayerSkyline
     Res.drawable.home_cover_salah_misty_pines -> salahSkyline
     Res.drawable.home_cover_reading_forest_lake -> readingSkyline
-    Res.drawable.home_cover_qibla_dunes -> qiblaSkyline
+    Res.drawable.home_cover_qibla_red_sea -> qiblaSkyline
     Res.drawable.home_cover_suggestion_mountain_road -> roadSkyline
     else -> null
 }
