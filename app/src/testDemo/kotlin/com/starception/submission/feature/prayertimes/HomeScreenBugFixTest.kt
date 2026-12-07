@@ -414,7 +414,7 @@ class HomeScreenBugFixTest {
                     contentAlignment = androidx.compose.ui.Alignment.Center,
                 ) {
                     HomeCoverEngraving(
-                        HomeCoverSkyDetail("Fajr"),
+                        HomeCoverSkyDetail("H"),
                         drawOpacity = { fade.floatValue },
                     )
                 }
@@ -436,8 +436,10 @@ class HomeScreenBugFixTest {
                 compose.onNodeWithTag("engraving-sky").captureRoboImage(file.absolutePath,
                     roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
                 val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
-                val argb = IntArray(pixels.width * pixels.height)
-                pixels.getPixels(argb, 0, pixels.width, 0, 0, pixels.width, pixels.height)
+                val width = pixels.width
+                val height = pixels.height
+                val argb = IntArray(width * height)
+                pixels.getPixels(argb, 0, width, 0, 0, width, height)
                 pixels.recycle()
 
                 val background = backdrop.toArgb()
@@ -447,12 +449,16 @@ class HomeScreenBugFixTest {
                 }
                 val face = argb.minBy(::brightness)
                 val shade = brightness(face).toFloat() / brightness(background)
-                assertTrue("The recess must gently darken the sky at alpha $opacity: $shade",
-                    shade in (1f - opacity * .45f)..(1f - opacity * .12f))
+                assertTrue("The inner shadow must darken the sky at alpha $opacity: $shade",
+                    shade in (1f - opacity * .70f)..(1f - opacity * .23f))
                 assertEquals("The engraving must take its color from the sky at alpha $opacity",
                     warmth(background), warmth(face), .055f)
-                assertTrue("The relief needs a subtle lighter edge",
-                    argb.any { brightness(it) > brightness(background) + 3 })
+                val centerStroke = List(height) { y -> brightness(argb[y * width + width / 2]) }
+                val darkEdge = centerStroke.indices.minBy { centerStroke[it] }
+                val litEdge = centerStroke.indices.maxBy { centerStroke[it] }
+                assertTrue("The lower edge of the recess should reflect light",
+                    centerStroke[litEdge] > brightness(background) + 3)
+                assertTrue("The middle bar should have a shadow above its lit edge", darkEdge < litEdge)
             }
         }
     }

@@ -17,11 +17,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -191,7 +197,7 @@ fun HomeCoverEngraving(
                 fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
             maxLines = if (supporting == null) 2 else 1,
             minFontSize = 18.sp,
-            depth = .44f,
+            depth = .19f,
             drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
@@ -203,7 +209,7 @@ fun HomeCoverEngraving(
                     fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
                 maxLines = 1,
                 minFontSize = 15.sp,
-                depth = .38f,
+                depth = .15f,
                 drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
@@ -243,20 +249,45 @@ private fun EngravedLine(
                 })
             }
         },
-        modifier = Modifier.drawWithContent {
-            val glyphs = layout ?: return@drawWithContent
-            // Apply the fade to each blend pass so it works with the artwork on Skia.
-            val opacity = drawOpacity()
-            if (opacity <= 0f) return@drawWithContent
-            // Shade the photo under each glyph so its color and detail show through the recess.
-            drawText(
-                glyphs,
-                color = Color.White,
-                topLeft = Offset(0f, .65.dp.toPx()),
-                alpha = .24f * opacity,
-                blendMode = BlendMode.Screen,
-            )
-            drawText(glyphs, color = Color.Black, alpha = depth * opacity, blendMode = BlendMode.Multiply)
+        modifier = Modifier.drawWithCache {
+            val glyphs = layout
+            if (glyphs == null || size.width <= 0f || size.height <= 0f) {
+                onDrawWithContent { }
+            } else {
+                val relief = ImageBitmap(size.width.roundToInt(), size.height.roundToInt())
+                val bevel = (glyphs.layoutInput.style.fontSize.toPx() * .09f)
+                    .coerceIn(1.1.dp.toPx(), 3.2.dp.toPx())
+                val light = Offset(bevel * .55f, bevel * .84f)
+                CanvasDrawScope().draw(this, layoutDirection, Canvas(relief), size) {
+                    drawText(glyphs, color = Color.Black, alpha = depth)
+                    // A shifted knockout leaves only the inside edge of the glyph.
+                    drawInnerRim(glyphs, light, Color.Black, .25f)
+                    drawInnerRim(glyphs, light * .43f, Color.Black, .36f)
+                    drawInnerRim(glyphs, light * -.47f, Color.White, .43f)
+                }
+                // Rasterize the relief once per layout; during a swipe only its opacity changes.
+                onDrawWithContent {
+                    val opacity = drawOpacity().coerceIn(0f, 1f)
+                    if (opacity > 0f) drawImage(relief, alpha = opacity)
+                }
+            }
         },
     )
+}
+
+private fun DrawScope.drawInnerRim(
+    glyphs: TextLayoutResult,
+    shift: Offset,
+    color: Color,
+    strength: Float,
+) {
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = strength })
+        try {
+            drawText(glyphs, color = color)
+            drawText(glyphs, color = Color.Black, topLeft = shift, blendMode = BlendMode.DstOut)
+        } finally {
+            canvas.restore()
+        }
+    }
 }
