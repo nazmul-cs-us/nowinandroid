@@ -7,9 +7,14 @@ import com.starception.submission.core.images.resources.home_cover_qibla_red_sea
 import com.starception.submission.core.images.resources.home_cover_reading_forest_lake
 import com.starception.submission.core.images.resources.home_cover_salah_misty_pines
 import com.starception.submission.core.images.resources.home_cover_suggestion_mountain_road
+import com.starception.submission.core.images.resources.home_cover_prayer_sunrise_lake_foreground
+import com.starception.submission.core.images.resources.home_cover_salah_misty_pines_foreground
+import com.starception.submission.core.images.resources.home_cover_reading_forest_lake_foreground
+import com.starception.submission.core.images.resources.home_cover_qibla_red_sea_foreground
+import com.starception.submission.core.images.resources.home_cover_suggestion_mountain_road_foreground
 import org.jetbrains.compose.resources.DrawableResource
 
-/** Per-artwork mattes traced against the source artwork and normalized to its bounds. */
+/** Offline extraction search guides only. Runtime uses the generated source-alpha contours. */
 private fun trace(height: Int, vararg samples: Int): List<Offset> =
     samples.mapIndexed { index, y -> Offset(index.toFloat() / samples.lastIndex, y.toFloat() / height) }
 
@@ -82,10 +87,19 @@ private val roadSkyline = trace(
 )
 
 internal fun skylineFor(resource: DrawableResource): List<Offset>? = when (resource) {
-    Res.drawable.home_cover_prayer_sunrise_lake -> prayerSkyline
-    Res.drawable.home_cover_salah_misty_pines -> salahSkyline
-    Res.drawable.home_cover_reading_forest_lake -> readingSkyline
-    Res.drawable.home_cover_qibla_red_sea -> qiblaSkyline
-    Res.drawable.home_cover_suggestion_mountain_road -> roadSkyline
+    Res.drawable.home_cover_prayer_sunrise_lake -> sourceTerrainContour("prayer")
+    Res.drawable.home_cover_salah_misty_pines -> sourceTerrainContour("salah")
+    Res.drawable.home_cover_reading_forest_lake -> sourceTerrainContour("reading")
+    Res.drawable.home_cover_qibla_red_sea -> sourceTerrainContour("qibla")
+    Res.drawable.home_cover_suggestion_mountain_road -> sourceTerrainContour("road")
+    else -> null
+}
+
+internal fun foregroundFor(resource: DrawableResource): DrawableResource? = when (resource) {
+    Res.drawable.home_cover_prayer_sunrise_lake -> Res.drawable.home_cover_prayer_sunrise_lake_foreground
+    Res.drawable.home_cover_salah_misty_pines -> Res.drawable.home_cover_salah_misty_pines_foreground
+    Res.drawable.home_cover_reading_forest_lake -> Res.drawable.home_cover_reading_forest_lake_foreground
+    Res.drawable.home_cover_qibla_red_sea -> Res.drawable.home_cover_qibla_red_sea_foreground
+    Res.drawable.home_cover_suggestion_mountain_road -> Res.drawable.home_cover_suggestion_mountain_road_foreground
     else -> null
 }

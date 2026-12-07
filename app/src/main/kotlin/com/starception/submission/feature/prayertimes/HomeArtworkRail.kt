@@ -495,8 +495,6 @@ internal fun HomeReflectionPrompt(
     swipePosition: (() -> Float)? = null,
     modelAvailable: Boolean = false,
     onSwipePage: (Int) -> Unit = {},
-    dailyReflectionCandidate: NowNudgeKnowledgeCandidate? = null,
-    onOpenDailyReflection: (NowNudgeKnowledgeCandidate) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
@@ -581,8 +579,7 @@ internal fun HomeReflectionPrompt(
             repeat(5) { page ->
                 key(page) {
                     val feed = homeFeedPage(page)
-                    val featuredDailyReflection = dailyReflectionCandidate.takeIf { page == 2 }
-                    val generatedCandidate = featuredDailyReflection ?: generatedInsights[page]?.takeIf {
+                    val generatedCandidate = generatedInsights[page]?.takeIf {
                         homeReflectionMatchesReading(page, readingSurahNumber, it.target)
                     }
                     var reflectionVisible by remember { mutableStateOf(false) }
@@ -618,7 +615,7 @@ internal fun HomeReflectionPrompt(
                         }
                         val dailyReading = dailyReadingExcerpt.takeIf { page == 2 }
                         val passage = generatedCandidate?.nudge?.supportingText?.takeIf {
-                            it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null || featuredDailyReflection != null)
+                            it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null)
                         }?.let { sourceText ->
                             val localizedExcerpt = localized?.let {
                                 it.verifiedExcerpt?.normalizePreviewSpacing()
@@ -665,11 +662,6 @@ internal fun HomeReflectionPrompt(
                                         Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
                                     }
                                     if (evidence != null) Column(
-                                        modifier = if (featuredDailyReflection != null && page == focusedPage) {
-                                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                                                onOpenDailyReflection(featuredDailyReflection)
-                                            }.padding(vertical = 4.dp)
-                                        } else Modifier,
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         val (preview, citation) = evidence

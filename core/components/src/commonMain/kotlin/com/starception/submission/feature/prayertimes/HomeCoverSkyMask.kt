@@ -13,12 +13,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.toSize
 import com.starception.submission.core.designsystem.component.ArtworkBackdropImage
@@ -42,6 +44,7 @@ internal data class SkyLayer(
     val skyline: List<Offset>?,
     val imageSize: Size,
     val travel: Float,
+    val foreground: Painter?,
 )
 
 @Composable
@@ -64,6 +67,7 @@ fun HomeCoverArtworkImages(
             skyline = resource?.let(::skylineFor),
             imageSize = painter.intrinsicSize,
             travel = (layer - swipeProgress) * .06f,
+            foreground = resource?.let(::foregroundFor)?.let { painterResource(it) },
         )
     }
     val trackScene = if (skyScene == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
@@ -83,30 +87,42 @@ fun HomeCoverArtworkImages(
     if (skyScene != null) SideEffect { skyScene.layers = layers.map { it.second } }
 }
 
-/** Apply the foreground matte to the lettering. The underlying photograph is painted once. */
+/** Composite the source terrain's alpha over the lettering without repainting the shaded photo. */
 @Composable
-fun Modifier.homeCoverForeground(scene: HomeCoverSkyScene?): Modifier {
+fun Modifier.homeCoverForeground(scene: HomeCoverSkyScene?, page: Int? = null): Modifier {
     if (scene == null) return this
     var origin by remember { mutableStateOf<Offset?>(null) }
     return onGloballyPositioned { origin = it.localToWindow(Offset.Zero) }
         .drawWithCache {
             val position = origin
             val bounds = scene.artworkBounds
-            val layers = scene.layers
+            // A caption belongs to its own photograph, not the intersection of
+            // both silhouettes while the photographs are crossfading.
+            val layer = scene.layers.firstOrNull { page == null || it.page == page }
             val knownSky = position != null && bounds != null &&
-                layers.isNotEmpty() && layers.all { it.skyline != null && it.imageSize.width > 0f && it.imageSize.height > 0f }
+                layer != null && layer.foreground != null && layer.imageSize.width > 0f && layer.imageSize.height > 0f
             if (knownSky) {
                 val localOrigin = requireNotNull(position)
                 val localBounds = requireNotNull(bounds).translate(-localOrigin)
-                val firstSky = layers.first().skyPath(localBounds)
-                // Either foreground can cover the engraving while the two scenes blend.
-                val sky = if (layers.size == 2) {
-                    Path.combine(PathOperation.Intersect, firstSky, layers[1].skyPath(localBounds))
-                } else firstSky
+                val terrain = requireNotNull(layer)
+                val foreground = requireNotNull(terrain.foreground)
+                // Exactly the same crop/parallax transform as the background photograph.
+                val crop = terrain.artworkRect(localBounds)
+                val isolate = Paint()
+                val knockout = Paint().apply { blendMode = BlendMode.DstOut }
                 onDrawWithContent {
-                    clipRect {
-                        clipRect(localBounds.left, localBounds.top, localBounds.right, localBounds.bottom) {
-                            clipPath(sky) { this@onDrawWithContent.drawContent() }
+                    clipRect(localBounds.left, localBounds.top, localBounds.right, localBounds.bottom) {
+                        drawIntoCanvas { canvas ->
+                            // Isolate only the caption. Terrain alpha covers its pixels,
+                            // leaving the original photo and all its lighting unchanged.
+                            canvas.saveLayer(Rect(Offset.Zero, size), isolate)
+                            try {
+                                this@onDrawWithContent.drawContent()
+                                canvas.saveLayer(Rect(Offset.Zero, size), knockout)
+                                try {
+                                    translate(crop.left, crop.top) { with(foreground) { draw(crop.size) } }
+                                } finally { canvas.restore() }
+                            } finally { canvas.restore() }
                         }
                     }
                 }
@@ -169,17 +185,4 @@ private fun SkyLayer.artworkRect(bounds: Rect): Rect {
     val width = imageSize.width * scale
     val left = bounds.center.x - width / 2f + bounds.width * travel
     return Rect(Offset(left, top), Size(width, imageSize.height * scale))
-}
-
-private fun SkyLayer.skyPath(bounds: Rect): Path {
-    val crop = artworkRect(bounds)
-    val skyline = requireNotNull(skyline)
-    return Path().apply {
-        moveTo(crop.left, bounds.top)
-        lineTo(crop.right, bounds.top)
-        skyline.asReversed().forEach { point ->
-            lineTo(crop.left + point.x * crop.width, (crop.top + point.y * crop.height - .5f).coerceAtLeast(bounds.top))
-        }
-        close()
-    }
 }

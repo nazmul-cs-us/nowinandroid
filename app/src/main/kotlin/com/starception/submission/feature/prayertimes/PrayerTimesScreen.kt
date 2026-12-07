@@ -3474,6 +3474,11 @@ fun PrayerTimesScreen(
                     )
                 }
                 val coverCurrentPrayer = prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }
+                val coverReadingProgress = com.starception.submission.core.ui.SurahReadingProgressRepository
+                    .progressFor(screenContext, coverReading.number)
+                val coverResumeAyah = coverReadingProgress?.let { progress ->
+                    progress.lastAyahIndex.takeIf { it in 1..progress.totalAyahs }
+                }
                 val coverNextPrayer = PrayerTimeHelpers.getNextPrayer(currentTime, prayerTimes)
                 val coverCurrentPrayerName = coverCurrentPrayer?.name?.let(::getPrayerDisplayName).orEmpty()
                 val coverNextPrayerName = coverNextPrayer?.first?.let(::getPrayerDisplayName).orEmpty()
@@ -4311,6 +4316,9 @@ fun PrayerTimesScreen(
                                                 val suggestedReading = generatedHomePages[
                                                     homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
                                                 ]
+                                                val salahReading = generatedHomePages[
+                                                    homeRecommendationSlot(1, homeFeaturedRecommendationKind(1))
+                                                ] ?: generatedHomePages[1]
                                                 ImmersiveHomeCover(
                                                     selectedPage = coverPage,
                                                     isDarkTheme = darkHome,
@@ -4323,8 +4331,19 @@ fun PrayerTimesScreen(
                                                  readingSurahNumber = coverReading.number,
                                                  onSelectionChanged = { coverPage = it },
                                                     onScrollPositionChanged = { coverScrollPosition.floatValue = it },
-                                                    skyScene = coverSkyScene,
-                                                    skyInformation = HomeCoverSkyInformation(
+                                                     skyScene = coverSkyScene,
+                                                     qiblaCoordinates = coverLocation?.let { it.latitude to it.longitude },
+                                                     skyInformation = HomeCoverSkyInformation(
+                                                         prayerCountdown = coverNextPrayer?.let {
+                                                             "$coverNextPrayerName in ${PrayerTimeHelpers.getTimeUntilNextPrayer(currentTime, prayerTimes)}"
+                                                         },
+                                                         salahTeaching = homeEngravingTeaching(salahReading),
+                                                         salahTopic = salahReading?.topic?.takeIf(String::isNotBlank),
+                                                         readingSurahName = coverReading.nameEnglish,
+                                                         readingResumeAyah = coverResumeAyah,
+                                                         readingFurthestAyah = coverReadingProgress?.maxAyahReached,
+                                                         readingTotalAyahs = coverReadingProgress?.totalAyahs,
+                                                         suggestionTeaching = homeEngravingTeaching(suggestedReading),
                                                         prayerTime = coverCurrentPrayer?.let {
                                                             "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"
                                                         },
@@ -4346,9 +4365,13 @@ fun PrayerTimesScreen(
                                                         suggestionTopic = suggestedReading?.topic?.takeIf(String::isNotBlank),
                                                         readingTime = latestExpandedKnowledgeContext.homeReadingTime,
                                                     ),
-                                                    onOpen = { page ->
-                                                        coverPage = page
-                                                        feedPageRequest = page to ((feedPageRequest?.second ?: 0) + 1)
+                                                     onOpen = { page ->
+                                                         coverPage = page
+                                                         if (page == 2 && coverResumeAyah != null) {
+                                                             onSurahClickWithAyah(coverReading.number, coverResumeAyah)
+                                                         } else {
+                                                             feedPageRequest = page to ((feedPageRequest?.second ?: 0) + 1)
+                                                         }
                                                     },
                                                 )
                                             }
@@ -4361,9 +4384,6 @@ fun PrayerTimesScreen(
                                                     ?: generatedHomePages[page]
                                                 recommendation?.let { page to it }
                                             }.toMap()
-                                            val dailyReflectionCandidate = generatedHomePages[
-                                                homeRecommendationSlot(2, homeFeaturedRecommendationKind(2))
-                                            ]
                                              HomeReflectionPrompt(
                                                  focusedPage = coverPage,
                                                  swipePosition = { coverScrollPosition.floatValue },
@@ -4371,8 +4391,6 @@ fun PrayerTimesScreen(
                                                 exploreExpanded = exploreExpanded,
                                                 onExploreToggle = { exploreExpanded = !exploreExpanded },
                                                 generatedInsights = reflectionInsights,
-                                                dailyReflectionCandidate = dailyReflectionCandidate,
-                                                onOpenDailyReflection = openExpandedAiCandidate,
                                                 readingSurahNumber = coverReading.number,
                                                 modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height }
                                                     .onGloballyPositioned { prayerArrowTopInWindowPx = it.positionInWindow().y },
@@ -4803,7 +4821,9 @@ fun PrayerTimesScreen(
                                                 val generated = reflectionInsights[coverPage]?.takeIf {
                                                     homeReflectionMatchesReading(coverPage, coverReading.number, it.target)
                                                 }
-                                                if (coverPage != 2 && generated != null) openExpandedAiCandidate(generated)
+                                                if (coverPage == 2 && coverResumeAyah != null) {
+                                                    onSurahClickWithAyah(coverReading.number, coverResumeAyah)
+                                                } else if (coverPage != 2 && generated != null) openExpandedAiCandidate(generated)
                                                 else feedPageRequest = coverPage to ((feedPageRequest?.second ?: 0) + 1)
                                             }
                                             Box(
@@ -4827,7 +4847,6 @@ fun PrayerTimesScreen(
                                                     modelAvailable = homeModelAvailable,
                                                     showModelDownload = homeScrollEngaged && !homeModelAvailable,
                                                     onModelDownloadComplete = { aiModelDownloadTick++ },
-                                                    featuredSourceId = dailyReflectionCandidate?.sourceId.takeIf { coverPage == 2 },
                                                     onOpen = openExpandedAiCandidate,
                                                 )
                                             }

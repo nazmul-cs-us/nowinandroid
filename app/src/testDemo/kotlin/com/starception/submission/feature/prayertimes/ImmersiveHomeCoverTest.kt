@@ -267,25 +267,27 @@ class ImmersiveHomeCoverTest {
     @Test fun eachCoverShowsADistinctEngravingAboveItsOriginalCopy() {
         compose.setContent { CoverTestScene(dark = true, onOpen = {}) }
         val fixture = listOf(
-            Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Fajr began at 5:27 AM"),
-            Triple("TODAY'S SALAH", "Read a narration for this prayer", "2 of 5 completed"),
-            Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Meccan revelation"),
-            Triple("QIBLA DIRECTION", "Live compass toward Makkah", "258° from true north"),
-            Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Sahih al-Bukhari"),
+            Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Asr in 1h 41m"),
+            Triple("TODAY'S SALAH", "Read a narration for this prayer", "Prayer is light."),
+            Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Resume at ayah 3"),
+            Triple("QIBLA DIRECTION", "Live compass toward Makkah", "Face west"),
+            Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Mercy and forgiveness"),
         )
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         val midpoint = (viewport.top + viewport.bottom) / 2
         val insideCover = hasAnyAncestor(hasTestTag("home-cover-fixture"))
-        val followingFacts = listOf("Asr starts at 3:12 PM", "Next to log · Asr", "الكهف",
-            "1630 km to the Kaaba", "Mercy and forgiveness")
+        val followingFacts = listOf("Asr starts at 3:12 PM", null, "6 of 110 ayahs reached",
+            "Open compass to align", "Open a source-backed reading")
         fixture.forEachIndexed { index, (label, detail, fact) ->
             compose.onNodeWithContentDescription("Show insight ${index + 1} of 5").performClick()
             val engraving = compose.onNode(insideCover and hasText(fact), useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
-            val secondLine = compose.onNode(insideCover and hasText(followingFacts[index]), useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-            assertTrue("$label supporting fact must follow the engraving in the upper half",
-                secondLine.top > engraving.bottom && secondLine.bottom < midpoint)
+            followingFacts[index]?.let { supporting ->
+                val secondLine = compose.onNode(insideCover and hasText(supporting), useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                assertTrue("$label supporting fact must follow the engraving in the upper half",
+                    secondLine.top > engraving.bottom && secondLine.bottom < midpoint)
+            }
             val tileLabel = compose.onNode(insideCover and hasText(label), useUnmergedTree = true).getUnclippedBoundsInRoot()
             val information = compose.onNode(insideCover and hasText(detail), useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertTrue("$label preview must be visible in the upper half", engraving.bottom < midpoint)
@@ -479,8 +481,10 @@ private fun CoverTestScene(
     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
         Box(Modifier.fillMaxWidth().height(852.dp)) {
             val position = remember { mutableFloatStateOf(0f) }
+            val skyScene = remember { HomeCoverSkyScene() }
             HomeCoverArtworkBackdrop(
                 position,
+                skyScene = skyScene,
                 useNightArtwork = useNightArtwork,
                 isDarkTheme = dark,
                 isExpanded = false,
@@ -489,6 +493,7 @@ private fun CoverTestScene(
                 Box(Modifier.requiredWidth(393.dp).height(588.dp).testTag("home-cover-fixture")) {
                     ImmersiveHomeCover(
                         selectedPage = 0,
+                        skyScene = skyScene,
                         isDarkTheme = dark,
                         useNightArtwork = useNightArtwork,
                         nextPrayerName = "Asr",
@@ -496,7 +501,13 @@ private fun CoverTestScene(
                         currentPrayerName = "Fajr",
                         readingSurahName = "Al-Kahf",
                         readingSurahNumber = 18,
-                        skyInformation = HomeCoverSkyInformation(
+                         skyInformation = HomeCoverSkyInformation(
+                             prayerCountdown = "Asr in 1h 41m",
+                             salahTeaching = "Prayer is light.",
+                             readingSurahName = "Al-Kahf",
+                             readingResumeAyah = 3,
+                             readingFurthestAyah = 6,
+                             readingTotalAyahs = 110,
                             prayerTime = "Fajr began at 5:27 AM",
                             nextPrayerTime = "Asr starts at 3:12 PM",
                             completedPrayers = 2,

@@ -57,27 +57,49 @@ data class HomeCoverSkyInformation(
     val suggestionSource: String? = null,
     val suggestionTopic: String? = null,
     val readingTime: String? = null,
+    val prayerCountdown: String? = null,
+    val salahTeaching: String? = null,
+    val salahTopic: String? = null,
+    val readingSurahName: String? = null,
+    val readingResumeAyah: Int? = null,
+    val readingFurthestAyah: Int? = null,
+    val readingTotalAyahs: Int? = null,
+    val qiblaHeading: Double? = null,
+    val suggestionTeaching: String? = null,
 ) {
     fun detailFor(page: Int): HomeCoverSkyDetail? = when (page) {
-        0 -> (prayerTime ?: nextPrayerTime)?.let { headline ->
+        0 -> (prayerCountdown ?: nextPrayerTime ?: prayerTime)?.let { headline ->
             HomeCoverSkyDetail(headline, nextPrayerTime.takeUnless { it == headline })
         }
-        1 -> HomeCoverSkyDetail(
-            "${completedPrayers.coerceIn(0, 5)} of 5 completed",
-            nextUnmarkedPrayer?.let { "Next to log · $it" },
-        )
-        2 -> revelationType?.let { HomeCoverSkyDetail("$it revelation", surahArabicName) }
-        3 -> qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
+        1 -> salahTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
+            ?: HomeCoverSkyDetail(salahTopic?.takeIf(String::isNotBlank) ?: "Pause for a teaching", "A Hadith for this prayer")
+        2 -> readingSurahName?.takeIf(String::isNotBlank)?.let { name ->
+            val total = readingTotalAyahs?.takeIf { it > 0 }
+            val resume = readingResumeAyah?.takeIf { it > 0 && (total == null || it <= total) }
+            val reached = readingFurthestAyah?.takeIf { it > 0 && total != null && it <= total }
             HomeCoverSkyDetail(
-                "${bearing.roundToInt().mod(360)}° from true north",
-                qiblaDistanceKm?.takeIf(Double::isFinite)?.let { "${it.roundToInt()} km to the Kaaba" },
+                if (resume != null) "Resume at ayah $resume" else "Start with ayah 1",
+                if (reached != null) "$reached of $total ayahs reached" else name,
             )
         }
+        3 -> qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
+            val heading = qiblaHeading?.takeIf(Double::isFinite)
+            if (heading != null) {
+                val turn = ((bearing - heading).mod(360.0) + 180.0).mod(360.0) - 180.0
+                HomeCoverSkyDetail(
+                    if (abs(turn) <= 5.0) "You're aligned" else "Turn ${abs(turn).roundToInt()}° ${if (turn > 0) "right" else "left"}",
+                    "Keep your phone flat",
+                )
+            } else {
+                val directions = listOf("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
+                val direction = directions[((bearing.mod(360.0) + 22.5) / 45.0).toInt() % directions.size]
+                HomeCoverSkyDetail("Face $direction", "Open compass to align")
+            }
+        } ?: HomeCoverSkyDetail("Enable location", "Find your Qibla direction")
         4 -> {
-            val time = readingTime?.let { "${it.replaceFirstChar(Char::uppercaseChar)} guidance" }
-            suggestionSource?.takeIf(String::isNotBlank)
-                ?.let { HomeCoverSkyDetail(it, suggestionTopic ?: time) }
-                ?: time?.let { HomeCoverSkyDetail(it) }
+            suggestionTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
+                ?: HomeCoverSkyDetail(suggestionTopic?.takeIf(String::isNotBlank) ?: "Make time for reflection",
+                    "Open a source-backed reading")
         }
         else -> null
     }
@@ -98,22 +120,24 @@ fun HomeCoverSkyEngravings(
 ) {
     val informationTop = (coverHeight * .24f).coerceIn(68.dp, 152.dp)
     val maxBottomFromTextTop = coverHeight * .56f - informationTop
-    Box(Modifier.fillMaxSize().homeCoverForeground(scene).padding(top = informationTop)) {
+    Box(Modifier.fillMaxSize()) {
         repeat(5) { page ->
             information.detailFor(page)?.let { detail ->
-                HomeForegroundEngraving(
-                    detail = detail,
-                    scene = scene,
-                    page = page,
-                    pageOffset = { pageOffset(page) },
-                    // Hand off at the midpoint so the two engravings never share the same space.
-                    opacity = { offset -> opacity(offset * 2f) },
-                    swipeDirection = swipeDirection,
-                    maxBottomFromTextTop = maxBottomFromTextTop,
-                    modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
-                        .padding(horizontal = 32.dp)
-                        .then(if (page != currentPage) Modifier.clearAndSetSemantics { } else Modifier),
-                )
+                Box(Modifier.fillMaxSize().homeCoverForeground(scene, page).padding(top = informationTop)) {
+                    HomeForegroundEngraving(
+                        detail = detail,
+                        scene = scene,
+                        page = page,
+                        pageOffset = { pageOffset(page) },
+                        // Terrain handles portrait visibility; retain fading for layouts without a ridge.
+                        opacity = { offset -> opacity(offset * 2f) },
+                        swipeDirection = swipeDirection,
+                        maxBottomFromTextTop = maxBottomFromTextTop,
+                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                            .padding(horizontal = 32.dp)
+                            .then(if (page != currentPage) Modifier.clearAndSetSemantics { } else Modifier),
+                    )
+                }
             }
         }
     }
@@ -132,35 +156,47 @@ fun HomeForegroundEngraving(
     modifier: Modifier = Modifier,
 ) {
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    var headlineWidth by remember(detail) { mutableFloatStateOf(0f) }
-    var supportingWidth by remember(detail) { mutableFloatStateOf(0f) }
-    var lastLineWidth by remember(detail) { mutableFloatStateOf(0f) }
+    var headlineWidth by remember(detail.headline) { mutableFloatStateOf(0f) }
+    var supportingWidth by remember(detail.supporting) { mutableFloatStateOf(0f) }
+    var lastLineWidth by remember(detail.supporting?.takeUnless(String::isBlank) ?: detail.headline) {
+        mutableFloatStateOf(0f)
+    }
+    fun foregroundEdge(): ClosedFloatingPointRange<Float>? {
+        val text = bounds ?: return null
+        val halfWidth = lastLineWidth / 2f
+        return if (halfWidth > 0f) {
+            scene?.foregroundSpan(page, text.center.x - halfWidth, text.center.x + halfWidth)
+        } else null
+    }
     Box(modifier.onGloballyPositioned { bounds = Rect(it.localToWindow(Offset.Zero), it.size.toSize()) }) {
         HomeCoverEngraving(
             detail = detail,
             modifier = Modifier.fillMaxWidth().graphicsLayer {
                 val offset = pageOffset()
-                val distance = abs(offset).coerceIn(0f, 1f)
+                // Each caption owns half the swipe. Keep it behind the terrain until
+                // its own reveal starts, rather than moving it upward while invisible.
+                val distance = (abs(offset) * 2f).coerceIn(0f, 1f)
                 val text = bounds
-                val halfLine = lastLineWidth / 2f
-                val edge = if (text != null && halfLine > 0f) {
-                    scene?.foregroundSpan(page, text.center.x - halfLine, text.center.x + halfLine)
-                } else null
+                val edge = foregroundEdge()
                 if (edge != null && text != null) {
-                    val gap = 4.dp.toPx()
-                    // On tight layouts, leave room for the greeting above and hero title below.
-                    val earliestTop = text.top - 32.dp.toPx()
+                    // Let the lower rim sit just inside the terrain at rest so
+                    // the mountain visibly passes in front of the engraving.
+                    val restingInset = 8.dp.toPx()
+                    // Keep clear of the hero below, but do not force the caption
+                    // down into the mountain on shorter covers or steep skylines.
                     val latestTop = (text.top + maxBottomFromTextTop.toPx() - text.height)
-                        .coerceAtLeast(earliestTop)
-                    val settledTop = (edge.start - gap - text.height).coerceIn(earliestTop, latestTop)
+                    val settledTop = (edge.start + restingInset - text.height).coerceAtMost(latestTop)
                     // Start the whole engraving behind the lowest part of the ridge it crosses.
                     // The foreground mask then reveals each letter as it clears that edge.
-                    val halfWidth = maxOf(halfLine, headlineWidth / 2f, supportingWidth / 2f)
+                    val halfWidth = maxOf(lastLineWidth, headlineWidth, supportingWidth) / 2f
                     val hiddenEdge = scene?.foregroundSpan(page, text.center.x - halfWidth, text.center.x + halfWidth)
                         ?.endInclusive ?: edge.endInclusive
-                    val hiddenTop = maxOf(hiddenEdge + gap, settledTop)
+                    val hiddenTop = maxOf(hiddenEdge + 4.dp.toPx(), settledTop)
                     translationX = 0f
-                    translationY = settledTop - text.top + (hiddenTop - settledTop) * distance * distance
+                    // Ease both ends of the reveal; the terrain, not a fade,
+                    // exposes the glyphs as they clear their own ridge.
+                    val concealed = distance * distance * (3f - 2f * distance)
+                    translationY = settledTop - text.top + (hiddenTop - settledTop) * concealed
                 } else {
                     translationX = -offset * 16.dp.toPx() * swipeDirection
                     translationY = abs(offset) * 8.dp.toPx()
@@ -169,7 +205,7 @@ fun HomeForegroundEngraving(
             onHeadlineWidth = { headlineWidth = it },
             onSupportingWidth = { supportingWidth = it },
             onLastLineWidth = { lastLineWidth = it },
-            drawOpacity = { opacity(pageOffset()) },
+            drawOpacity = { if (foregroundEdge() != null) 1f else opacity(pageOffset()) },
         )
     }
 }
@@ -197,7 +233,7 @@ fun HomeCoverEngraving(
                 fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
             maxLines = if (supporting == null) 2 else 1,
             minFontSize = 18.sp,
-            depth = .19f,
+            depth = .10f,
             drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
@@ -209,7 +245,7 @@ fun HomeCoverEngraving(
                     fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
                 maxLines = 1,
                 minFontSize = 15.sp,
-                depth = .15f,
+                depth = .08f,
                 drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
@@ -255,15 +291,21 @@ private fun EngravedLine(
                 onDrawWithContent { }
             } else {
                 val relief = ImageBitmap(size.width.roundToInt(), size.height.roundToInt())
-                val bevel = (glyphs.layoutInput.style.fontSize.toPx() * .09f)
-                    .coerceIn(1.1.dp.toPx(), 3.2.dp.toPx())
+                val bevel = (glyphs.layoutInput.style.fontSize.toPx() * .07f)
+                    .coerceIn(1.dp.toPx(), 2.4.dp.toPx())
                 val light = Offset(bevel * .55f, bevel * .84f)
                 CanvasDrawScope().draw(this, layoutDirection, Canvas(relief), size) {
                     drawText(glyphs, color = Color.Black, alpha = depth)
                     // A shifted knockout leaves only the inside edge of the glyph.
-                    drawInnerRim(glyphs, light, Color.Black, .25f)
-                    drawInnerRim(glyphs, light * .43f, Color.Black, .36f)
-                    drawInnerRim(glyphs, light * -.47f, Color.White, .43f)
+                    // Feather the inner shadow into the unchanged sky-colored face.
+                    // Keep the lower reflection subdued so it reads as a recess,
+                    // not the shiny bevel of raised metallic lettering.
+                    drawInnerRim(glyphs, light, Color.Black, .08f)
+                    drawInnerRim(glyphs, light * .75f, Color.Black, .12f)
+                    drawInnerRim(glyphs, light * .5f, Color.Black, .18f)
+                    drawInnerRim(glyphs, light * .25f, Color.Black, .24f)
+                    drawInnerRim(glyphs, light * -.85f, Color.White, .08f)
+                    drawInnerRim(glyphs, light * -.5f, Color.White, .28f)
                 }
                 // Rasterize the relief once per layout; during a swipe only its opacity changes.
                 onDrawWithContent {

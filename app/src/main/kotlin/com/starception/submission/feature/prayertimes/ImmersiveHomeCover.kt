@@ -29,8 +29,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -204,6 +207,7 @@ internal fun ImmersiveHomeCover(
     onScrollPositionChanged: (Float) -> Unit = {},
     skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     skyScene: HomeCoverSkyScene? = null,
+    qiblaCoordinates: Pair<Double, Double>? = null,
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -225,6 +229,11 @@ internal fun ImmersiveHomeCover(
         }.collect(onScrollPositionChanged)
     }
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
+    var coverVisible by remember { mutableStateOf(false) }
+    val liveQiblaHeading = rememberHomeQiblaHeading(
+        enabled = coverVisible && currentCover == 3 && qiblaCoordinates != null,
+        coordinates = qiblaCoordinates,
+    )
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     fun swipeLayer(page: Int) = Modifier
         .graphicsLayer {
@@ -234,11 +243,13 @@ internal fun ImmersiveHomeCover(
             alpha = homeCoverCopyOpacity(offset)
         }
         .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
-    BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .onVisibilityChanged(minDurationMs = 100, minFractionVisible = .2f) { coverVisible = it }
+        .clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .012f
         val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
         HomeCoverSkyEngravings(
-            information = skyInformation,
+            information = if (qiblaCoordinates != null) skyInformation.copy(qiblaHeading = liveQiblaHeading) else skyInformation,
             scene = skyScene,
             coverHeight = maxHeight,
             currentPage = currentCover,

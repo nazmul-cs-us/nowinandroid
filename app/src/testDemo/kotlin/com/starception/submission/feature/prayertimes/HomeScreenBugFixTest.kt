@@ -144,10 +144,31 @@ class HomeScreenBugFixTest {
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingTerrainMatteMatchesThePhotographedPrayerSummitAtSourceResolution() {
+        val directory = File("../core/images/src/commonMain/composeResources/drawable")
+        val photo = requireNotNull(BitmapFactory.decodeFile(File(directory, "home_cover_prayer_sunrise_lake.webp").path))
+        val foreground = requireNotNull(BitmapFactory.decodeFile(File(directory, "home_cover_prayer_sunrise_lake_foreground.webp").path))
+        try {
+            assertEquals("The matte must not be rescaled independently of its photograph", photo.width, foreground.width)
+            assertEquals(photo.height, foreground.height)
+            // Reviewed source-image landmarks, independent of the old sampled contour.
+            // These straddle the summit behind the word "at" in the reported screenshot.
+            listOf(Triple(256, 573, 588), Triple(512, 531, 545), Triple(768, 617, 632)).forEach { (x, skyY, rockY) ->
+                assertEquals("Sky must not occlude letters at source x=$x", 0, android.graphics.Color.alpha(foreground.getPixel(x, skyY)))
+                assertEquals("Real rock must fully occlude letters at source x=$x", 255, android.graphics.Color.alpha(foreground.getPixel(x, rockY)))
+            }
+        } finally {
+            photo.recycle()
+            foreground.recycle()
+        }
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
     @Test fun engravingIsClippedByTheArtworkSkylineWhileSwiping() {
         val page = mutableIntStateOf(0)
         val swipe = mutableFloatStateOf(0f)
         val showInk = mutableStateOf(true)
+        val incomingMask = mutableStateOf(false)
         val verticalOffset = mutableIntStateOf(0)
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -162,7 +183,8 @@ class HomeScreenBugFixTest {
                     if (showInk.value) {
                         // Solid ink makes the matte edge measurable without depending on a glyph.
                         Box(Modifier.fillMaxSize().offset { IntOffset(0, verticalOffset.intValue) }
-                            .homeCoverForeground(scene).background(Color.Magenta))
+                             .homeCoverForeground(scene, if (incomingMask.value) (page.intValue + 1) % 5 else page.intValue)
+                             .background(Color.Magenta))
                     }
                 }
             }
@@ -204,13 +226,20 @@ class HomeScreenBugFixTest {
         }
 
         compose.runOnIdle { swipe.floatValue = .5f }
+        var outgoingRidge = emptyList<Int>()
         sample { pixels ->
             val x = pixels.width / 2
-            val edge = silhouette(pixels)[x]
-            assertTrue("The nearer of the two foregrounds must clip the engraving during the swipe",
-                edge <= minOf(skylines[1][x], skylines[2][x]) + 8)
+            outgoingRidge = silhouette(pixels)
+            val edge = outgoingRidge[x]
+            assertEquals("The outgoing caption must follow only its own ridge", skylines[1][x].toFloat(), edge.toFloat(), 8f)
             assertEquals(ink, pixels.getPixel(x, edge - 3))
             assertNotEquals(ink, pixels.getPixel(x, edge + 3))
+        }
+        compose.runOnIdle { incomingMask.value = true }
+        sample { pixels ->
+            val incomingRidge = silhouette(pixels)
+            assertTrue("The incoming caption must have its own matte, not the intersection of both mountains",
+                incomingRidge.indices.any { incomingRidge[it] > outgoingRidge[it] + 4 })
         }
 
         compose.runOnIdle {
@@ -218,6 +247,7 @@ class HomeScreenBugFixTest {
             swipe.floatValue = 0f
             verticalOffset.intValue = 0
             showInk.value = false
+            incomingMask.value = false
         }
         sample { pixels ->
             listOf(.16f, .50f, .74f).forEach { fraction ->
@@ -234,7 +264,7 @@ class HomeScreenBugFixTest {
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
-    @Test fun everyEngravingRisesAndSettlesJustAboveItsOwnForeground() {
+    @Test fun everyEngravingRisesAndSettlesSlightlyInsideItsOwnForeground() {
         val page = mutableIntStateOf(0)
         val offset = mutableFloatStateOf(-.85f)
         val showMask = mutableStateOf(false)
@@ -261,9 +291,9 @@ class HomeScreenBugFixTest {
                         skyScene = scene,
                     )
                     if (showMask.value) {
-                        Box(Modifier.fillMaxSize().homeCoverForeground(scene).background(Color.Magenta))
+                        Box(Modifier.fillMaxSize().homeCoverForeground(scene, tile).background(Color.Magenta))
                     } else {
-                        Box(Modifier.fillMaxSize().homeCoverForeground(scene).padding(top = 84.dp)) {
+                        Box(Modifier.fillMaxSize().homeCoverForeground(scene, tile).padding(top = 84.dp)) {
                             HomeForegroundEngraving(
                                 detail = details[tile],
                                 scene = scene,
@@ -304,12 +334,14 @@ class HomeScreenBugFixTest {
             compose.onNodeWithTag("foreground-reveal").captureRoboImage(file.absolutePath,
                 roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
             val pixels = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
-            val highestEdge = (settled.left.value.toInt() until settled.right.value.toInt()).minOf { x ->
+            val left = settled.left.value.toInt()
+            val right = settled.right.value.toInt()
+            val highestEdge = (left until right).minOf { x ->
                 (0 until pixels.height).first { y -> pixels.getPixel(x, y) != android.graphics.Color.MAGENTA }
             }
             pixels.recycle()
             val gap = highestEdge - settled.bottom.value
-            assertTrue("Tile $index should end just above its foreground: gap=$gap", gap in 1f..7f)
+            assertTrue("Tile $index should tuck only its lower rim into the foreground: gap=$gap", gap in -10f..-5f)
         }
     }
 
@@ -358,8 +390,141 @@ class HomeScreenBugFixTest {
         val landscape = capture()
         compose.runOnIdle { drawText.value = true }
         assertArrayEquals("Even a wide headline must start fully hidden by the mountain", landscape, capture())
-        compose.runOnIdle { offset.floatValue = -.4f }
+        compose.runOnIdle { offset.floatValue = -.25f }
         assertFalse("The text should be visible as it rises from the ridge", landscape.contentEquals(capture()))
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingWaitsBehindTheRidgeUntilItsHalfOfTheSwipeThenRisesGently() {
+        val offset = mutableFloatStateOf(-.85f)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(360.dp, 720.dp)) {
+                    HomeCoverArtworkImages(lowerPage = 2, swipeProgress = 0f,
+                        useNightArtwork = false, skyScene = scene)
+                    HomeCoverSkyEngravings(
+                        information = HomeCoverSkyInformation(readingSurahName = "Al-Masad"),
+                        scene = scene,
+                        coverHeight = 720.dp,
+                        currentPage = 2,
+                        pageOffset = { page -> homeSwipePageOffset(2f + offset.floatValue, page) },
+                        opacity = ::homeCoverCopyOpacity,
+                        swipeDirection = 1f,
+                    )
+                }
+            }
+        }
+        val headline = compose.onNodeWithText("Start with ayah 1", useUnmergedTree = true)
+        fun top() = headline.getUnclippedBoundsInRoot().top.value
+        val hidden = top()
+        compose.runOnIdle { offset.floatValue = -.5f }
+        assertEquals("The incoming caption must not rise during the outgoing caption's half", hidden, top(), .5f)
+        compose.runOnIdle { offset.floatValue = -.25f }
+        val rising = top()
+        assertTrue("The caption must rise during its visible half", rising < hidden)
+        compose.runOnIdle { offset.floatValue = 0f }
+        val settled = top()
+        assertTrue("The caption must keep rising to its resting position", settled < rising)
+        compose.runOnIdle { offset.floatValue = -.25f }
+        assertEquals("Cancelling the swipe must retrace the same gentle reveal", rising, top(), .5f)
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingShowsOpaqueGlyphsAsItsOwnMountainRevealsThemDuringTheCrossfade() {
+        val position = mutableFloatStateOf(2.5f)
+        val applyMask = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(393.dp, 852.dp).testTag("complete-ridge-reveal")) {
+                    val lower = position.floatValue.toInt()
+                    HomeCoverArtworkImages(lowerPage = lower, swipeProgress = position.floatValue - lower,
+                        useNightArtwork = false, skyScene = scene)
+                    // A uniform surface isolates glyph opacity from the crossfading photos,
+                    // while keeping their real skyline geometry and different layout origins.
+                    Box(Modifier.fillMaxSize().background(Color.White))
+                    Box(Modifier.padding(top = 80.dp).size(393.dp, 588.dp)) {
+                        HomeCoverSkyEngravings(
+                            information = HomeCoverSkyInformation(qiblaBearing = 258.0),
+                            scene = if (applyMask.value) scene else null,
+                            coverHeight = 588.dp,
+                            currentPage = 3,
+                            pageOffset = { page -> homeSwipePageOffset(position.floatValue, page) },
+                            opacity = ::homeCoverCopyOpacity,
+                            swipeDirection = 1f,
+                        )
+                    }
+                }
+            }
+        }
+        val output = File("build/outputs/home-reveal-regression").apply { mkdirs() }
+        fun frame(name: String): IntArray {
+            val file = File(output, "$name.png")
+            compose.onNodeWithTag("complete-ridge-reveal").captureRoboImage(file.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+            return try {
+                IntArray(bitmap.width * bitmap.height).also {
+                    bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                }
+            } finally { bitmap.recycle() }
+        }
+        fun ink(pixels: IntArray) = pixels.count { android.graphics.Color.red(it) < 250 }
+        fun darkest(pixels: IntArray) = pixels.minOf { android.graphics.Color.red(it) }
+        val hidden = frame("hidden")
+        assertEquals("The caption starts completely behind its own ridge", 0, ink(hidden))
+        compose.runOnIdle { position.floatValue = 2.8f }
+        val rising = frame("rising")
+        assertTrue("The mountain must expose visible glyphs during the swipe", ink(rising) > 0)
+        compose.runOnIdle { position.floatValue = 3f }
+        val settled = frame("settled")
+        assertTrue("More of the caption must become visible as it rises", ink(settled) > ink(rising))
+        assertEquals("Visible glyphs must retain their opacity instead of fading above the ridge",
+            darkest(settled).toFloat(), darkest(rising).toFloat(), 4f)
+        compose.runOnIdle { applyMask.value = false }
+        val unmasked = frame("unmasked-reference")
+        val visibleInk = ink(settled).toFloat() / ink(unmasked)
+        assertTrue("Most of the caption must remain readable at rest: visible=$visibleInk", visibleInk >= .90f)
+        compose.runOnIdle { applyMask.value = true }
+        compose.runOnIdle { position.floatValue = 2.8f }
+        assertArrayEquals("Reversing the swipe must retrace the exact same reveal", rising, frame("reversed"))
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun engravingStaysAgainstTheRidgeWhenLiveTurningInstructionsChange() {
+        val heading = mutableStateOf(20.0)
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val scene = remember { HomeCoverSkyScene() }
+                Box(Modifier.size(360.dp, 720.dp)) {
+                    HomeCoverArtworkImages(lowerPage = 3, swipeProgress = 0f,
+                        useNightArtwork = false, skyScene = scene)
+                    HomeCoverSkyEngravings(
+                        information = HomeCoverSkyInformation(qiblaBearing = 258.0, qiblaHeading = heading.value),
+                        scene = scene, coverHeight = 720.dp, currentPage = 3,
+                        pageOffset = { page -> homeSwipePageOffset(3f, page) },
+                        opacity = ::homeCoverCopyOpacity, swipeDirection = 1f,
+                    )
+                }
+            }
+        }
+        val supporting = compose.onNodeWithText("Keep your phone flat", useUnmergedTree = true)
+        val restingBottom = supporting.getUnclippedBoundsInRoot().bottom.value
+        for (next in listOf(21.0, 22.0, 250.0, 258.0)) {
+            compose.runOnIdle { heading.value = next }
+            assertEquals("A new heading must not reset the unchanged supporting line's measured width",
+                restingBottom, supporting.getUnclippedBoundsInRoot().bottom.value, .5f)
+        }
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
@@ -610,7 +775,7 @@ class HomeScreenBugFixTest {
         assertTrue(applied)
     }
 
-    @Test fun dailyReflectionShowsASeparateRecommendationAlongsideTheAssignedQuranReading() {
+    @Test fun dailyReflectionShowsOnlyTheAssignedQuranReadingWhenAHadithIsAvailable() {
         val directory = temporary.newFolder("daily-reflection-home")
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext(): Context = this
@@ -632,20 +797,22 @@ class HomeScreenBugFixTest {
                 label = "Recitation", supportingText = excerpt),
             source, "hadith-100", "Sunan Abu Dawud", "Recitation", 1f,
         )
-        var opened: NowNudgeKnowledgeCandidate? = null
+        var opened = false
         compose.setContent {
             CompositionLocalProvider(LocalContext provides context) {
                 MaterialTheme {
                     HomeReflectionPrompt(
                         focusedPage = 2, readingSurahNumber = 99, translationLanguage = "bn",
-                        dailyReflectionCandidate = candidate, onOpenDailyReflection = { opened = it }, onClick = {},
+                        generatedInsights = mapOf(2 to candidate), onClick = { opened = true },
                     )
                 }
             }
         }
         compose.waitUntil(5000) { compose.onAllNodesWithText(ayah).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(excerpt).performClick()
-        compose.runOnIdle { assertEquals(candidate, opened) }
+        compose.onNodeWithText(excerpt).assertDoesNotExist()
+        compose.onNodeWithText("Sunan Abu Dawud").assertDoesNotExist()
+        compose.onNodeWithText(ayah).performClick()
+        compose.runOnIdle { assertTrue(opened) }
     }
 
     @Test fun bengaliSelectionReplacesCachedEnglishSourceTextOnHome() {
