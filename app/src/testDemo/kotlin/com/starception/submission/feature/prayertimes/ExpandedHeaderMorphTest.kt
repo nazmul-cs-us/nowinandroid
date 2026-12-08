@@ -14,9 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,6 +27,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
@@ -54,6 +60,9 @@ class ExpandedHeaderMorphTest {
         assertEquals(1f, expandedHeaderSwipeProgress(0f), 0f)
         assertEquals(0f, expandedHeaderSwipeProgress(.5f), 0f)
         assertEquals(0f, expandedHeaderSwipeProgress(-.5f), 0f)
+        assertEquals(1f, expandedHeaderLabelVisibility(0f), .001f)
+        assertEquals(0f, expandedHeaderLabelVisibility(.2f), .001f)
+        assertEquals(0f, expandedHeaderLabelVisibility(-.2f), .001f)
         for (step in 0..50) {
             val offset = step / 100f
             assertEquals(expandedHeaderSwipeProgress(offset), expandedHeaderSwipeProgress(-offset), 0f)
@@ -139,6 +148,47 @@ class ExpandedHeaderMorphTest {
         compose.onNodeWithContentDescription("Listen to daily Surah").assertIsNotEnabled()
         compose.runOnIdle { offset.floatValue = 0f }
         compose.onNodeWithContentDescription("Listen to daily Surah").assertIsEnabled().performClick()
+        assertEquals(2, plays)
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun hostedActionsStayStationaryAndAreNotDuplicatedInsideTheMovingPage() {
+        val offset = mutableFloatStateOf(0f)
+        var plays = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val action = remember { mutableStateOf<ExpandedHeaderAction?>(null) }
+                val register = remember { { value: ExpandedHeaderAction? -> action.value = value } }
+                Box(Modifier.size(393.dp, 720.dp)) {
+                    Box(Modifier.testTag("moving-page").graphicsLayer {
+                        translationX = -offset.floatValue * size.width
+                    }) {
+                        InsightPreviewCard(label = "Today's reading", title = "", compactProgress = 0f,
+                            backgroundPainterRes = Res.drawable.insight_quran_background,
+                            expansionProgress = 1f, isExpanded = true, fluidFullBleed = true,
+                            useEditorialExpandedLayout = true, readingSurahIndex = 0,
+                            onReadingPlayPause = { plays++ }, backgroundPageOffset = { offset.floatValue },
+                            onHeaderActionContent = register, onClick = {})
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).size(48.dp).testTag("fixed-header")) {
+                        action.value?.invoke()
+                    }
+                }
+            }
+        }
+        val description = hasContentDescription("Listen to daily Surah")
+        val fixed = compose.onNode(hasAnyAncestor(hasTestTag("fixed-header")) and description)
+        fixed.assertExists().performClick()
+        val settled = fixed.getUnclippedBoundsInRoot()
+        compose.onNode(hasAnyAncestor(hasTestTag("moving-page")) and description).assertDoesNotExist()
+        compose.runOnIdle { offset.floatValue = .3f }
+        assertEquals("The icon must not slide with its reader page", settled, fixed.getUnclippedBoundsInRoot())
+        fixed.assertIsNotEnabled()
+        compose.runOnIdle { offset.floatValue = 0f }
+        fixed.assertIsEnabled().performClick()
         assertEquals(2, plays)
     }
 

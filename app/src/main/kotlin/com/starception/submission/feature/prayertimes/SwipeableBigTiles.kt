@@ -1984,6 +1984,8 @@ internal fun SwipeableBigTiles(
             stripTopInWindowPx = it.positionInWindow().y
             onReaderBoundsChange(it.boundsInWindow())
         }) {
+            // Keep reader actions stationary while the pages beneath them swipe.
+            val hostedHeaderActions = remember { mutableStateMapOf<Int, ExpandedHeaderAction>() }
             val normalCardWidth = if (immersiveHome && edgeToEdgeArtwork) {
                 maxWidth
             } else if (immersiveHome) {
@@ -2093,7 +2095,16 @@ internal fun SwipeableBigTiles(
                         }
                     },
             ) { page ->
-                val logicalPage = page % insightPageCount
+                    val logicalPage = page % insightPageCount
+                    val reportHeaderAction = remember(logicalPage, immersiveHome, edgeToEdgeArtwork, expandedLogicalPage != null) {
+                        if (immersiveHome && edgeToEdgeArtwork && expandedLogicalPage != null) {
+                            { action: ExpandedHeaderAction? ->
+                                if (action == null) hostedHeaderActions.remove(logicalPage)
+                                else hostedHeaderActions[logicalPage] = action
+                                Unit
+                            }
+                        } else null
+                    }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2206,11 +2217,25 @@ internal fun SwipeableBigTiles(
                             },
                             isFocused = isFocused,
                             onHeaderActionTopInWindowPx = reportActionTop,
+                            onHeaderActionContent = reportHeaderAction,
+                            onReaderChromeHidden = reportChromeHidden,
                             backgroundPageOffset = {
                                 (pagerState.currentPage - page) +
                                     pagerState.currentPageOffsetFraction
                             },
                             timelineProgress = prayerWindowProgress(prayerTimes, currentTime),
+                            expandedLeadingContent = if (renderExpandedPayload && immersiveHome && edgeToEdgeArtwork) {
+                                {
+                                    ExpandedPrayerNowStage(
+                                        prayerTimes = prayerTimes,
+                                        currentTime = currentTime,
+                                        today = today,
+                                        displayName = ::getPrayerDisplayName,
+                                        displayTime = getPrayerTimeDisplay,
+                                        timelineProgress = prayerWindowProgress(prayerTimes, currentTime),
+                                    )
+                                }
+                            } else null,
                             directionalHintBearing = qiblaBearing,
                             deviceHeadingDegrees = liveQiblaHeading,
                             actionLabel = null,
@@ -2272,6 +2297,7 @@ internal fun SwipeableBigTiles(
                             },
                             isFocused = isFocused,
                             onHeaderActionTopInWindowPx = reportActionTop,
+                            onHeaderActionContent = reportHeaderAction,
                             onReaderChromeHidden = reportChromeHidden,
                             backgroundPageOffset = {
                                 (pagerState.currentPage - page) +
@@ -2395,6 +2421,7 @@ internal fun SwipeableBigTiles(
                             },
                             isFocused = isFocused,
                             onHeaderActionTopInWindowPx = reportActionTop,
+                            onHeaderActionContent = reportHeaderAction,
                             onReaderChromeHidden = reportChromeHidden,
                             backgroundPageOffset = {
                                 (pagerState.currentPage - page) +
@@ -2500,6 +2527,7 @@ internal fun SwipeableBigTiles(
                             },
                             isFocused = isFocused,
                             onHeaderActionTopInWindowPx = reportActionTop,
+                            onHeaderActionContent = reportHeaderAction,
                             onReaderChromeHidden = reportChromeHidden,
                             backgroundPageOffset = {
                                 (pagerState.currentPage - page) +
@@ -2581,6 +2609,7 @@ internal fun SwipeableBigTiles(
                             },
                             isFocused = isFocused,
                             onHeaderActionTopInWindowPx = reportActionTop,
+                            onHeaderActionContent = reportHeaderAction,
                             onReaderChromeHidden = reportChromeHidden,
                             backgroundPageOffset = {
                                 (pagerState.currentPage - page) +
@@ -2773,6 +2802,15 @@ internal fun SwipeableBigTiles(
                         .size(width = if (focusedReaderChromeHidden) 48.dp else 96.dp, height = 48.dp)
                         .zIndex(4f),
                 )
+                if (!focusedReaderChromeHidden) {
+                    hostedHeaderActions[pagerState.currentPage % insightPageCount]?.let { primaryAction ->
+                        Box(Modifier.align(Alignment.TopEnd)
+                            .padding(end = 60.dp, top = controlTopInset)
+                            .size(48.dp).zIndex(5f)) {
+                            primaryAction()
+                        }
+                    }
+                }
                 AppActionButton(
                     onClick = {
                         interactionEpoch++
@@ -3201,6 +3239,8 @@ private fun PrayerPosterInsightCard(
     longPressLabel: String,
     isFocused: Boolean,
     onHeaderActionTopInWindowPx: ((Float) -> Unit)? = null,
+    onHeaderActionContent: ((ExpandedHeaderAction?) -> Unit)? = null,
+    onReaderChromeHidden: ((Boolean) -> Unit)? = null,
     backgroundPageOffset: () -> Float,
     timelineProgress: Float?,
     directionalHintBearing: Int?,
@@ -3225,12 +3265,14 @@ private fun PrayerPosterInsightCard(
         ) == 1
     }
     val effectiveIsNight = isNight && !forceSunForTesting
+    val expandedSchedule = isExpanded && fluidFullBleed
     InsightPreviewCard(
+            useEditorialExpandedLayout = expandedSchedule,
             label = label,
-            title = title,
-            supportingText = supportingText,
-            statusText = statusText,
-            statusMetaText = statusMetaText,
+            title = if (expandedSchedule) "" else title,
+            supportingText = supportingText.takeUnless { expandedSchedule },
+            statusText = statusText.takeUnless { expandedSchedule },
+            statusMetaText = statusMetaText.takeUnless { expandedSchedule },
             weatherThresholds = weatherThresholds,
             backgroundPainterRes = if (useHomeArtwork) {
                 homeCoverArtwork(0, effectiveIsNight)
@@ -3272,8 +3314,10 @@ private fun PrayerPosterInsightCard(
             longPressLabel = longPressLabel,
             isFocused = isFocused,
             onHeaderActionTopInWindowPx = onHeaderActionTopInWindowPx,
+            onHeaderActionContent = onHeaderActionContent,
+            onReaderChromeHidden = onReaderChromeHidden,
             backgroundPageOffset = backgroundPageOffset,
-            timelineProgress = timelineProgress,
+            timelineProgress = timelineProgress.takeUnless { expandedSchedule },
             directionalHintBearing = directionalHintBearing,
             deviceHeadingDegrees = deviceHeadingDegrees,
             actionLabel = actionLabel,
@@ -3283,7 +3327,7 @@ private fun PrayerPosterInsightCard(
             onCompactContentHeightChange = onCompactContentHeightChange,
             expandedLeadingContent = expandedLeadingContent,
             expandedContentHorizontalBleed = expandedContentHorizontalBleed,
-            disableCardGesturesWhenExpanded = disableCardGesturesWhenExpanded,
+            disableCardGesturesWhenExpanded = disableCardGesturesWhenExpanded || expandedSchedule,
         )
 }
 
@@ -3350,6 +3394,7 @@ internal fun InsightPreviewCard(
     isFocused: Boolean = false,
     onHeaderActionTopInWindowPx: ((Float) -> Unit)? = null,
     onReaderChromeHidden: ((Boolean) -> Unit)? = null,
+    onHeaderActionContent: ((ExpandedHeaderAction?) -> Unit)? = null,
     backgroundPageOffset: () -> Float = { 0f },
     supportingText: String? = null,
     statusText: String? = null,
@@ -4142,6 +4187,11 @@ internal fun InsightPreviewCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        if (onHeaderActionContent != null) {
+                            alpha = expandedHeaderLabelVisibility(backgroundPageOffset())
+                        }
+                    }
                     .onSizeChanged { headerRowHeight = with(density) { it.height.toDp() } }
                     .padding(
                         start = tagInset,
@@ -4241,6 +4291,7 @@ internal fun InsightPreviewCard(
                             }
                         }
 
+                        val readerAction: ExpandedHeaderAction = {
                         if (readingSurahIndex != null && onReadingPlayPause != null) {
                             val isCurrentReading = readingPlayback.surahIndex == readingSurahIndex
                             AppActionButton(
@@ -4344,6 +4395,18 @@ internal fun InsightPreviewCard(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+                        }
+                        val latestReaderAction by rememberUpdatedState(readerAction)
+                        val hostedAction = remember { movableContentOf { latestReaderAction() } }
+                        DisposableEffect(onHeaderActionContent, hostedAction) {
+                            onHeaderActionContent?.invoke(hostedAction)
+                            onDispose { onHeaderActionContent?.invoke(null) }
+                        }
+                        if (onHeaderActionContent != null) {
+                            Spacer(Modifier.size(48.dp))
+                        } else {
+                            readerAction()
                         }
                     }
                 }
