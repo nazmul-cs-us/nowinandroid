@@ -267,7 +267,7 @@ class ImmersiveHomeCoverTest {
     @Test fun eachCoverShowsADistinctEngravingAboveItsOriginalCopy() {
         compose.setContent { CoverTestScene(dark = true, onOpen = {}) }
         val fixture = listOf(
-            Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Asr in 1h 41m"),
+            Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Asr · 3:12 PM"),
             Triple("TODAY'S SALAH", "Read a narration for this prayer", "Prayer is light."),
             Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Resume at ayah 3"),
             Triple("QIBLA DIRECTION", "Live compass toward Makkah", "Face west"),
@@ -276,8 +276,7 @@ class ImmersiveHomeCoverTest {
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         val midpoint = (viewport.top + viewport.bottom) / 2
         val insideCover = hasAnyAncestor(hasTestTag("home-cover-fixture"))
-        val followingFacts = listOf("Asr starts at 3:12 PM", null, "6 of 110 ayahs reached",
-            "Open compass to align", "Open a source-backed reading")
+        val followingFacts = listOf("Next prayer", null, "6 of 110 ayahs reached", "Open compass to align", null)
         fixture.forEachIndexed { index, (label, detail, fact) ->
             compose.onNodeWithContentDescription("Show insight ${index + 1} of 5").performClick()
             val engraving = compose.onNode(insideCover and hasText(fact), useUnmergedTree = true)
@@ -293,6 +292,15 @@ class ImmersiveHomeCoverTest {
             assertTrue("$label preview must be visible in the upper half", engraving.bottom < midpoint)
             assertTrue("$label must stay with the lower copy", tileLabel.top > midpoint && tileLabel.bottom < information.top)
         }
+    }
+
+    @Test fun readingWithoutHistoryShowsASourceVerseInsteadOfAnInstruction() {
+        compose.setContent { CoverTestScene(dark = true, readingHasProgress = false, onOpen = {}) }
+        compose.onNodeWithContentDescription("Show insight 3 of 5").performClick()
+        compose.onNodeWithText("The Sovereign of mankind,").assertExists()
+        compose.onNodeWithText("Quran 114:2").assertExists()
+        compose.onNodeWithText("Start with ayah 1").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("src/testDemo/screenshots/immersive_home_reading_source_insight.png")
     }
 
     @Test fun everySwipedCoverKeepsItsPortraitSubjectVisible() {
@@ -474,6 +482,7 @@ private fun CoverTestScene(
     useNightArtwork: Boolean = dark,
     onOpen: (Int) -> Unit,
     onScrollPositionChanged: (Float) -> Unit = {},
+    readingHasProgress: Boolean = true,
 ) {
     CompositionLocalProvider(LocalInspectionMode provides true) {
         org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
@@ -499,15 +508,18 @@ private fun CoverTestScene(
                         nextPrayerName = "Asr",
                         nextPrayerCountdown = "1h 41m",
                         currentPrayerName = "Fajr",
-                        readingSurahName = "Al-Kahf",
-                        readingSurahNumber = 18,
+                        readingSurahName = if (readingHasProgress) "Al-Kahf" else "An-Nas",
+                        readingSurahNumber = if (readingHasProgress) 18 else 114,
                          skyInformation = HomeCoverSkyInformation(
+                             nextPrayerName = "Asr",
+                             nextPrayerClock = "3:12 PM",
                              prayerCountdown = "Asr in 1h 41m",
                              salahTeaching = "Prayer is light.",
-                             readingSurahName = "Al-Kahf",
-                             readingResumeAyah = 3,
-                             readingFurthestAyah = 6,
-                             readingTotalAyahs = 110,
+                             readingSurahName = if (readingHasProgress) "Al-Kahf" else "An-Nas",
+                             readingResumeAyah = 3.takeIf { readingHasProgress },
+                             readingFurthestAyah = 6.takeIf { readingHasProgress },
+                             readingTotalAyahs = 110.takeIf { readingHasProgress },
+                             readingInsight = HomeCoverSkyDetail("The Sovereign of mankind,", "Quran 114:2", headlineMaxLines = 2),
                             prayerTime = "Fajr began at 5:27 AM",
                             nextPrayerTime = "Asr starts at 3:12 PM",
                             completedPrayers = 2,

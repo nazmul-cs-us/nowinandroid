@@ -344,6 +344,8 @@ fun PrayerTimesScreen(
     }
     val suggestedReading = HomePageReflections.cards[4]
     val coverSkyInformation = HomeCoverSkyInformation(
+        nextPrayerName = day.nextPrayer?.let { if (it == "Dhuhr" && day.isFriday) "Jumu'ah" else it },
+        nextPrayerClock = day.slots.firstOrNull { it.name == day.nextPrayer }?.display,
         prayerCountdown = day.nextPrayer?.let {
             val name = if (it == "Dhuhr" && day.isFriday) "Jumu'ah" else it
             "$name in ${day.countdown}"

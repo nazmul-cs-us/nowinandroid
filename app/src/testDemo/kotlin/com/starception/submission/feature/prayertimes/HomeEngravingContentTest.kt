@@ -17,7 +17,10 @@ class HomeEngravingContentTest {
     @Test fun prayerPrioritizesTheUpcomingCountdown() {
         val detail = HomeCoverSkyInformation(prayerTime = "Asr began at 3:09 PM",
             nextPrayerTime = "Maghrib starts at 5:29 PM", prayerCountdown = "Maghrib in 42m").detailFor(0)
-        assertEquals(HomeCoverSkyDetail("Maghrib in 42m", "Maghrib starts at 5:29 PM"), detail)
+        assertEquals(HomeCoverSkyDetail("Maghrib starts at 5:29 PM"), detail)
+        assertEquals(HomeCoverSkyDetail("Maghrib · 5:29 PM", "Next prayer"),
+            HomeCoverSkyInformation(nextPrayerName = "Maghrib", nextPrayerClock = "5:29 PM",
+                prayerCountdown = "Maghrib in 42m").detailFor(0))
     }
 
     @Test fun aShortTeachingIsCopiedFromTheSourceInsteadOfInvented() {
@@ -47,14 +50,25 @@ class HomeEngravingContentTest {
     }
 
     @Test fun readingWithoutHistoryDoesNotInventProgress() {
-        assertEquals(HomeCoverSkyDetail("Start with ayah 1", "Al-Falaq"),
-            HomeCoverSkyInformation(readingSurahName = "Al-Falaq").detailFor(2))
+        val verse = HomeCoverSkyDetail("The Sovereign of mankind,", "Quran 114:2", headlineMaxLines = 2)
+        assertEquals(verse, HomeCoverSkyInformation(readingSurahName = "An-Nas", readingInsight = verse).detailFor(2))
+        assertNull("No generic instruction when the source is unavailable",
+            HomeCoverSkyInformation(readingSurahName = "An-Nas").detailFor(2))
     }
 
     @Test fun corruptReadingPositionsAreNotPresentedAsRealProgress() {
-        assertEquals(HomeCoverSkyDetail("Start with ayah 1", "Al-Falaq"),
-            HomeCoverSkyInformation(readingSurahName = "Al-Falaq", readingResumeAyah = 20,
-                readingFurthestAyah = 20, readingTotalAyahs = 5).detailFor(2))
+        assertNull(HomeCoverSkyInformation(readingSurahName = "Al-Falaq", readingResumeAyah = 20,
+            readingFurthestAyah = 20, readingTotalAyahs = 5).detailFor(2))
+    }
+
+    @Test fun rawCollectionTopicsAreNotPresentedAsTeachings() {
+        assertNull(homeEngravingHeading(candidate("A source sentence.").copy(topic = "Prayer at Night (Tahajjud)")))
+        val prepared = candidate("A source sentence.").copy(modelGenerated = true)
+        assertNull(homeEngravingHeading(prepared.copy(topic = prepared.nudge.label)))
+        assertNull(homeEngravingHeading(prepared.copy(nudge = prepared.nudge.copy(label = "Which prayer is mentioned?"))))
+        assertEquals("A teaching", homeEngravingHeading(prepared))
+        assertNull(HomeCoverSkyInformation().detailFor(1))
+        assertNull(HomeCoverSkyInformation(suggestionSource = "Quran 27:3").detailFor(4))
     }
 
     @Test fun qiblaUsesTheShortestTurnAcrossNorthInBothDirections() {

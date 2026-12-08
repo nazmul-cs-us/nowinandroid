@@ -66,21 +66,24 @@ data class HomeCoverSkyInformation(
     val readingTotalAyahs: Int? = null,
     val qiblaHeading: Double? = null,
     val suggestionTeaching: String? = null,
+    val readingInsight: HomeCoverSkyDetail? = null,
+    val nextPrayerName: String? = null,
+    val nextPrayerClock: String? = null,
 ) {
     fun detailFor(page: Int): HomeCoverSkyDetail? = when (page) {
-        0 -> (prayerCountdown ?: nextPrayerTime ?: prayerTime)?.let { headline ->
-            HomeCoverSkyDetail(headline, nextPrayerTime.takeUnless { it == headline })
-        }
+        0 -> if (!nextPrayerName.isNullOrBlank() && !nextPrayerClock.isNullOrBlank()) {
+            HomeCoverSkyDetail("$nextPrayerName · $nextPrayerClock", "Next prayer")
+        } else (nextPrayerTime ?: prayerCountdown ?: prayerTime)?.let { HomeCoverSkyDetail(it) }
         1 -> salahTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
-            ?: HomeCoverSkyDetail(salahTopic?.takeIf(String::isNotBlank) ?: "Pause for a teaching", "A Hadith for this prayer")
+            ?: salahTopic?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
         2 -> readingSurahName?.takeIf(String::isNotBlank)?.let { name ->
             val total = readingTotalAyahs?.takeIf { it > 0 }
             val resume = readingResumeAyah?.takeIf { it > 0 && (total == null || it <= total) }
             val reached = readingFurthestAyah?.takeIf { it > 0 && total != null && it <= total }
-            HomeCoverSkyDetail(
-                if (resume != null) "Resume at ayah $resume" else "Start with ayah 1",
+            if (resume != null) HomeCoverSkyDetail(
+                "Resume at ayah $resume",
                 if (reached != null) "$reached of $total ayahs reached" else name,
-            )
+            ) else readingInsight
         }
         3 -> qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
             val heading = qiblaHeading?.takeIf(Double::isFinite)
@@ -98,14 +101,13 @@ data class HomeCoverSkyInformation(
         } ?: HomeCoverSkyDetail("Enable location", "Find your Qibla direction")
         4 -> {
             suggestionTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
-                ?: HomeCoverSkyDetail(suggestionTopic?.takeIf(String::isNotBlank) ?: "Make time for reflection",
-                    "Open a source-backed reading")
+                ?: suggestionTopic?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
         }
         else -> null
     }
 }
 
-data class HomeCoverSkyDetail(val headline: String, val supporting: String? = null)
+data class HomeCoverSkyDetail(val headline: String, val supporting: String? = null, val headlineMaxLines: Int? = null)
 
 /** Lay out the engravings independently of the pager so both tiles can draw during a swipe. */
 @Composable
@@ -231,7 +233,7 @@ fun HomeCoverEngraving(
             detail.headline,
             TextStyle(fontFamily = fontFamily, fontSize = 32.sp, lineHeight = 37.sp,
                 fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
-            maxLines = if (supporting == null) 2 else 1,
+            maxLines = detail.headlineMaxLines?.coerceIn(1, 2) ?: if (supporting == null) 2 else 1,
             minFontSize = 18.sp,
             depth = .10f,
             drawOpacity = drawOpacity,

@@ -163,6 +163,28 @@ class HomeScreenBugFixTest {
         }
     }
 
+    @Test fun engravingReadingUsesAnExactWholeVerseWithItsOwnCitation() {
+        val directory = temporary.newFolder("engraving-source")
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir() = directory
+        }
+        val file = File(directory, "cdn_assets/databases/quran/quran_en.db")
+        file.parentFile!!.mkdirs()
+        val verse = "The Sovereign of mankind,"
+        SQLiteDatabase.openOrCreateDatabase(file, null).use {
+            it.execSQL("CREATE TABLE surahs (id INTEGER, number INTEGER)")
+            it.execSQL("CREATE TABLE ayahs (surah_id INTEGER, number_in_surah INTEGER, text TEXT)")
+            it.execSQL("INSERT INTO surahs VALUES (1,114)")
+            it.execSQL("INSERT INTO ayahs VALUES (1,1,?)", arrayOf("A long source verse that must not be cut into an invented shortened quotation. ".repeat(3)))
+            it.execSQL("INSERT INTO ayahs VALUES (1,2,?)", arrayOf(verse))
+        }
+        assertEquals(HomeCoverSkyDetail(verse, "Quran 114:2", headlineMaxLines = 2),
+            loadHomeReadingEngraving(context, 114, "en"))
+        assertNull("Do not replace a missing source with a meaningless instruction",
+            loadHomeReadingEngraving(context, 113, "en"))
+    }
+
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
     @Test fun engravingIsClippedByTheArtworkSkylineWhileSwiping() {
         val page = mutableIntStateOf(0)
@@ -407,7 +429,8 @@ class HomeScreenBugFixTest {
                     HomeCoverArtworkImages(lowerPage = 2, swipeProgress = 0f,
                         useNightArtwork = false, skyScene = scene)
                     HomeCoverSkyEngravings(
-                        information = HomeCoverSkyInformation(readingSurahName = "Al-Masad"),
+                        information = HomeCoverSkyInformation(readingSurahName = "An-Nas",
+                            readingInsight = HomeCoverSkyDetail("The Lord of mankind", "Quran 114:1", headlineMaxLines = 2)),
                         scene = scene,
                         coverHeight = 720.dp,
                         currentPage = 2,
@@ -418,7 +441,7 @@ class HomeScreenBugFixTest {
                 }
             }
         }
-        val headline = compose.onNodeWithText("Start with ayah 1", useUnmergedTree = true)
+        val headline = compose.onNodeWithText("The Lord of mankind", useUnmergedTree = true)
         fun top() = headline.getUnclippedBoundsInRoot().top.value
         val hidden = top()
         compose.runOnIdle { offset.floatValue = -.5f }

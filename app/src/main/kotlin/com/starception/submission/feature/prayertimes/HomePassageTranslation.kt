@@ -191,7 +191,7 @@ internal fun homeTranslationReference(target: NowNudgeKnowledgeTarget, reference
     return quranPreviewReference(target.surahNumber, target.ayahNumber.toString(), language)
 }
 
-private fun quranPreviewReference(surah: Int, ayahs: String, language: String): String {
+internal fun quranPreviewReference(surah: Int, ayahs: String, language: String): String {
     if (language != "bn") return "Quran $surah:$ayahs"
     return "কুরআন $surah:$ayahs".toBengaliReferenceDigits()
 }

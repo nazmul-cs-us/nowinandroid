@@ -2,6 +2,50 @@ package com.starception.submission.feature.prayertimes
 
 import java.text.BreakIterator
 import java.util.Locale
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import com.starception.submission.core.qurandatabase.readLocalQuranVerses
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Only use a prepared, source-grounded heading, never a collection/chapter category. */
+internal fun homeEngravingHeading(candidate: NowNudgeKnowledgeCandidate?): String? {
+    if (candidate?.modelGenerated != true) return null
+    return candidate.nudge.label.trim().takeIf {
+        it.length in 6..64 && !it.contains('\n') && !it.endsWith('?') &&
+            !it.equals(candidate.topic.trim(), ignoreCase = true) &&
+            !it.equals(candidate.collection.trim(), ignoreCase = true)
+    }
+}
+
+@Composable
+internal fun rememberHomeReadingEngraving(surah: Int, language: String, isScrolling: () -> Boolean): HomeCoverSkyDetail? =
+    key(surah, language) {
+        val context = LocalContext.current.applicationContext
+        val latestScrolling by rememberUpdatedState(isScrolling)
+        val detail by produceState<HomeCoverSkyDetail?>(null, context) {
+            val source = withContext(Dispatchers.IO) { loadHomeReadingEngraving(context, surah, language) }
+            awaitHomeLayoutIdle(latestScrolling)
+            value = source
+        }
+        detail
+    }
+
+internal fun loadHomeReadingEngraving(context: Context, surah: Int, language: String): HomeCoverSkyDetail? {
+    for (code in listOf(language, "en").distinct()) {
+        val verse = readLocalQuranVerses(context, code, surah, 1..4).entries
+            .firstOrNull { it.value.length in 6..72 } ?: continue
+        val citation = quranPreviewReference(surah, verse.key.toString(), code) +
+            if (code == language) "" else " · English"
+        return HomeCoverSkyDetail(verse.value, citation, headlineMaxLines = 2)
+    }
+    return null
+}
 
 /** Show a complete, short source sentence, never an invented summary or a cut-off condition. */
 internal fun homeEngravingTeaching(candidate: NowNudgeKnowledgeCandidate?): String? {

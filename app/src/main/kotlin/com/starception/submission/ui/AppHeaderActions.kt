@@ -174,12 +174,14 @@ internal fun AppActionSurround(
     modifier: Modifier = Modifier,
     paired: Boolean = true,
     separationFraction: Float = 1f,
+    separationFractionProvider: (() -> Float)? = null,
 ) {
     // Engrave the surround into the underlying surface using inset light/shadow.
     // Share the buttons' bounds so the circular lobes stay concentric with them.
     Box(
         modifier.drawWithCache {
-            val path = if (paired) pairedActionPath(size.width, size.height, separationFraction) else Path().apply {
+            val path = if (paired) pairedActionPath(size.width, size.height,
+                separationFractionProvider?.invoke() ?: separationFraction) else Path().apply {
                 addOval(Rect(0f, 0f, size.width, size.height))
             }
             val surface = Brush.linearGradient(

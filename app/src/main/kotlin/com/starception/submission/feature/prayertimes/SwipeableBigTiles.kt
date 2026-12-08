@@ -313,6 +313,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -322,6 +323,7 @@ import com.starception.submission.core.images.resources.Res as ImageRes
 import com.starception.submission.ui.VoiceNudgeSparkles
 import com.starception.submission.ui.AppActionButton
 import com.starception.submission.ui.AppActionSurround
+import com.starception.submission.ui.HeaderActionIcon
 import com.starception.submission.ui.HomeHeaderGreeting
 import kotlinx.datetime.LocalDate as KotlinLocalDate
 import org.jetbrains.compose.resources.painterResource as composePainterResource
@@ -2762,6 +2764,9 @@ internal fun SwipeableBigTiles(
                     onDarkArtwork = true,
                     paired = !focusedReaderChromeHidden,
                     separationFraction = closeMorphProgress,
+                    separationFractionProvider = {
+                        closeMorphProgress * expandedHeaderSwipeProgress(pagerState.currentPageOffsetFraction)
+                    },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 12.dp, top = controlTopInset)
@@ -2774,13 +2779,16 @@ internal fun SwipeableBigTiles(
                         setExpansionExtent(0f)
                     },
                     showSurround = false,
+                    enabled = !pagerState.isScrollInProgress,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(start = 12.dp, end = 12.dp, top = controlTopInset, bottom = 12.dp)
                         // Start over the action immediately to the left, then
                         // travel one control slot into the close position.
                         .graphicsLayer {
-                            translationX = -48.dp.toPx() * (1f - closeMorphProgress)
+                            val swipeMorph = if (focusedReaderChromeHidden) 1f else
+                                expandedHeaderSwipeProgress(pagerState.currentPageOffsetFraction)
+                            translationX = -48.dp.toPx() * (1f - closeMorphProgress * swipeMorph)
                             alpha = (closeMorphProgress * 3f).coerceIn(0f, 1f)
                         }
                         .zIndex(4f),
@@ -2800,10 +2808,11 @@ internal fun SwipeableBigTiles(
                                     rotationZ = -30f * closeMorphProgress
                                 },
                         )
-                        Icon(
+                        HeaderActionIcon(
                             imageVector = Icons.Default.Clear,
                             contentDescription = null,
                             tint = Color.White,
+                            morphProgress = { expandedHeaderSwipeProgress(pagerState.currentPageOffsetFraction) },
                             modifier = Modifier
                                 .size(18.dp)
                                 .graphicsLayer {
@@ -3540,6 +3549,12 @@ internal fun InsightPreviewCard(
                 (11f - (5f * compactProgress) + (3f * expansionProgress)).dp
             val actionPlacement = if (fluidFullBleed) insightActionPlacementProgress(expansionProgress) else 0f
             val sharedActionSurround = fluidFullBleed && insightActionSeparationProgress(expansionProgress) > 0f
+            val actionMorphProgress = {
+                if (sharedActionSurround) expandedHeaderSwipeProgress(backgroundPageOffset()) else 1f
+            }
+            val headerActionsSettled by remember(backgroundPageOffset, sharedActionSurround) {
+                derivedStateOf { !sharedActionSurround || abs(backgroundPageOffset()) < .001f }
+            }
             val tagTopInset = if (fluidFullBleed) {
                 val expandedInset = immersiveInsightControlTopInset(cardTopInWindowPx)
                 lerp(tagInset.value, expandedInset.value, actionPlacement).dp
@@ -4235,6 +4250,7 @@ internal fun InsightPreviewCard(
                                     onReadingPlayPause
                                 },
                                 showSurround = !sharedActionSurround,
+                                enabled = headerActionsSettled,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     when {
@@ -4256,28 +4272,31 @@ internal fun InsightPreviewCard(
                                         }
 
                                         readingPlayback.error != null && isCurrentReading -> {
-                                            Icon(
+                                            HeaderActionIcon(
                                                 imageVector = Icons.Default.Refresh,
                                                 contentDescription = "Retry daily Surah audio",
                                                 tint = Color.White,
+                                                morphProgress = actionMorphProgress,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
 
                                         readingPlayback.isPlaying && isCurrentReading -> {
-                                            Icon(
+                                            HeaderActionIcon(
                                                 imageVector = Icons.Default.Pause,
                                                 contentDescription = "Pause daily Surah",
                                                 tint = Color.White,
+                                                morphProgress = actionMorphProgress,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
 
                                         else -> {
-                                            Icon(
+                                            HeaderActionIcon(
                                                 imageVector = Icons.Default.PlayArrow,
                                                 contentDescription = "Listen to daily Surah",
                                                 tint = Color.White,
+                                                morphProgress = actionMorphProgress,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -4290,9 +4309,10 @@ internal fun InsightPreviewCard(
                             AppActionButton(
                                 onClick = onClick ?: {},
                                 showSurround = !sharedActionSurround,
+                                enabled = headerActionsSettled,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
+                                    HeaderActionIcon(
                                         imageVector = Icons.Default.Navigation,
                                         contentDescription = if (deviceHeadingDegrees != null) {
                                             "Live Qibla direction"
@@ -4300,6 +4320,7 @@ internal fun InsightPreviewCard(
                                             "Bearing $directionalHintBearing degrees from north"
                                         },
                                         tint = Color.White,
+                                        morphProgress = actionMorphProgress,
                                         modifier = Modifier
                                             .size(18.dp)
                                             .rotate(animatedDirectionalRotation),
@@ -4313,11 +4334,13 @@ internal fun InsightPreviewCard(
                             AppActionButton(
                                 onClick = onClick,
                                 showSurround = !sharedActionSurround,
+                                enabled = headerActionsSettled,
                             ) {
-                                Icon(
+                                HeaderActionIcon(
                                     imageVector = actionIcon ?: Icons.Default.ChevronRight,
                                     contentDescription = actionDescription ?: actionLabel ?: label,
                                     tint = Color.White,
+                                    morphProgress = actionMorphProgress,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }

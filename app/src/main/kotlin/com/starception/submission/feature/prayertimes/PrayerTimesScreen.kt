@@ -3479,6 +3479,9 @@ fun PrayerTimesScreen(
                 val coverResumeAyah = coverReadingProgress?.let { progress ->
                     progress.lastAyahIndex.takeIf { it in 1..progress.totalAyahs }
                 }
+                val coverReadingInsight = rememberHomeReadingEngraving(
+                    coverReading.number, homeTranslationLanguage, homeIsScrolling,
+                )
                 val coverNextPrayer = PrayerTimeHelpers.getNextPrayer(currentTime, prayerTimes)
                 val coverCurrentPrayerName = coverCurrentPrayer?.name?.let(::getPrayerDisplayName).orEmpty()
                 val coverNextPrayerName = coverNextPrayer?.first?.let(::getPrayerDisplayName).orEmpty()
@@ -4334,11 +4337,16 @@ fun PrayerTimesScreen(
                                                      skyScene = coverSkyScene,
                                                      qiblaCoordinates = coverLocation?.let { it.latitude to it.longitude },
                                                      skyInformation = HomeCoverSkyInformation(
+                                                         nextPrayerName = coverNextPrayerName.takeIf { coverNextPrayer != null },
+                                                         nextPrayerClock = coverNextPrayer?.let {
+                                                             PrayerTimeHelpers.getPrayerTimeDisplay(it.first, prayerTimes)
+                                                         },
                                                          prayerCountdown = coverNextPrayer?.let {
                                                              "$coverNextPrayerName in ${PrayerTimeHelpers.getTimeUntilNextPrayer(currentTime, prayerTimes)}"
                                                          },
                                                          salahTeaching = homeEngravingTeaching(salahReading),
-                                                         salahTopic = salahReading?.topic?.takeIf(String::isNotBlank),
+                                                         salahTopic = homeEngravingHeading(salahReading),
+                                                         readingInsight = coverReadingInsight,
                                                          readingSurahName = coverReading.nameEnglish,
                                                          readingResumeAyah = coverResumeAyah,
                                                          readingFurthestAyah = coverReadingProgress?.maxAyahReached,
@@ -4362,7 +4370,7 @@ fun PrayerTimesScreen(
                                                             (candidate.target as? NowNudgeKnowledgeTarget.Hadith)?.collectionName
                                                                 ?: homeReflectionSourceLabel(candidate)
                                                         },
-                                                        suggestionTopic = suggestedReading?.topic?.takeIf(String::isNotBlank),
+                                                         suggestionTopic = homeEngravingHeading(suggestedReading),
                                                         readingTime = latestExpandedKnowledgeContext.homeReadingTime,
                                                     ),
                                                      onOpen = { page ->
