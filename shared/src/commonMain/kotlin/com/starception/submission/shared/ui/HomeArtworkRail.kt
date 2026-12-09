@@ -1,5 +1,10 @@
 package com.starception.submission.shared.ui
 
+import com.starception.submission.feature.prayertimes.homeSwipeTextOpacity
+import com.starception.submission.feature.prayertimes.homeReflectionBodyHeight
+import com.starception.submission.feature.prayertimes.rememberHomeTextPosition
+import androidx.compose.runtime.SideEffect
+
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.Orientation
@@ -246,11 +251,13 @@ internal fun HomeReflectionPrompt(
     generatedInsights: Map<Int, HomeReflectionEvidence> = emptyMap(),
     onSwipePage: (Int) -> Unit = {},
     readingSurahNumber: Int = 0,
+    onCoverHeightMeasured: (Int) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
+    val textPosition by rememberHomeTextPosition { scrollPosition }
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val dragThreshold = with(density) { 32.dp.toPx() }
@@ -268,8 +275,20 @@ internal fun HomeReflectionPrompt(
         ),
         label = "homeExploreDividerArrow",
     )
+    val heights = remember { mutableStateMapOf<Int, Int>() }
+    val contentHeight = homeReflectionBodyHeight(textPosition, heights)
+    val envelopeHeight = heights.values.maxOrNull()
+    val bottomPadding = 16.dp
+    val sectionSpacing = 2.dp
+    var measuredHeaderHeight by remember { mutableStateOf<Int?>(null) }
+    SideEffect {
+        val header = measuredHeaderHeight
+        if (header != null && envelopeHeight != null) onCoverHeightMeasured(
+            header + envelopeHeight + with(density) { bottomPadding.roundToPx() + sectionSpacing.roundToPx() },
+        )
+    }
     Column(
-        modifier = modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("homeReflectionSwipeArea")
+        modifier = modifier.fillMaxWidth().padding(bottom = bottomPadding).testTag("homeReflectionSwipeArea")
             .draggable(state = dragState, orientation = Orientation.Horizontal, enabled = !exploreExpanded,
                 onDragStarted = { dragDistance = 0f },
                 onDragStopped = { velocity ->
@@ -279,9 +298,9 @@ internal fun HomeReflectionPrompt(
                 }),
         // The arrow is tucked just below the cover's page marks. Give the
         // following reflection the same clear space below the arrow.
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(sectionSpacing),
     ) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { measuredHeaderHeight = it.height }) {
             Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { HomeSectionDivider(ink) }
             // The panel starts at the divider's center, directly beneath its arrow.
             // As it grows it replaces the line rather than appearing below the reflection.
@@ -308,19 +327,10 @@ internal fun HomeReflectionPrompt(
                 }
             }
         }
-        // Retain all scenes/translations, but reserve space only for the settled page.
-        // Freeze the selected measurement during a gesture, then fit it smoothly afterward.
-        val position = ((scrollPosition % 5f) + 5f) % 5f
-        val heights = remember { mutableStateMapOf<Int, Int>() }
-        var layoutPage by remember { mutableIntStateOf(focusedPage) }
-        LaunchedEffect(position, focusedPage) {
-            if (abs(homeSwipePageOffset(position, focusedPage)) < .001f) layoutPage = focusedPage
-        }
-        val activeHeight = heights[layoutPage]
-        val heightModifier = if (activeHeight != null) {
-            val fittedHeight by animateDpAsState(with(LocalDensity.current) { activeHeight.toDp() },
-                animationSpec = tween(320, easing = FastOutSlowInEasing), label = "settledReflectionHeight")
-            Modifier.height(fittedHeight)
+        // Let following content fit this page without moving the cover above it.
+        val position = ((textPosition % 5f) + 5f) % 5f
+        val heightModifier = if (contentHeight != null) {
+            Modifier.height(with(density) { contentHeight.toDp() })
         } else Modifier
         Box(Modifier.fillMaxWidth().then(heightModifier).clipToBounds()) {
             repeat(5) { page ->
@@ -335,9 +345,7 @@ internal fun HomeReflectionPrompt(
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
                             .onSizeChanged { if (heights[page] != it.height) heights[page] = it.height }
                             .graphicsLayer {
-                                translationX = -offset * 16.dp.toPx()
-                                translationY = abs(offset) * 8.dp.toPx()
-                                alpha = homeCoverCopyOpacity(offset)
+                                alpha = homeSwipeTextOpacity(offset)
                             }
                             .then(if (page == focusedPage) Modifier.clickable(onClick = onClick)
                                 else Modifier.clearAndSetSemantics { }),

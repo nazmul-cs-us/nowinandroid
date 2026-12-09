@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
@@ -36,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.repeatOnLifecycle
-import com.starception.submission.core.designsystem.animation.NiaPageMotion
+import com.starception.submission.core.designsystem.animation.NiaMotion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import java.text.DateFormat
@@ -240,13 +239,14 @@ private fun FamilyConversationMotion(
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = showingProfile,
-            transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
+            transitionSpec = { familyMorphTransition() },
             label = "Family contact profile",
         ) { profileVisible ->
             val foreground = active && profileVisible == showingProfile
             val avatar = Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = peer),
                 animatedVisibilityScope = this@AnimatedContent,
+                boundsTransform = { _, _ -> NiaMotion.spatialSlow() },
             )
             Box(Modifier.fillMaxSize().familyMotionInteraction(foreground)) {
                 if (profileVisible) profile(avatar, foreground) else conversation(avatar, foreground)

@@ -26,6 +26,8 @@
   <string name="home_options_collapsed">Collapsed</string>
   <string name="home_option_quran">Quran</string>
   <string name="home_option_quran_detail">Today’s reading</string>
+  <string name="today_reading_study_features">Word meanings · Tafsir</string>
+  <string name="today_reading_study_action">Study %1$s</string>
   <string name="home_option_hadith">Hadith</string>
   <string name="further_reading_type_dua">Dua</string>
   <string name="further_reading_preparing">Preparing readings…</string>

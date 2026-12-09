@@ -228,6 +228,21 @@ interface NewsDao {
     @Query("SELECT COUNT(*) FROM news_resources")
     suspend fun getNewsResourceCount(): Int
 
+    @Query("SELECT * FROM news_resources WHERE is_system = 1 AND is_user_created = 0 AND type LIKE '%Dua%' AND title LIKE '%: Dua %'")
+    suspend fun getGeneratedFortressNews(): List<NewsResourceEntity>
+
+    @Query("UPDATE news_resources SET content = :content WHERE id = :id AND content = :originalContent AND is_system = 1 AND is_user_created = 0")
+    suspend fun updateFortressAudioContent(id: Int, originalContent: String, content: String): Int
+
+    @Transaction
+    suspend fun applyFortressAudioRepairs(repairs: List<FortressNewsAudioUpdate>): Int {
+        var updated = 0
+        for (repair in repairs) {
+            updated += updateFortressAudioContent(repair.id, repair.originalContent, repair.content)
+        }
+        return updated
+    }
+
     @Query("SELECT COUNT(DISTINCT news_id) FROM news_topics WHERE topic_id = :topicId")
     suspend fun getNewsResourceCountByTopic(topicId: Int): Int
 
@@ -239,6 +254,9 @@ interface NewsDao {
 
     @Query("SELECT id FROM news_resources WHERE url = :url LIMIT 1")
     suspend fun getNewsIdByExactUrl(url: String): Int?
+
+    @Query("SELECT id FROM news_resources WHERE title = :title AND type LIKE '%' || :type || '%' ORDER BY is_system DESC, is_user_created ASC LIMIT 1")
+    suspend fun getNewsIdByExactTitleAndType(title: String, type: String): Int?
 
     // ============= Write Operations =============
 

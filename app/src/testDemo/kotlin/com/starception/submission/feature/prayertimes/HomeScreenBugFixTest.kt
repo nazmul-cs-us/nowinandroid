@@ -88,7 +88,7 @@ class HomeScreenBugFixTest {
         }
     }
 
-    @Test fun reflectionHoldsDuringTheSwipeThenFitsTheSettledBengaliPassage() {
+    @Test fun reflectionFitsItsMeasuredContentWithoutChangingTheCoverBudget() {
         val position = mutableFloatStateOf(0f)
         val page = mutableIntStateOf(0)
         val short = "পরীক্ষার জন্য একটি ছোট বাংলা বাক্য।"
@@ -99,31 +99,41 @@ class HomeScreenBugFixTest {
             NowNudgeKnowledgeTarget.QuranAyah(94, 5), "source-$id", "quran", "Reading", 1f,
         )
         val candidates = mapOf(0 to candidate(0, short), 1 to candidate(1, long))
+        val coverBudgets = mutableListOf<Int>()
         compose.setContent {
             MaterialTheme { HomeReflectionPrompt(focusedPage = page.intValue,
                 scrollPosition = position.floatValue, generatedInsights = candidates,
+                onCoverHeightMeasured = { coverBudgets += it },
                 modifier = Modifier.testTag("stable-reflection"), onClick = {}) }
         }
         val initialHeight = compose.onNodeWithTag("stable-reflection").fetchSemanticsNode().boundsInRoot.height
+        assertTrue("The independently measured cover budget must be reported", coverBudgets.isNotEmpty())
+        val coverBudget = coverBudgets.last()
+        fun assertStableCover() = assertEquals("Fitting the content below must not move the cover above",
+            coverBudget, coverBudgets.last())
         compose.onNodeWithText(long).assertDoesNotExist()
         for (next in listOf(.01f, .25f, .5f, .99f)) {
             compose.runOnIdle { position.floatValue = next }
             val height = compose.onNodeWithTag("stable-reflection").fetchSemanticsNode().boundsInRoot.height
-            assertEquals("Swiping must not resize the cover through reflection height changes", initialHeight, height, .5f)
+            assertTrue("The following content should make room for the taller incoming passage", height >= initialHeight)
+            assertStableCover()
         }
         compose.runOnIdle { page.intValue = 1; position.floatValue = 1f }
         compose.waitForIdle()
         val longHeight = compose.onNodeWithTag("stable-reflection").fetchSemanticsNode().boundsInRoot.height
-        assertTrue("The long passage must receive its own measured space", longHeight > initialHeight)
+        assertTrue("A long passage must receive its measured space", longHeight > initialHeight)
+        assertStableCover()
         for (next in listOf(.99f, .75f, .5f, .01f)) {
             compose.runOnIdle { position.floatValue = next }
             val height = compose.onNodeWithTag("stable-reflection").fetchSemanticsNode().boundsInRoot.height
-            assertEquals("Do not collapse text while the finger is still moving", longHeight, height, .5f)
+            assertTrue("Fitting must stay within the two actual measured sizes", height >= initialHeight && height <= longHeight)
+            assertStableCover()
         }
         compose.runOnIdle { page.intValue = 0; position.floatValue = 0f }
         compose.waitForIdle()
         val fittedHeight = compose.onNodeWithTag("stable-reflection").fetchSemanticsNode().boundsInRoot.height
-        assertEquals("Do not retain the long passage's empty space after returning", initialHeight, fittedHeight, .5f)
+        assertEquals("A short passage must not retain the tall passage's blank space", initialHeight, fittedHeight, .5f)
+        assertStableCover()
     }
 
     @Test fun navigationClearanceUsesMeasuredOverlapWithoutReservingItTwice() {

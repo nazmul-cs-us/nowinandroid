@@ -65,7 +65,7 @@ class MaterialFurtherReadingListItemTest {
         capture("catalog-light-closed")
         onView(withContentDescription("Show actions for Surah Al-Maarij")).perform(click())
         settleNativeMotion()
-        onView(allOf(withContentDescription("Copy excerpt from Surah Al-Maarij"), isDisplayed()))
+        onView(allOf(withContentDescription("Save reading: Surah Al-Maarij"), isDisplayed()))
             .check(matches(isDisplayed()))
         capture("catalog-light-revealed")
         onView(allOf(withContentDescription("Open Surah Al-Maarij"), isDisplayed())).perform(click())
@@ -159,6 +159,7 @@ private fun CatalogReadingFixture(dark: Boolean = false, single: Boolean = false
                     expanded = expanded == title,
                     onExpandedChange = { open -> if (open) expanded = title else if (expanded == title) expanded = null },
                     onOpen = onOpen,
+                    onSave = {},
                     first = index == 0,
                     last = index == titles.lastIndex,
                     modifier = Modifier.padding(bottom = if (index == titles.lastIndex) 0.dp else 12.dp),

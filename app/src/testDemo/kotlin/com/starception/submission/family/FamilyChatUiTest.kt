@@ -342,17 +342,77 @@ class FamilyChatUiTest {
         compose.runOnIdle { directory.value = true }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
+        val widths = mutableListOf<Float>()
         val frames = List(8) {
             compose.mainClock.advanceTimeByFrame()
+            widths += indicator.fetchSemanticsNode().boundsInRoot.width
             indicatorCenter()
         }
         assertTrue(
             "Expected the highlight to travel from ${chatsCenter.x} to ${contactsCenter.x}. Frames were $frames",
             frames.any { it in contactsCenter.x + 3f..chatsCenter.x - 3f },
         )
+        assertTrue("The circle should stretch into a capsule while travelling", widths.any { it > 37f })
         compose.mainClock.autoAdvance = true
         contacts.assertIsSelected()
         assertEquals(contactsCenter.x, indicatorCenter(), 2f)
+        assertEquals(36f, indicator.fetchSemanticsNode().boundsInRoot.width, 1f)
+    }
+
+    @Test fun reversingAConversationMorphKeepsOnlyTheCurrentSurfaceInteractive() {
+        val ui = mutableStateOf(state().copy(chatPeer = null))
+        var calls = 0
+        var sends = 0
+        compose.setContent { NiaTheme {
+            FamilyScreenContent(ui.value, FamilyActions(
+                openChat = { ui.value = ui.value.copy(chatPeer = it) },
+                closeChat = { ui.value = ui.value.copy(chatPeer = null) },
+                voice = { calls++ }, sendMessage = { sends++ },
+            ))
+        } }
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { ui.value = ui.value.copy(chatPeer = peer) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(96)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Message").assertExists()
+        compose.onNodeWithContentDescription("Family contacts").assertDoesNotExist()
+        compose.runOnIdle { ui.value = ui.value.copy(chatPeer = null) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(64)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Message").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Voice call").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Family contacts").assertExists()
+        compose.runOnIdle { ui.value = ui.value.copy(chatPeer = peer) }
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to family").performClick()
+        compose.onNodeWithContentDescription("Family contacts").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, calls); assertEquals(0, sends) }
+    }
+
+    @Test fun reversingTheProfileMorphReturnsToTheSameDraftWithoutCallingOrSending() {
+        var calls = 0
+        var sends = 0
+        compose.setContent { NiaTheme {
+            FamilyScreenContent(state(), FamilyActions(voice = { calls++ }, sendMessage = { sends++ }))
+        } }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Contact details").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(96)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Message").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to conversation").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Message").assertIsDisplayed()
+        compose.onNodeWithText("Assalamu alaikum").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to conversation").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, calls); assertEquals(0, sends) }
     }
 
     private fun assertGestureAreaMatchesSurface(dark: Boolean) {

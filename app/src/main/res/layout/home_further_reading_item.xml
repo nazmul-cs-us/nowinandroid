@@ -8,7 +8,6 @@
     <com.google.android.material.listitem.ListItemCardView
         android:id="@+id/reading_card"
         style="?attr/listItemCardViewSegmentedStyle"
-        app:shapeAppearance="@style/ShapeAppearance.Starception.FurtherReading"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clickable="true"
@@ -107,48 +106,45 @@
         android:id="@+id/reading_actions"
         style="@style/Widget.Material3Expressive.ListItemRevealLayout"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="end|center_vertical"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
         app:primaryActionSwipeMode="indirect">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_delete"
-            style="@style/Widget.Material3Expressive.Button.IconButton.Tonal.ListItemRevealLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="center_vertical"
+            style="?attr/materialIconButtonFilledTonalStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
             android:layout_marginStart="2dp"
             android:visibility="gone"
             app:icon="@drawable/ic_reading_delete" />
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/reading_copy"
-            style="@style/Widget.Material3Expressive.Button.IconButton.Tonal.ListItemRevealLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="center_vertical"
+            android:id="@+id/reading_save"
+            style="?attr/materialIconButtonFilledTonalStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
             android:layout_marginHorizontal="2dp"
-            app:icon="@drawable/ic_reading_copy" />
+            app:icon="@drawable/widget_bookmark_outline" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_open"
-            style="@style/Widget.Material3Expressive.Button.IconButton.Filled.ListItemRevealLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="center_vertical"
+            style="?attr/materialIconButtonFilledStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
             android:layout_marginEnd="2dp"
             app:icon="@drawable/flaticon_open_email_5804404"
             app:iconSize="24dp" />
     </com.google.android.material.listitem.ListItemRevealLayout>
     <com.google.android.material.listitem.ListItemRevealLayout
+        android:id="@+id/reading_start_actions"
         style="@style/Widget.Material3Expressive.ListItemRevealLayout"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="start|center_vertical"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
         app:primaryActionSwipeMode="direct">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reading_primary"
-            style="@style/Widget.Material3Expressive.Button.IconButton.Filled.ListItemRevealLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="center_vertical"
+            style="?attr/materialIconButtonFilledStyle"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
             android:layout_marginHorizontal="2dp"
             app:icon="@drawable/flaticon_open_email_5804404"
             app:iconSize="24dp" />

@@ -4,6 +4,7 @@ import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -90,10 +92,22 @@ internal fun FamilyBottomBar(directory: Boolean, unread: Int, contacts: () -> Un
                             animationSpec = NiaMotion.spatialDefault(visibilityThreshold = 0.5f),
                             label = "Family navigation selection",
                         )
+                        // Stretch while travelling, then settle back into the existing circle.
+                        // Derive from remaining distance so a rapid reversal never jumps shape.
+                        val density = LocalDensity.current
+                        val targetCenter = if (directory) contactsCenter else chatsCenter
+                        val stretch by animateDpAsState(
+                            targetValue = with(density) {
+                                (kotlin.math.abs(targetCenter - center.value) * .22f).toDp().coerceAtMost(20.dp)
+                            },
+                            animationSpec = NiaMotion.spatialDefault(),
+                            label = "Family selection stretch",
+                        )
+                        val indicatorWidth = 36.dp + stretch
                         Box(
                             Modifier.align(AbsoluteAlignment.CenterLeft)
-                                .absoluteOffset { IntOffset((center.value - 18.dp.toPx()).roundToInt(), 0) }
-                                .size(36.dp)
+                                 .absoluteOffset { IntOffset((center.value - indicatorWidth.toPx() / 2f).roundToInt(), 0) }
+                                 .size(width = indicatorWidth, height = 36.dp)
                                 .background(colors.primaryContainer, CircleShape)
                                 .testTag("familyNavigationSelection"),
                         )

@@ -9,6 +9,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -16,6 +19,7 @@ import com.starception.submission.core.designsystem.theme.NiaTheme
 import dagger.hilt.android.testing.HiltTestApplication
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +49,9 @@ class FamilyVoiceCallUiTest {
         } }
         compose.onNodeWithText("Amina Khan").assertIsDisplayed()
         compose.onNodeWithText("Calling…").assertIsDisplayed()
+        compose.onAllNodesWithText("Waiting for an answer").assertCountEquals(1)
+        compose.onNodeWithText("You").assertDoesNotExist()
+        assertCallerAndControlsDoNotOverlap()
         compose.onNodeWithContentDescription("Mute").assertDoesNotExist()
         compose.onNodeWithContentDescription("Speaker").assertDoesNotExist()
         compose.onRoot().captureFamilyPreview("outgoing-voice-light")
@@ -61,9 +68,11 @@ class FamilyVoiceCallUiTest {
                 speaker = { ui.value = ui.value.copy(speaker = !ui.value.speaker) }, hangup = { ended++ }))
         } }
         compose.onNodeWithText("01:34").assertIsDisplayed()
+        assertCallerAndControlsDoNotOverlap()
         compose.onRoot().captureFamilyPreview("active-voice-light")
         compose.onNodeWithContentDescription("Mute").performClick()
         compose.onNodeWithContentDescription("Unmute").assertIsSelected()
+        compose.onNodeWithText("Your microphone is muted").assertIsDisplayed()
         compose.onNodeWithContentDescription("Speaker").performClick().assertIsSelected()
         compose.onNodeWithContentDescription("End call").performClick()
         compose.runOnIdle { assertEquals(1, ended) }
@@ -101,6 +110,7 @@ class FamilyVoiceCallUiTest {
             }
         } }
         assertControlsDoNotOverlap()
+        assertCallerAndControlsDoNotOverlap()
     }
 
     @Test
@@ -109,6 +119,45 @@ class FamilyVoiceCallUiTest {
         compose.setContent { NiaTheme { FamilyCallContent(state(), elapsed = 94) } }
         compose.onNodeWithText("Amina Khan").assertIsDisplayed()
         assertControlsDoNotOverlap()
+        assertCallerAndControlsDoNotOverlap()
+    }
+
+    @Test fun answeringReplacesTheRingingStatusWithoutAddingAnotherContactCard() {
+        val ui = mutableStateOf(state("ringing", incoming = true))
+        compose.setContent { NiaTheme {
+            FamilyCallContent(ui.value, elapsed = 94, actions = FamilyCallActions(answer = {
+                ui.value = ui.value.copy(call = ui.value.call?.copy(stage = "active"), mediaConnected = true)
+            }))
+        } }
+        compose.onNodeWithContentDescription("Accept").performClick()
+        compose.onNodeWithText("Incoming voice call").assertDoesNotExist()
+        compose.onNodeWithText("01:34").assertIsDisplayed()
+        compose.onAllNodesWithText("Amina Khan").assertCountEquals(1)
+        compose.onNodeWithContentDescription("End call").assertIsDisplayed()
+        assertCallerAndControlsDoNotOverlap()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun incomingWithLargeTextKeepsBothActionsAndTheCallerVisible() {
+        compose.setContent { NiaTheme {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                FamilyCallContent(state("ringing", incoming = true))
+            }
+        } }
+        compose.onNodeWithText("Amina Khan").assertIsDisplayed()
+        val accept = compose.onNodeWithContentDescription("Accept").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val decline = compose.onNodeWithContentDescription("Decline").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertFalse(accept.overlaps(decline))
+        assertCallerAndControlsDoNotOverlap()
+    }
+
+    private fun assertCallerAndControlsDoNotOverlap() {
+        val caller = compose.onNodeWithTag("familyVoiceCaller").fetchSemanticsNode().boundsInRoot
+        val controls = compose.onNodeWithTag("familyVoiceControls").fetchSemanticsNode().boundsInRoot
+        assertFalse("The control tray must not cover the caller artwork or status", caller.overlaps(controls))
+        val name = compose.onNodeWithText("Amina Khan").fetchSemanticsNode().boundsInRoot
+        assertTrue("The contact name must remain inside the caller card", name.bottom <= caller.bottom && name.top >= caller.top)
     }
 
     private fun assertControlsDoNotOverlap() {

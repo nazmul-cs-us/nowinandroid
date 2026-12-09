@@ -77,6 +77,8 @@ data class NewsTopicCrossRef(
     val topicId: Int,
 )
 
+data class FortressNewsAudioUpdate(val id: Int, val originalContent: String, val content: String)
+
 /**
  * Query result with topic IDs
  */

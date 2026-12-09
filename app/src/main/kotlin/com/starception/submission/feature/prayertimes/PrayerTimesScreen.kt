@@ -4400,8 +4400,8 @@ fun PrayerTimesScreen(
                                                 onExploreToggle = { exploreExpanded = !exploreExpanded },
                                                 generatedInsights = reflectionInsights,
                                                 readingSurahNumber = coverReading.number,
-                                                modifier = Modifier.onSizeChanged { homeReflectionHeightPx = it.height }
-                                                    .onGloballyPositioned { prayerArrowTopInWindowPx = it.positionInWindow().y },
+                                                 onCoverHeightMeasured = { homeReflectionHeightPx = it },
+                                                 modifier = Modifier.onGloballyPositioned { prayerArrowTopInWindowPx = it.positionInWindow().y },
                                                 translationLanguage = homeTranslationLanguage,
                                                 isScrolling = homeIsScrolling,
                                                 modelAvailable = homeModelAvailable,
@@ -4854,8 +4854,9 @@ fun PrayerTimesScreen(
                                                     cardOutset = homeCardOutset,
                                                     modelAvailable = homeModelAvailable,
                                                     showModelDownload = homeScrollEngaged && !homeModelAvailable,
-                                                    onModelDownloadComplete = { aiModelDownloadTick++ },
-                                                    onOpen = openExpandedAiCandidate,
+                                                     onModelDownloadComplete = { aiModelDownloadTick++ },
+                                                     bookmarkStore = rememberHomeReadingBookmarks(),
+                                                     onOpen = openExpandedAiCandidate,
                                                 )
                                             }
                                             Spacer(Modifier.height(16.dp))

@@ -5,4 +5,12 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">16dp</item>
     </style>
+    <!-- Keep separated feed cards rounded at rest while inheriting Material's
+         stateful pressed/focused shapes and their native spring transitions. -->
+    <style name="ThemeOverlay.Starception.FurtherReading" parent="">
+        <item name="listItemShapeAppearanceSingle">@style/ShapeAppearance.Starception.FurtherReading</item>
+        <item name="listItemShapeAppearanceFirst">@style/ShapeAppearance.Starception.FurtherReading</item>
+        <item name="listItemShapeAppearanceMiddle">@style/ShapeAppearance.Starception.FurtherReading</item>
+        <item name="listItemShapeAppearanceLast">@style/ShapeAppearance.Starception.FurtherReading</item>
+    </style>
 </resources>

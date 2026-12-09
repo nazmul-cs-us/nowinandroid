@@ -1,8 +1,5 @@
 package com.starception.submission.feature.prayertimes
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.ContextThemeWrapper
@@ -11,10 +8,15 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.view.ViewCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.luminance
@@ -26,7 +28,6 @@ import com.google.android.material.listitem.ListItemLayout
 import com.google.android.material.listitem.ListItemRevealLayout
 import com.google.android.material.listitem.RevealableListItem
 import com.google.android.material.listitem.SwipeableListItem
-import com.google.android.material.shape.RelativeCornerSize
 import kotlin.math.roundToInt
 import com.starception.submission.R
 import com.google.android.material.R as MaterialR
@@ -49,15 +50,20 @@ internal fun MaterialFurtherReadingListItem(
     onDelete: (() -> Unit)? = null,
     copyExcerpt: String? = excerpt,
     inlinePassage: String? = null,
+    previewEnabled: Boolean = itemType.equals("Hadith", true) || itemType.equals("Dua", true),
+    previewContent: ReadingDetailContent = ReadingDetailContent(inlinePassage ?: copyExcerpt.orEmpty()),
+    loadPreviewContent: (suspend () -> ReadingDetailContent?)? = null,
+    saved: Boolean = false,
+    onSave: (() -> Unit)? = null,
+    saveEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val currentOpen = rememberUpdatedState(onOpen)
     val currentExpanded = rememberUpdatedState(onExpandedChange)
     val currentDelete = rememberUpdatedState(onDelete)
-    val currentCopy = rememberUpdatedState(listOfNotNull(
-        source, title.takeUnless { copyExcerpt?.startsWith(it) == true }, copyExcerpt, details, translationStatus,
-    )
-        .filter(String::isNotBlank).joinToString("\n\n"))
+    val currentPreviewEnabled = rememberUpdatedState(previewEnabled)
+    val currentSave = rememberUpdatedState(onSave)
+    var previewVisible by remember { mutableStateOf(false) }
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
@@ -66,42 +72,45 @@ internal fun MaterialFurtherReadingListItem(
                     if (colors.surface.luminance() < .5f) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
             }
             val themed = ContextThemeWrapper(context.createConfigurationContext(configuration),
-                MaterialR.style.Theme_Material3Expressive_DayNight_NoActionBar)
+                MaterialR.style.Theme_Material3Expressive_DayNight_NoActionBar).apply {
+                theme.applyStyle(R.style.ThemeOverlay_Starception_FurtherReading, true)
+            }
             val layout = LayoutInflater.from(themed).inflate(R.layout.home_further_reading_item, null) as ListItemLayout
             val card = layout.findViewById<ListItemCardView>(R.id.reading_card)
+            card.setOnLongClickListener {
+                if (currentPreviewEnabled.value) {
+                    currentExpanded.value(false)
+                    layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END, false)
+                    previewVisible = true
+                    true
+                } else false
+            }
             // Move the existing 48dp action closer to the edge; give that space to the excerpt.
             val endPadding = (4 * themed.resources.displayMetrics.density).roundToInt()
             val rtl = themed.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
             val leftPadding = if (rtl) endPadding else card.contentPaddingLeft
             val rightPadding = if (rtl) card.contentPaddingRight else endPadding
-            val topPadding = card.contentPaddingTop
-            val bottomPadding = card.contentPaddingBottom
-            fun fitVisibleContent(offset: Int) {
-                // Reflow text into the visible section once Material's swipe menu settles.
-                val left = leftPadding + (-offset).coerceAtLeast(0)
-                val right = rightPadding + offset.coerceAtLeast(0)
-                if (card.contentPaddingLeft != left || card.contentPaddingRight != right) {
-                    card.setContentPadding(left, topPadding, right, bottomPadding)
-                }
-            }
-            fitVisibleContent(0)
+            // Keep the same line breaks and row height while the card moves.
+            card.setContentPadding(leftPadding, card.contentPaddingTop, rightPadding, card.contentPaddingBottom)
             val end = layout.findViewById<MaterialButton>(R.id.reading_end)
-            val menuToggle = ReadingMenuToggleDrawable(
-                (24 * themed.resources.displayMetrics.density).roundToInt(),
-            )
-            end.icon = menuToggle
             val start = layout.findViewById<MaterialButton>(R.id.reading_start)
-            val copy = layout.findViewById<MaterialButton>(R.id.reading_copy)
-            val reveal = layout.findViewById<ListItemRevealLayout>(R.id.reading_actions)
+            val save = layout.findViewById<MaterialButton>(R.id.reading_save)
             val delete = layout.findViewById<MaterialButton>(R.id.reading_delete)
             val open = layout.findViewById<MaterialButton>(R.id.reading_open)
-            val menuMorph = ReadingActionMorph(reveal, listOf(delete, copy, open), menuToggle)
+            val primary = layout.findViewById<MaterialButton>(R.id.reading_primary)
+            val startReveal = layout.findViewById<ListItemRevealLayout>(R.id.reading_start_actions)
             fun read() {
                 layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END, false)
                 currentExpanded.value(false)
                 currentOpen.value()
             }
-            card.setOnClickListener { read() }
+            card.setOnClickListener {
+                if (layout.swipeState == SwipeableListItem.STATE_CLOSED) read()
+                else {
+                    currentExpanded.value(false)
+                    layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END)
+                }
+            }
             start.setOnClickListener {
                 layout.setSwipeState(SwipeableListItem.STATE_SWIPE_PRIMARY_ACTION, Gravity.START)
             }
@@ -110,40 +119,43 @@ internal fun MaterialFurtherReadingListItem(
                 currentExpanded.value(opening)
                 layout.setSwipeState(if (opening) SwipeableListItem.STATE_OPEN else SwipeableListItem.STATE_CLOSED, Gravity.END)
             }
-            layout.findViewById<MaterialButton>(R.id.reading_primary).setOnClickListener { read() }
+            primary.setOnClickListener {
+                if (currentDelete.value != null) {
+                    layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.START, false)
+                    currentExpanded.value(false)
+                    currentDelete.value?.invoke()
+                } else read()
+            }
             open.setOnClickListener { read() }
             delete.setOnClickListener {
                 layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END, false)
                 currentExpanded.value(false)
                 currentDelete.value?.invoke()
             }
-            copy.setOnClickListener {
-                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText(title, currentCopy.value))
-                copy.announceForAccessibility("Excerpt copied")
+            save.setOnClickListener {
+                currentSave.value?.invoke()
                 currentExpanded.value(false)
                 layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END)
             }
             card.addSwipeCallback(object : ListItemCardView.SwipeCallback() {
-                private var offset = 0
-
-                override fun onSwipe(swipeOffset: Int) {
-                    offset = swipeOffset
-                    menuMorph.update(if (layout.layoutDirection == View.LAYOUT_DIRECTION_RTL) offset else -offset)
-                    if (layout.swipeState == SwipeableListItem.STATE_OPEN) fitVisibleContent(offset)
-                }
+                // Let ListItemLayout/ListItemRevealLayout own position, resizing,
+                // icon fading and settling exactly as in Material's swipe catalog.
+                override fun onSwipe(swipeOffset: Int) = Unit
                 override fun <T> onSwipeStateChanged(newState: Int, activeRevealableListItem: T, gravity: Int)
                     where T : View, T : RevealableListItem {
                     when (newState) {
                         SwipeableListItem.STATE_DRAGGING, SwipeableListItem.STATE_OPEN -> currentExpanded.value(true)
                         SwipeableListItem.STATE_CLOSED -> currentExpanded.value(false)
-                        SwipeableListItem.STATE_SWIPE_PRIMARY_ACTION -> { read(); return }
+                        SwipeableListItem.STATE_SWIPE_PRIMARY_ACTION -> {
+                            // Destructive actions are always an explicit tap, never a full swipe.
+                            // Keep Material's fully expanded Delete visible until it is tapped.
+                            if (activeRevealableListItem === startReveal && currentDelete.value != null)
+                                currentExpanded.value(true)
+                            else read()
+                            return
+                        }
                     }
                     val closed = newState == SwipeableListItem.STATE_CLOSED
-                    if (closed || newState == SwipeableListItem.STATE_OPEN) {
-                        fitVisibleContent(if (closed) 0 else offset)
-                        layout.findViewById<TextView>(R.id.reading_source).maxLines = if (closed) 1 else 2
-                    }
                     end.contentDescription = "${if (closed) "Show" else "Hide"} actions for ${layout.tag}"
                 }
             })
@@ -177,6 +189,7 @@ internal fun MaterialFurtherReadingListItem(
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }
             val card = layout.findViewById<ListItemCardView>(R.id.reading_card)
+            card.isLongClickable = previewEnabled
             card.setCardBackgroundColor(colors.surface.toArgb())
             card.strokeWidth = 0
             // Keep the library's positional states; the explicit shape matches news cards.
@@ -187,25 +200,50 @@ internal fun MaterialFurtherReadingListItem(
             layout.findViewById<MaterialButton>(R.id.reading_start).contentDescription = "Read $title"
             layout.findViewById<MaterialButton>(R.id.reading_end).contentDescription =
                 "${if (expanded) "Hide" else "Show"} actions for $title"
-            layout.findViewById<MaterialButton>(R.id.reading_copy).apply {
-                contentDescription = "Copy excerpt from $title"
-                isEnabled = !copyExcerpt.isNullOrBlank()
-                backgroundTintList = ColorStateList.valueOf(colors.secondaryContainer.toArgb())
-                iconTint = ColorStateList.valueOf(colors.onSecondaryContainer.toArgb())
+            layout.findViewById<MaterialButton>(R.id.reading_save).apply {
+                contentDescription = "${if (saved) "Remove from Saved" else "Save reading"}: $title"
+                isEnabled = onSave != null && saveEnabled
+                isSelected = saved
+                ViewCompat.setStateDescription(this, if (saved) "Saved" else "Not saved")
+                setIconResource(if (saved) R.drawable.widget_bookmark else R.drawable.widget_bookmark_outline)
+                backgroundTintList = ColorStateList.valueOf((if (saved) colors.primaryContainer else colors.secondaryContainer).toArgb())
+                iconTint = ColorStateList.valueOf((if (saved) colors.onPrimaryContainer else colors.onSecondaryContainer).toArgb())
             }
             layout.findViewById<MaterialButton>(R.id.reading_delete).apply {
+                val changed = isVisible != (onDelete != null)
                 isVisible = onDelete != null
+                if (changed) layout.findViewById<ListItemRevealLayout>(R.id.reading_actions).resetIntrinsicWidth()
                 contentDescription = "Delete recommendation: $title"
                 backgroundTintList = ColorStateList.valueOf(colors.errorContainer.toArgb())
                 iconTint = ColorStateList.valueOf(colors.onErrorContainer.toArgb())
             }
-            for (id in listOf(R.id.reading_open, R.id.reading_primary)) {
+            for (id in listOf(R.id.reading_open)) {
                 layout.findViewById<MaterialButton>(id).apply {
                     contentDescription = "Open $title"
                     backgroundTintList = ColorStateList.valueOf(colors.primary.toArgb())
                     iconTint = ColorStateList.valueOf(colors.onPrimary.toArgb())
                 }
             }
+            layout.findViewById<MaterialButton>(R.id.reading_primary).apply {
+                val deleteAction = onDelete != null
+                val desiredWidth = (64 * resources.displayMetrics.density).roundToInt()
+                if (layoutParams.width != desiredWidth) {
+                    layoutParams = layoutParams.apply { width = desiredWidth }
+                    layout.findViewById<ListItemRevealLayout>(R.id.reading_start_actions).resetIntrinsicWidth()
+                }
+                // Use the catalog's icon-only action: icon-button text auto-sizing
+                // can otherwise leave a tiny label after the collapsed measurement.
+                text = ""
+                iconPadding = 0
+                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                setIconResource(if (deleteAction) R.drawable.ic_reading_delete else R.drawable.flaticon_open_email_5804404)
+                contentDescription = if (deleteAction) "Delete recommendation: $title" else "Open $title"
+                backgroundTintList = ColorStateList.valueOf((if (deleteAction) colors.errorContainer else colors.primary).toArgb())
+                iconTint = ColorStateList.valueOf((if (deleteAction) colors.onErrorContainer else colors.onPrimary).toArgb())
+                setTextColor((if (deleteAction) colors.onErrorContainer else colors.onPrimary).toArgb())
+            }
+            layout.findViewById<ListItemRevealLayout>(R.id.reading_start_actions).primaryActionSwipeMode =
+                if (onDelete != null) RevealableListItem.PRIMARY_ACTION_SWIPE_INDIRECT else RevealableListItem.PRIMARY_ACTION_SWIPE_DIRECT
             val state = layout.swipeState
             if (!expanded && state != SwipeableListItem.STATE_CLOSED && state != SwipeableListItem.STATE_DRAGGING) {
                 layout.setSwipeState(SwipeableListItem.STATE_CLOSED, Gravity.END)
@@ -214,43 +252,6 @@ internal fun MaterialFurtherReadingListItem(
             }
         },
     )
-}
-
-/** Uses Material's actual reveal distance so a partial swipe can reverse without a jump. */
-private class ReadingActionMorph(
-    private val reveal: ListItemRevealLayout,
-    private val buttons: List<MaterialButton>,
-    private val menuToggle: ReadingMenuToggleDrawable,
-) {
-    private val originalShapes = buttons.associateWith { it.shapeAppearanceModel }
-
-    fun update(revealedWidth: Int) {
-        val width = reveal.intrinsicWidth
-        if (width <= 0) return
-        val progress = (revealedWidth.toFloat() / width).coerceIn(0f, 1f)
-        menuToggle.updateProgress(progress)
-        val visibleButtons = buttons.filter { it.isVisible }
-        val rtl = reveal.layoutDirection == View.LAYOUT_DIRECTION_RTL
-
-        visibleButtons.forEachIndexed { index, button ->
-            // The action next to the moving card rounds last. The outside of the group
-            // stays rounded while its adjoining edges ease from flat to capsule shaped.
-            val delay = (visibleButtons.lastIndex - index) * .12f
-            val phase = ((progress - delay) / (1f - delay)).coerceIn(0f, 1f)
-            val eased = phase * phase * (3f - 2f * phase)
-            val inner = RelativeCornerSize(.12f + .38f * eased)
-            val outer = RelativeCornerSize(.5f)
-            val start = if (index == 0) outer else inner
-            val end = if (index == visibleButtons.lastIndex) outer else inner
-            val left = if (rtl) end else start
-            val right = if (rtl) start else end
-            button.shapeAppearanceModel = originalShapes.getValue(button).toBuilder()
-                .setTopLeftCornerSize(left)
-                .setBottomLeftCornerSize(left)
-                .setTopRightCornerSize(right)
-                .setBottomRightCornerSize(right)
-                .build()
-            button.icon?.alpha = (255f * eased).roundToInt()
-        }
-    }
+    if (previewVisible) ReadingDetailsPopup(title, source, details, translationStatus, previewContent,
+        onDismiss = { previewVisible = false }, onOpen = onOpen, loadContent = loadPreviewContent)
 }

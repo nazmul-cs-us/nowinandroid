@@ -1111,9 +1111,9 @@ fun PrayerTimesScreen(
                                       }
                                       if (!isPagerRevealed) {
                                           HomeReflectionPrompt(
-                                              modifier = Modifier.width(windowLayout.contentWidth.dp)
-                                                  .onSizeChanged { homeReflectionHeight = with(phoneDensity) { it.height.toDp() } }
-                                                  .onGloballyPositioned { prayerArrowTopInWindow = it.positionInWindow().y },
+                                               modifier = Modifier.width(windowLayout.contentWidth.dp)
+                                                   .onGloballyPositioned { prayerArrowTopInWindow = it.positionInWindow().y },
+                                               onCoverHeightMeasured = { homeReflectionHeight = with(phoneDensity) { it.toDp() } },
                                               focusedPage = coverPage,
                                               scrollPosition = coverScrollPosition.floatValue,
                                               generatedInsights = homeReflectionEvidence,

@@ -74,6 +74,10 @@ object NewsDatabaseModule {
                         Log.e(TAG, "Auto-regeneration failed: ${result.error}")
                     }
                 }
+                // APK updates preserve Room's feed. Repair missing audio in
+                // place instead of replacing IDs that existing bookmarks use.
+                val repaired = NewsDbGenerator.backfillFortressAudio(context, dao)
+                if (repaired > 0) Log.i(TAG, "Restored audio metadata for $repaired Fortress news items")
             } catch (e: Exception) {
                 Log.e(TAG, "Error checking/regenerating news database", e)
             }

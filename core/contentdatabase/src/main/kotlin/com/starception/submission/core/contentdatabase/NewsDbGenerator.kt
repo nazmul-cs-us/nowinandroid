@@ -38,11 +38,30 @@ import java.util.Locale
  */
 object NewsDbGenerator {
     const val FORTRESS_ASSET_KEY = "databases/fortress_of_the_muslim.db"
+    private const val FORTRESS_V2_DATABASE = "fortress_of_the_muslim_v2.db"
     val fortressTopicIds = 21..37
 
     private const val TAG = "NewsDbGenerator"
     private val RESOLVED_ASSET_ROOTS =
         listOf("cdn_assets", "extracted_assets", "bundled_asset_fallback")
+
+    // The download catalog retains its original key, but generation must prefer
+    // the audio-enabled v2 edition, including an already installed Room copy.
+    fun resolveFortressDatabase(context: Context): String? =
+        getAssetDbPath(context, FORTRESS_V2_DATABASE)
+            ?: getAssetDbPath(context, FORTRESS_ASSET_KEY.substringAfterLast('/'))
+
+    /** Repair only metadata. Never rebuild/re-number existing cards to restore audio. */
+    suspend fun backfillFortressAudio(context: Context, dao: NewsDao): Int {
+        val pending = dao.getGeneratedFortressNews().filter {
+            !FortressNewsAudio.hasAudio(it.content.orEmpty())
+        }
+        if (pending.isEmpty()) return 0
+        val source = resolveFortressDatabase(context) ?: return 0
+        val legacy = getAssetDbPath(context, FORTRESS_ASSET_KEY.substringAfterLast('/'))
+        val repairs = FortressNewsAudio.repairs(source, legacy, pending)
+        return dao.applyFortressAudioRepairs(repairs)
+    }
 
     // Topic IDs
     private const val TOPIC_HOLY_QURAN = 7
@@ -392,8 +411,7 @@ object NewsDbGenerator {
 
             // Generate Fortress Duas from the v2 database (clean text + references in
             // the hadith_references table instead of the `note` field).
-            val fortressDbPath = getAssetDbPath(context, FORTRESS_ASSET_KEY.substringAfterLast('/'))
-                ?: getAssetDbPath(context, "fortress_of_the_muslim_v2.db")
+            val fortressDbPath = resolveFortressDatabase(context)
             if (fortressDbPath != null) {
                 val fortressDb = SQLiteDatabase.openDatabase(fortressDbPath, null, SQLiteDatabase.OPEN_READONLY)
                 var newsId = 1001
@@ -410,9 +428,9 @@ object NewsDbGenerator {
                     // to the whole-chapter recitation only when a dua has no per-dua clip.
                     val audioExpr = when {
                         hasColumn("invocations", "audio_url") && hasColumn("chapters", "audio_url") ->
-                            "COALESCE(i.audio_url, c.audio_url)"
-                        hasColumn("chapters", "audio_url") -> "c.audio_url"
-                        hasColumn("invocations", "audio_url") -> "i.audio_url"
+                            "COALESCE(NULLIF(TRIM(i.audio_url), ''), NULLIF(TRIM(c.audio_url), ''))"
+                        hasColumn("chapters", "audio_url") -> "NULLIF(TRIM(c.audio_url), '')"
+                        hasColumn("invocations", "audio_url") -> "NULLIF(TRIM(i.audio_url), '')"
                         else -> "NULL"
                     }
                     val cursor = fortressDb.rawQuery(

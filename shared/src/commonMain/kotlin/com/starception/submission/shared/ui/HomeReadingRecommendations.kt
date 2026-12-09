@@ -23,6 +23,7 @@ import com.starception.submission.shared.content.SharedContentStore
 import androidx.compose.ui.unit.dp
 import com.starception.submission.feature.prayertimes.FurtherReadingKind
 import com.starception.submission.feature.prayertimes.FurtherReadingListItem
+import com.starception.submission.feature.prayertimes.ReadingDetailContent
 import com.starception.submission.feature.prayertimes.HadithReadingPreview
 import com.starception.submission.feature.prayertimes.ReadingLoadingPlaceholder
 import com.starception.submission.feature.prayertimes.hadithReadingPreview
@@ -127,6 +128,7 @@ internal fun HomeReadingRecommendations(
                         excerpt = readingPreview.excerpt,
                         copyExcerpt = excerpt,
                         inlinePassage = inlinePassage,
+                        previewContent = ReadingDetailContent(card.sourceText),
                         kind = when (kind) {
                             HomeReadingKind.Quran -> FurtherReadingKind.Quran
                             HomeReadingKind.Hadith -> FurtherReadingKind.Hadith

@@ -502,9 +502,17 @@ class ChapterRecitationService : Service() {
                     stopPlaybackAndSelf()
                 }
             } else {
-                ChapterRecitationState.markStopped()
-                updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (ChapterRecitationState.onFortressWillContinue?.invoke() == true) {
+                    // Keep the media session/FGS alive while the next queued clip
+                    // is downloaded, including when the phone is locked.
+                    ChapterRecitationState.publish(true, currentTitle, currentSubtitle)
+                    updatePlaybackState(PlaybackStateCompat.STATE_BUFFERING)
+                    updateNotification()
+                } else {
+                    ChapterRecitationState.markStopped()
+                    updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
                 ChapterRecitationState.onCompletion?.invoke()
             }
         }
@@ -1448,6 +1456,7 @@ object ChapterRecitationState {
 
     /** Fired when a recitation finishes on its own (not a pause/stop) — drives dua auto-advance. */
     var onCompletion: (() -> Unit)? = null
+    var onFortressWillContinue: (() -> Boolean)? = null
 
     /** Fired when a downloaded Hadith recording naturally finishes. */
     var onHadithCompletion: (() -> Unit)? = null

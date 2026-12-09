@@ -488,13 +488,8 @@ fun SurahDetailScreen(
     var playbackService by remember { mutableStateOf<QuranPlaybackService?>(null) }
     var currentProgress by remember { mutableStateOf(0f) }
 
-    // Audio recitation tracking — fetch per-ayah timings on surah change and
-    // compute the ayah currently being recited from playback position.
-    var ayahTimings by remember { mutableStateOf<List<com.starception.submission.core.qurandatabase.AyahTiming>>(emptyList()) }
-    var currentRecitingAyah by remember { mutableStateOf<Int?>(null) }
-
     // Track current playing surah number for updating AlbumInfoCard when next/previous is pressed
-    var currentPlayingSurahNumber by remember { mutableStateOf(surahNumber) }
+    var currentPlayingSurahNumber by remember(surahNumber) { mutableStateOf(surahNumber) }
 
     // Fetch current playing surah AND ayahs when it changes (at parent level for proper recomposition)
     var currentPlayingSurah by remember { mutableStateOf<Surah?>(null) }
@@ -519,14 +514,6 @@ fun SurahDetailScreen(
     // and HadithDetailScreen's swipe transition.
     val surahCache = remember { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Surah, List<Ayah>>>() }
     var surahCacheTranslation by remember { mutableStateOf(currentTranslation) }
-
-    // Fetch per-ayah timings for the currently playing surah so we can highlight
-    // the ayah being recited as audio plays.
-    LaunchedEffect(currentPlayingSurahNumber) {
-        ayahTimings = com.starception.submission.core.qurandatabase
-            .AyahTimingRepository.getTimings(currentPlayingSurahNumber)
-        currentRecitingAyah = null
-    }
 
     // Preload the current and neighbouring surahs (clamped to 1..114).
     // Uses the translation-aware loader so cached ayahs carry both Arabic and the
@@ -732,7 +719,7 @@ fun SurahDetailScreen(
     }
 
     // Service connection
-    val serviceConnection = remember {
+    val serviceConnection = remember(surahNumber) {
         object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 val binder = service as? QuranPlaybackService.QuranBinder
@@ -745,12 +732,6 @@ fun SurahDetailScreen(
                 playbackService?.onProgressChanged = { position, duration ->
                     if (duration > 0) {
                         currentProgress = position.toFloat() / duration.toFloat()
-                    }
-                    // Map current ms → ayah number using cached timings.
-                    val nowAyah = com.starception.submission.core.qurandatabase
-                        .AyahTimingRepository.findAyahAt(ayahTimings, position.toLong())
-                    if (nowAyah != currentRecitingAyah) {
-                        currentRecitingAyah = nowAyah
                     }
                 }
 
@@ -797,7 +778,7 @@ fun SurahDetailScreen(
     }
 
     // Bind to playback service
-    DisposableEffect(context) {
+    DisposableEffect(context, serviceConnection) {
         val intent = Intent(context, QuranPlaybackService::class.java)
         context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
 
@@ -1021,6 +1002,9 @@ fun SurahDetailScreen(
                         val cached = surahCache[num]?.takeIf { it.second.isNotEmpty() }
                         val pageSurah = cached?.first ?: state.surah
                         val baseAyahs = cached?.second ?: state.ayahs
+                        // Follow the chapter actually rendered by this pane. The
+                        // outgoing pane/route can still retain a previous chapter number.
+                        val pageRecitation by rememberSurahRecitationSelection(playbackService, pageSurah.number)
                         // Swap Arabic text to the IndoPak edition when an IndoPak font is
                         // selected, so the "extra alif" issue from Uthmani text rendered in
                         // an IndoPak font goes away (matches quran.com IndoPak reading mode).
@@ -1195,8 +1179,8 @@ fun SurahDetailScreen(
                                     playWithPermissionCheck {
                                         // Generate audio URL for this specific ayah
                                         val audioUrl = com.starception.submission.core.qurandatabase.getAyahAudioUrl(
-                                            surahNumber = surahNumber,
-                                            ayahNumber = ayahNumber,
+                                             surahNumber = num,
+                                             ayahNumber = ayahNumber,
                                             reciter = com.starception.submission.core.qurandatabase.QuranReciters.ALAFASY_128,
                                         )
 
@@ -1206,9 +1190,10 @@ fun SurahDetailScreen(
                                         // Play the specific ayah using URL
                                         service.playAyahByUrl(
                                             audioUrl = audioUrl,
-                                            surahName = state.surah.nameEnglish,
-                                            ayahNumber = ayahNumber,
-                                            shouldAutoPlay = true,
+                                             surahName = pageSurah.nameEnglish,
+                                             ayahNumber = ayahNumber,
+                                             shouldAutoPlay = true,
+                                             surahNumber = num,
                                         )
 
                                         // Show toast with ayah info
@@ -1255,7 +1240,8 @@ fun SurahDetailScreen(
                             onMushafPageChange = { page -> viewModel.saveLastMushafPage(num, page) },
                             onNavigateToPreviousSurah = navigateToPreviousSurah,
                             onNavigateToNextSurah = navigateToNextSurah,
-                            currentRecitingAyah = currentRecitingAyah,
+                             currentRecitingAyah = pageRecitation.ayah,
+                             recitationSyncMessage = pageRecitation.message.takeIf { isPlaying },
                             tafsirNarration = if (num == currentPlayingSurahNumber) tafsirNarration else null,
                             // Highlight + Mushaf snap only on the originating surah —
                             // swiping to a neighbour surah shouldn't drag the tint or
@@ -2564,6 +2550,7 @@ private fun AlbumPlayerContent(
     onNavigateToNextSurah: () -> Unit = {},
     /** numberInSurah of the ayah currently being recited (audio sync), or null. */
     currentRecitingAyah: Int? = null,
+    recitationSyncMessage: String? = null,
     tafsirNarration: IntRange? = null,
     /** numberInSurah to softly tint after a search-driven scrollToAyah jump,
      *  so the user can see which verse the link picked. */
@@ -2579,11 +2566,21 @@ private fun AlbumPlayerContent(
     val displayAyahs = currentPlayingAyahs ?: ayahs
     var inlineHeaderHeight by remember(displaySurah.number, selectedTafseerBook) { mutableIntStateOf(0) }
     val firstAyahIndex = 1 + if (showBismillahRow) 1 else 0
+    val followingNarration = tafsirNarration ?: currentRecitingAyah?.takeIf { isPlaying }?.let { it..it }
+    val scrollGuideEnabled = !continuousReadingMode && (inlineTafsirContent != null || currentRecitingAyah != null)
     val ayahFling = com.starception.submission.feature.quran.rememberAyahFlingBehavior(
         scrollState, firstAyahIndex, inlineHeaderHeight, toolbarHeight)
     val ayahScrollGuide = com.starception.submission.feature.quran.rememberAyahScrollGuide(
-        scrollState, "${displaySurah.number}:$selectedTafseerBook", inlineTafsirContent != null,
-        tafsirNarration, firstAyahIndex, inlineHeaderHeight, toolbarHeight)
+        scrollState, "${displaySurah.number}:$selectedTafseerBook", scrollGuideEnabled,
+        followingNarration, firstAyahIndex, inlineHeaderHeight, toolbarHeight)
+    LaunchedEffect(ayahScrollGuide, isPlaying, currentRecitingAyah != null, continuousReadingMode) {
+        if (isPlaying && currentRecitingAyah != null && !continuousReadingMode) {
+            scrollState.interactionSource.interactions.collect { interaction ->
+                if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start)
+                    ayahScrollGuide.manualScroll(narrating = true, longAyah = false)
+            }
+        }
+    }
 
 
     val quranRepository = hiltViewModel<QuranRepositoryHolder>().repository
@@ -2803,6 +2800,7 @@ private fun AlbumPlayerContent(
                     0
                 }
 
+                Column {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2949,12 +2947,17 @@ private fun AlbumPlayerContent(
                                     else -> "Play"
                                 },
                             )
-                        }
-                    }
+                         }
+                     }
+                 }
+                 recitationSyncMessage?.let {
+                     Text(it, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                 }
                 }
             }
 
-            // Ayah content — Mushaf pager in Mushaf mode, individual ayah items otherwise
+             // Ayah content — Mushaf pager in Mushaf mode, individual ayah items otherwise
             if (continuousReadingMode) {
                 item(key = "mushaf_pager_${displaySurah.number}") {
                     MushafPagerView(
@@ -2972,7 +2975,9 @@ private fun AlbumPlayerContent(
                         surahNameArabic = displaySurah.nameArabic,
                         surahNameEnglish = displaySurah.nameEnglish,
                         scrollToAyah = scrollToAyahForMushafJump,
-                        highlightedAyahNumber = highlightedAyahNumber,
+                         highlightedAyahNumber = highlightedAyahNumber,
+                         recitingAyah = currentRecitingAyah,
+                         followRecitation = isPlaying,
                         onAyahLongPress = { ayahNumber ->
                             selectedAyahForOptions = ayahNumber
                             showBottomSheet = true
@@ -3009,6 +3014,10 @@ private fun AlbumPlayerContent(
                             tafsirNarration?.contains(ayah.numberInSurah) == true, studyMode = inlineTafsirContent != null) {
                         AyahTrackItem(
                             ayah = ayah,
+                            meaningLanguage = currentTranslation,
+                            onWordLongPress = {
+                                ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
+                            },
                             arabicFont = selectedArabicFont,
                             arabicFontSize = arabicFontSize,
                             textAlignment = textAlignment,
@@ -3019,9 +3028,10 @@ private fun AlbumPlayerContent(
                             isFavourite = ayah.numberInSurah in favouriteAyahs,
                             hasNote = ayah.numberInSurah in ayahsWithNotes,
                             isReciting = currentRecitingAyah == ayah.numberInSurah,
-                            isHighlighted = highlightedAyahNumber == ayah.numberInSurah,
+                             isHighlighted = (currentRecitingAyah ?: highlightedAyahNumber) == ayah.numberInSurah,
                             onClick = { onAyahClick(ayah) },
                             onLongPress = {
+                                ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
                                 selectedAyahForOptions = ayah.numberInSurah
                                 showBottomSheet = true
                             },
@@ -3049,8 +3059,8 @@ private fun AlbumPlayerContent(
             }
         }
 
-        if (inlineTafsirContent != null) com.starception.submission.feature.quran.AyahScrollHint(
-            ayahScrollGuide, tafsirNarration != null,
+        if (scrollGuideEnabled) com.starception.submission.feature.quran.AyahScrollHint(
+            ayahScrollGuide, followingNarration != null,
             Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp).navigationBarsPadding())
 
         // Draggable scrollbar - matches ForYou tab and other pages
@@ -3064,7 +3074,7 @@ private fun AlbumPlayerContent(
             state = scrollbarState,
             orientation = Orientation.Vertical,
             onThumbMoved = { position ->
-                if (inlineTafsirContent != null) ayahScrollGuide.scrollConnection.onPostScroll(
+                if (scrollGuideEnabled) ayahScrollGuide.scrollConnection.onPostScroll(
                     androidx.compose.ui.geometry.Offset(0f, 1f), androidx.compose.ui.geometry.Offset.Zero,
                     androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput)
                 thumbScroller(position)
@@ -3206,27 +3216,9 @@ private fun AlbumPlayerContent(
                                                 }
                                             }
                                         }
-                                        "wordstudy" -> {
-                                            // Word Study content in bottom sheet - use passed-in data
-                                            wordStudyData?.let { data ->
-                                                BottomSheetWordStudyContent(
-                                                    wordStudyData = data,
-                                                    selectedArabicFont = selectedArabicFont,
-                                                    onBack = {
-                                                        bottomSheetMode = "menu"
-                                                    },
-                                                )
-                                            } ?: run {
-                                                // Show loading indicator while data is being fetched
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(32.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator()
-                                                }
-                                            }
+                                         "wordstudy" -> {
+                                             WordByWordContent(displaySurah.number, selectedAyahForOptions!!,
+                                                 currentTranslation, onBack = { bottomSheetMode = "menu" })
                                         }
                                         else -> {
                                             // Actions list (menu mode)
@@ -3351,16 +3343,12 @@ private fun AlbumPlayerContent(
 
                                                 BottomSheetOption(
                                                     icon = Icons.Default.Book,
-                                                    title = "Word Study",
-                                                    description = "",
+                                                     title = "Word-by-word meanings",
+                                                     description = "Arabic words with individual meanings",
                                                     containerColor = Color.Transparent,
                                                     contentColor = Color.Transparent,
                                                     onClick = {
-                                                        // Load word study via callback and switch to wordstudy mode
-                                                        selectedAyahForOptions?.let { ayahNum ->
-                                                            onWordStudyClick(ayahNum)
-                                                        }
-                                                        bottomSheetMode = "wordstudy"
+                                                         bottomSheetMode = "wordstudy"
                                                     },
                                                 )
                                             }
@@ -5863,6 +5851,7 @@ private fun MushafPageWithFrame(
     showBismillah: Boolean,
     onAyahLongPress: (Int) -> Unit,
     ayahRanges: List<Pair<Int, IntRange>>,
+    onWordLongPress: ((ReaderWordSelection) -> Unit)? = null,
     highlightedAyahNumber: Int? = null,
     /** Double-tap on an ayah — toggles its translation inline in the page text. */
     onAyahDoubleTap: (Int) -> Unit = {},
@@ -6345,16 +6334,21 @@ private fun MushafPageWithFrame(
                                         } while (event.changes.any { it.pressed })
                                     }
                                 }
-                                .pointerInput(ayahRanges, pageText, onAyahDoubleTap, onAyahLongPress) {
+                                .pointerInput(ayahRanges, pageText, onAyahDoubleTap, onAyahLongPress, onWordLongPress) {
                                     detectTapGestures(
                                         onDoubleTap = { pos -> ayahAt(pos)?.let(onAyahDoubleTap) },
-                                        // Fall back to the page's first ayah only when the point
-                                        // maps nowhere. This USED to be unconditional — the old
-                                        // handler ignored the offset entirely, so a long-press
-                                        // anywhere on the page selected the first ayah on it.
+                                        // Word annotations retain the original word index even
+                                        // when an ayah or word continues onto the next page.
                                         onLongPress = { pos ->
-                                            (ayahAt(pos) ?: ayahRanges.firstOrNull()?.first)
-                                                ?.let(onAyahLongPress)
+                                            val offset = wordOffsetAt(pageLayout.value, pos)
+                                            val word = offset?.let { pageText.getStringAnnotations(QURAN_WORD_TAG, it, it)
+                                                .firstOrNull { annotation -> it >= annotation.start && it < annotation.end } }
+                                            if (word != null && onWordLongPress != null) {
+                                                val (verse, index) = word.item.split(':').map(String::toInt)
+                                                onWordLongPress(ReaderWordSelection(verse, index))
+                                            } else {
+                                                (ayahAt(pos) ?: ayahRanges.firstOrNull()?.first)?.let(onAyahLongPress)
+                                            }
                                         },
                                     )
                                 }
@@ -6523,6 +6517,8 @@ internal fun MushafPagerView(
      *  so the user can locate the verse the search link picked. */
     highlightedAyahNumber: Int? = null,
     onAyahLongPress: (Int) -> Unit,
+    recitingAyah: Int? = null,
+    followRecitation: Boolean = false,
     onPageChange: (current: Int, total: Int) -> Unit = { _, _ -> },
     onNavigateToPreviousSurah: () -> Unit = {},
     onNavigateToNextSurah: () -> Unit = {},
@@ -6533,10 +6529,23 @@ internal fun MushafPagerView(
     requestedPage: Int? = null,
     onPinchZoom: ((Float) -> Unit)? = null,
     onContentBottom: ((Float) -> Unit)? = null,
+    wordMeaningSource: com.starception.submission.core.qurandatabase.QuranWordByWordRepository? = null,
     modifier: Modifier = Modifier,
 ) {
     if (ayahs.isEmpty()) return
+    var selectedWord by remember(ayahs.first().surahNumber) { mutableStateOf<ReaderWordSelection?>(null) }
+    selectedWord?.let { selection ->
+        ayahs.firstOrNull { it.numberInSurah == selection.ayah }?.let { ayah ->
+            WordMeaningDialog(ayah.surahNumber, selection.ayah, ayah.text.substringBefore("\n\n"),
+                selection.index, translationCode, onDismiss = { selectedWord = null }, source = wordMeaningSource)
+        }
+    }
     val currentPinchZoom by rememberUpdatedState(onPinchZoom)
+    val recitationGuide = remember(ayahs.first().surahNumber) { com.starception.submission.feature.quran.AyahScrollGuide() }
+    val playingForFollow by rememberUpdatedState(followRecitation)
+    fun pauseRecitationFollow() {
+        if (playingForFollow) recitationGuide.manualScroll(narrating = true, longAyah = false)
+    }
 
     val markerColor = MaterialTheme.colorScheme.primary
     val surfaceColor = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surface
@@ -6548,6 +6557,10 @@ internal fun MushafPagerView(
         initialPage = 0,
         pageCount = { pagerPageCount },
     )
+    suspend fun navigateMushafPage(page: Int) {
+        pauseRecitationFollow()
+        state.animateScrollToPage(page)
+    }
     var initialPageRestored by remember(ayahs) { mutableStateOf(false) }
 
     // Pinch streams a new font size every frame; re-measuring the whole surah at
@@ -6574,24 +6587,36 @@ internal fun MushafPagerView(
     // is on screen. Activity.onKeyDown checks MushafKeyBus.handle{Next,Prev}().
     val mushafScope = rememberCoroutineScope()
     val miniBarOwner = remember { Any() }
-    DisposableEffect(state, pagerPageCount, embedded) {
+    DisposableEffect(state, pagerPageCount, embedded, followRecitation) {
         if (!embedded) MushafKeyBus.bind(
-            next = {
+             next = {
+                 pauseRecitationFollow()
                 mushafScope.launch {
                     if (state.currentPage < pagerPageCount - 1) {
-                        state.animateScrollToPage(state.currentPage + 1)
+                        navigateMushafPage(state.currentPage + 1)
                     }
                 }
             },
-            prev = {
+             prev = {
+                 pauseRecitationFollow()
                 mushafScope.launch {
                     if (state.currentPage > 0) {
-                        state.animateScrollToPage(state.currentPage - 1)
+                        navigateMushafPage(state.currentPage - 1)
                     }
                 }
             },
         )
         onDispose { if (!embedded) MushafKeyBus.unbind() }
+    }
+    LaunchedEffect(state, parentScrollState, followRecitation) {
+        if (followRecitation) kotlinx.coroutines.coroutineScope {
+            launch { state.interactionSource.interactions.collect { interaction ->
+                if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) pauseRecitationFollow()
+            } }
+            parentScrollState?.let { parent -> launch { parent.interactionSource.interactions.collect { interaction ->
+                if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) pauseRecitationFollow()
+            } } }
+        } else recitationGuide.follow()
     }
     val statusBarHeight = with(density) {
         val cutout = WindowInsets.displayCutout.getTop(this)
@@ -6739,6 +6764,10 @@ internal fun MushafPagerView(
                 // cannot disturb shaping because the shaping has already happened.
                 val arabicStart = length
                 append(arabicText)
+                readerWords(arabicText).forEachIndexed { index, word ->
+                    addStringAnnotation(QURAN_WORD_TAG, "${ayah.numberInSurah}:$index",
+                        arabicStart + word.range.first, arabicStart + word.range.last + 1)
+                }
                 if (showTajweed) {
                     tajweedAnnotations[ayah.numberInSurah]?.forEach { rule ->
                         val start = (arabicStart + rule.startIndex).coerceIn(arabicStart, length)
@@ -7015,7 +7044,7 @@ internal fun MushafPagerView(
                                     // Pulling down from Mushaf reveals the album header and
                                     // Surah information, then settles cleanly at its top.
                                     verticalDragTotal > verticalThreshold -> {
-                                        if (embedded && state.currentPage > 0) state.animateScrollToPage(state.currentPage - 1)
+                                        if (embedded && state.currentPage > 0) navigateMushafPage(state.currentPage - 1)
                                         else parentScrollState?.animateScrollToItem(
                                             index = 0,
                                             scrollOffset = 0,
@@ -7028,7 +7057,7 @@ internal fun MushafPagerView(
                                     verticalDragTotal < -verticalThreshold -> {
                                         if (startedAtMushaf) {
                                             if (state.currentPage < pagerPageCount - 1) {
-                                                state.animateScrollToPage(state.currentPage + 1)
+                                                navigateMushafPage(state.currentPage + 1)
                                             }
                                         } else {
                                             parentScrollState?.animateScrollToItem(
@@ -7349,7 +7378,7 @@ internal fun MushafPagerView(
                         next = {
                             if (state.currentPage < pagerPageCount - 1) {
                                 mushafScope.launch {
-                                    state.animateScrollToPage(state.currentPage + 1)
+                                    navigateMushafPage(state.currentPage + 1)
                                 }
                             } else if (ayahs.first().surahNumber < 114) {
                                 onNavigateToNextSurah()
@@ -7358,21 +7387,23 @@ internal fun MushafPagerView(
                         previous = {
                             if (state.currentPage > 0) {
                                 mushafScope.launch {
-                                    state.animateScrollToPage(state.currentPage - 1)
+                                    navigateMushafPage(state.currentPage - 1)
                                 }
                             } else if (ayahs.first().surahNumber > 1) {
                                 onNavigateToPreviousSurah()
                             }
                         },
-                        openInfo = {
-                            mushafScope.launch {
+                         openInfo = {
+                             pauseRecitationFollow()
+                             mushafScope.launch {
                                 parentScrollState?.animateScrollToItem(
                                     index = 0,
                                     scrollOffset = 0,
                                 )
                             }
                         },
-                        jumpToPage = { requestedPage ->
+                         jumpToPage = { requestedPage ->
+                             pauseRecitationFollow()
                             val pageIndex = (requestedPage - 1)
                                 .coerceIn(0, pagerPageCount - 1)
                             mushafScope.launch { state.scrollToPage(pageIndex) }
@@ -7528,6 +7559,22 @@ internal fun MushafPagerView(
                     }
                 }
             }
+            LaunchedEffect(paginatedPages, recitingAyah, followRecitation, recitationGuide.following, parentScrollState) {
+                val verse = recitingAyah ?: return@LaunchedEffect
+                if (followRecitation && recitationGuide.following) {
+                    val target = paginatedPages.indexOfFirst { page -> page.ayahRanges.any { it.first == verse } }
+                    if (target >= 0) {
+                        snapshotFlow { state.pageCount }.first { it > target }
+                        parentScrollState?.let { parent ->
+                            if (parent.firstVisibleItemIndex == 0) {
+                                snapshotFlow { parent.layoutInfo.totalItemsCount }.first { it > 1 }
+                                parent.animateScrollToItem(1)
+                            }
+                        }
+                        if (target != state.currentPage) state.animateScrollToPage(target)
+                    }
+                }
+            }
 
             val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
             val toggleInlineTranslation: (Int) -> Unit = { ayahNumber ->
@@ -7623,16 +7670,18 @@ internal fun MushafPagerView(
                     translationCode = translationCode,
                     lineHeightSp = page.lineHeightSp,
                     showBismillah = page.showBismillah,
-                    onAyahLongPress = onAyahLongPress,
+                    onAyahLongPress = { verse -> pauseRecitationFollow(); onAyahLongPress(verse) },
+                    onWordLongPress = { word -> pauseRecitationFollow(); selectedWord = word },
                     ayahRanges = page.ayahRanges,
                     // A revealed ayah is also the selected one, so the verse the
                     // gloss belongs to lights up under the words — otherwise, on a
                     // dense page, nothing tells the reader which of the ayahs above
                     // the translation it is explaining. Outranks the search
                     // highlight, which is stale once the reader starts tapping.
-                    highlightedAyahNumber = inlinedAyah ?: highlightedAyahNumber,
+                    highlightedAyahNumber = recitingAyah ?: inlinedAyah ?: highlightedAyahNumber,
                     interactive = pageIndex == state.currentPage,
                     onAyahDoubleTap = { ayahNumber ->
+                        pauseRecitationFollow()
                         // No re-anchoring here on purpose. The gloss is inserted AFTER
                         // the tapped ayah, which sits on this page, so every line before
                         // this page's first character is untouched and repagination
@@ -7647,6 +7696,10 @@ internal fun MushafPagerView(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+
+            com.starception.submission.feature.quran.AyahScrollHint(recitationGuide,
+                followRecitation && recitingAyah != null,
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 12.dp).navigationBarsPadding())
 
             val atFirstPage = state.currentPage == 0
             val atLastPage = paginatedPages.isNotEmpty() &&
@@ -7694,7 +7747,7 @@ internal fun MushafPagerView(
                         onNavigateToPreviousSurah()
                     } else {
                         mushafScope.launch {
-                            state.animateScrollToPage(state.currentPage - 1)
+                            navigateMushafPage(state.currentPage - 1)
                         }
                     }
                 },
@@ -7716,7 +7769,7 @@ internal fun MushafPagerView(
                         onNavigateToNextSurah()
                     } else {
                         mushafScope.launch {
-                            state.animateScrollToPage(state.currentPage + 1)
+                            navigateMushafPage(state.currentPage + 1)
                         }
                     }
                 },
@@ -8175,8 +8228,11 @@ private fun AyahOrnamentMarker(
 }
 
 @Composable
-private fun AyahTrackItem(
+internal fun AyahTrackItem(
     ayah: Ayah,
+    meaningLanguage: String = "en",
+    onWordLongPress: () -> Unit = {},
+    wordMeaningSource: com.starception.submission.core.qurandatabase.QuranWordByWordRepository? = null,
     arabicFont: String = "default",
     arabicFontSize: Float = 22f,
     textAlignment: String = "start",
@@ -8201,6 +8257,27 @@ private fun AyahTrackItem(
         splitTrailingPauseMark(rawArabicText)
     }
     val translationText = parts.getOrNull(1)
+    var selectedWord by remember(ayah.surahNumber, ayah.numberInSurah, arabicText) { mutableStateOf<Int?>(null) }
+    var arabicLayout by remember(arabicText) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val words = remember(arabicText) { readerWords(arabicText) }
+    selectedWord?.let { index ->
+        WordMeaningDialog(ayah.surahNumber, ayah.numberInSurah, arabicText, index, meaningLanguage,
+            onDismiss = { selectedWord = null }, source = wordMeaningSource)
+    }
+    val wordGesture = Modifier.pointerInput(arabicText, onClick, onLongPress, onDoubleTap, onWordLongPress) {
+        detectTapGestures(
+            onTap = { onClick() },
+            onDoubleTap = { onDoubleTap() },
+            onLongPress = { position ->
+                val offset = wordOffsetAt(arabicLayout, position)
+                val index = words.indexOfFirst { offset != null && offset in it.range }
+                if (index >= 0) {
+                    onWordLongPress()
+                    selectedWord = index
+                } else onLongPress()
+            },
+        )
+    }
 
     // Soft tint when this ayah is the one currently being recited, OR was
     // jumped to from search (e.g. "Ayatul Kursi" → 2:255). Reciting wins so a
@@ -8281,17 +8358,19 @@ private fun AyahTrackItem(
                     )
                     Text(
                         text = annotatedArabicText,
+                        onTextLayout = { arabicLayout = it },
                         style = MaterialTheme.typography.bodyLarge.merge(arabicTextStyle),
                         textAlign = textAlign,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(wordGesture),
                     )
                 } else {
                     Text(
                         text = arabicText,
+                        onTextLayout = { arabicLayout = it },
                         style = MaterialTheme.typography.bodyLarge.merge(arabicTextStyle),
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = textAlign,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(wordGesture),
                     )
                 }
 

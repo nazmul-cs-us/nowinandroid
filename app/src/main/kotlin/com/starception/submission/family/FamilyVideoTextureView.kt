@@ -15,11 +15,12 @@ import org.webrtc.VideoSink
 import java.util.concurrent.CountDownLatch
 
 /** A view-composited video surface that follows its parent's clip and position. */
-internal class FamilyVideoTextureView(context: Context, eglContext: EglBase.Context) :
+internal class FamilyVideoTextureView(context: Context, eglContext: EglBase.Context,
+    private val cropToFill: Boolean = false) :
     TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
     val renderer = EglRenderer("FamilyVideo")
     private val videoLayout = RendererCommon.VideoLayoutMeasure().apply {
-        setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+        setScalingType(if (cropToFill) RendererCommon.ScalingType.SCALE_ASPECT_FILL else RendererCommon.ScalingType.SCALE_ASPECT_FIT)
     }
     @Volatile private var frameSize = Size(0, 0)
 
@@ -47,10 +48,24 @@ internal class FamilyVideoTextureView(context: Context, eglContext: EglBase.Cont
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        updateLayoutAspectRatio(width, height)
         renderer.createEglSurface(surface)
     }
 
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        updateLayoutAspectRatio(width, height)
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        updateLayoutAspectRatio(width, height)
+    }
+
+    private fun updateLayoutAspectRatio(width: Int, height: Int) {
+        // Crop in the renderer rather than stretching the texture. Remote video
+        // retains its original fit policy so the other participant is not cropped.
+        renderer.setLayoutAspectRatio(familyVideoLayoutAspectRatio(width, height, cropToFill))
+    }
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
@@ -65,3 +80,6 @@ internal class FamilyVideoTextureView(context: Context, eglContext: EglBase.Cont
         renderer.release()
     }
 }
+
+internal fun familyVideoLayoutAspectRatio(width: Int, height: Int, cropToFill: Boolean): Float =
+    if (cropToFill && width > 0 && height > 0) width.toFloat() / height else 0f

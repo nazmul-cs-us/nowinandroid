@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -30,12 +33,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -79,6 +86,7 @@ import kotlin.math.roundToInt
 enum class FurtherReadingKind { Quran, Hadith, Dua }
 
 @Suppress("DEPRECATION") // The common clipboard manager supports text on both Android and iOS.
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FurtherReadingListItem(
     title: String,
@@ -99,10 +107,16 @@ fun FurtherReadingListItem(
     onDelete: (() -> Unit)? = null,
     copyExcerpt: String? = excerpt,
     inlinePassage: String? = null,
+    previewContent: ReadingDetailContent = ReadingDetailContent(inlinePassage ?: copyExcerpt.orEmpty()),
+    loadPreviewContent: (suspend () -> ReadingDetailContent?)? = null,
 ) {
     val density = LocalDensity.current
     val revealWidth = if (onDelete != null) 152.dp else 100.dp
     val revealPx = with(density) { revealWidth.toPx() }
+    val measurer = rememberTextMeasurer()
+    val deleteLabel = measurer.measure(AnnotatedString("Delete"), style = MaterialTheme.typography.labelLarge)
+    val deleteRevealWidth = with(density) { deleteLabel.size.width.toDp() } + 24.dp + 8.dp + 32.dp
+    val deleteRevealPx = with(density) { deleteRevealWidth.toPx() }
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val offset = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
@@ -110,6 +124,10 @@ fun FurtherReadingListItem(
     var rowWidth by remember { mutableFloatStateOf(0f) }
     var primaryReadInProgress by remember { mutableStateOf(false) }
     var startedOpen by remember { mutableStateOf(false) }
+    var gestureOriginSide by remember { mutableIntStateOf(0) }
+    var startActions by remember { mutableStateOf(false) }
+    var previewVisible by remember { mutableStateOf(false) }
+    val canPreview = kind != FurtherReadingKind.Quran
     val scope = rememberCoroutineScope()
     val currentOpen = rememberUpdatedState(onOpen)
     val currentExpanded = rememberUpdatedState(onExpandedChange)
@@ -141,19 +159,36 @@ fun FurtherReadingListItem(
         onDelete?.invoke()
         Unit
     }
-    LaunchedEffect(expanded, dragging, revealPx, primaryReadInProgress) {
-        if (!dragging && !primaryReadInProgress) offset.animateTo(if (expanded) -revealPx else 0f, NiaMotion.gentleTween())
+    LaunchedEffect(expanded, dragging, revealPx, deleteRevealPx, startActions, primaryReadInProgress) {
+        if (!dragging && !primaryReadInProgress) offset.animateTo(
+            if (!expanded) 0f else if (startActions && onDelete != null) deleteRevealPx else -revealPx,
+            NiaMotion.spatialSlow())
     }
     val currentOffset = if (dragging) dragOffset else offset.value
-    val reveal = (abs(currentOffset) / revealPx).coerceIn(0f, 1f)
+    val reveal = (abs(currentOffset) / if (currentOffset > 0f && onDelete != null) deleteRevealPx else revealPx).coerceIn(0f, 1f)
     val actionsReady = expanded && !dragging && !primaryReadInProgress && currentOffset <= -revealPx * .99f
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape((16f + 8f * reveal).dp)
     val colors = MaterialTheme.colorScheme
     val ink = colors.onSurface
     Box(modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width.toFloat() }.clipToBounds()) {
         if (currentOffset > 0f) {
-            Row(Modifier.matchParentSize().clearAndSetSemantics {}, horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-                ReadingAction(null, "Open $title", false,
+            val deleteReady = onDelete != null && expanded && !dragging && currentOffset >= deleteRevealPx * .99f
+            Row(Modifier.matchParentSize().then(if (deleteReady) Modifier else Modifier.clearAndSetSemantics {}),
+                horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
+                if (onDelete != null) FilledTonalButton(
+                    onClick = delete, enabled = deleteReady,
+                    modifier = Modifier.width(deleteRevealWidth).height(48.dp)
+                        .semantics { contentDescription = "Delete recommendation: $title" },
+                    shape = RoundedCornerShape((6f + 18f * reveal).dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.errorContainer, contentColor = colors.onErrorContainer,
+                        disabledContainerColor = colors.errorContainer, disabledContentColor = colors.onErrorContainer),
+                ) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete", style = MaterialTheme.typography.labelLarge)
+                } else ReadingAction(null, "Open $title", false,
                     Modifier.width(48.dp).height(48.dp), progress = 1f, primary = true) {}
             }
         }
@@ -192,12 +227,22 @@ fun FurtherReadingListItem(
             modifier = Modifier.fillMaxWidth()
                 .offset { IntOffset((currentOffset * direction).roundToInt(), 0) }
                 .draggable(
-                    state = rememberDraggableState { delta -> dragOffset = (dragOffset + delta * direction).coerceIn(-rowWidth, rowWidth) },
+                    state = rememberDraggableState { delta ->
+                        dragOffset = (dragOffset + delta * direction).coerceIn(
+                            if (gestureOriginSide > 0) 0f else -rowWidth,
+                            if (gestureOriginSide < 0) 0f else if (onDelete != null) deleteRevealPx * 1.08f else rowWidth)
+                    },
                     orientation = Orientation.Horizontal,
                     enabled = !primaryReadInProgress,
                     onDragStarted = {
                         offset.stop()
                         dragOffset = offset.value
+                        gestureOriginSide = when {
+                            dragOffset > .5f -> 1
+                            dragOffset < -.5f -> -1
+                            else -> 0
+                        }
+                        startActions = dragOffset > 0f
                         startedOpen = dragOffset <= -revealPx * .9f
                         dragging = true
                         onExpandedChange(true)
@@ -205,11 +250,19 @@ fun FurtherReadingListItem(
                     onDragStopped = { velocity ->
                         offset.snapTo(dragOffset)
                         val speed = velocity * direction
-                        val readFromStart = dragOffset > 0f && (dragOffset > rowWidth * .5f || speed > 900f)
+                        val readFromStart = onDelete == null && dragOffset > 0f && (dragOffset > rowWidth * .5f || speed > 900f)
                         val readFromEnd = startedOpen && dragOffset < -(rowWidth + revealPx) / 2f
                         if (readFromStart || readFromEnd) {
                             requestRead(if (readFromStart) 1f else -1f)
+                        } else if (onDelete != null && dragOffset > 0f) {
+                            startActions = true
+                            onExpandedChange(when {
+                                speed < -900f -> false
+                                speed > 900f -> true
+                                else -> dragOffset > deleteRevealPx * .5f
+                            })
                         } else {
+                            startActions = false
                             val open = when {
                                 dragOffset >= 0f -> false
                                 speed < -900f -> true
@@ -221,13 +274,17 @@ fun FurtherReadingListItem(
                         dragging = false
                     },
                 )
-                .clickable(role = Role.Button, onClickLabel = "Read $title") {
-                    if (expanded || reveal > .01f) onExpandedChange(false) else onOpen()
-                }
+                .combinedClickable(role = Role.Button, onClickLabel = "Read $title",
+                    onClick = { if (expanded || reveal > .01f) onExpandedChange(false) else onOpen() },
+                    onLongClickLabel = if (canPreview) "Preview details for $title" else null,
+                    onLongClick = if (canPreview) ({ onExpandedChange(false); previewVisible = true }) else null)
                 .semantics {
                     stateDescription = if (expanded) "Actions shown" else "Actions hidden"
                     customActions = buildList {
                         add(CustomAccessibilityAction("Read $title") { onOpen(); true })
+                        if (canPreview) add(CustomAccessibilityAction("Preview details") {
+                            onExpandedChange(false); previewVisible = true; true
+                        })
                         if (!copyExcerpt.isNullOrBlank()) add(CustomAccessibilityAction("Copy excerpt") { copy(); true })
                         if (onDelete != null) add(CustomAccessibilityAction("Delete recommendation") { delete(); true })
                         add(CustomAccessibilityAction(if (expanded) "Hide actions" else "Show actions") {
@@ -262,7 +319,7 @@ fun FurtherReadingListItem(
                         }
                     }
                     IconButton(
-                        onClick = { onExpandedChange(!expanded) },
+                        onClick = { startActions = false; onExpandedChange(!expanded) },
                         modifier = Modifier.size(48.dp).semantics {
                             contentDescription = "${if (expanded) "Hide" else "Show"} actions for $title"
                         },
@@ -283,6 +340,8 @@ fun FurtherReadingListItem(
             }
         }
     }
+    if (previewVisible) ReadingDetailsPopup(title, source, details, translationStatus, previewContent,
+        onDismiss = { previewVisible = false }, onOpen = onOpen, loadContent = loadPreviewContent)
 }
 
 @Composable
@@ -330,15 +389,8 @@ private fun ReadingMenuToggle(reveal: Float, color: Color) {
     Canvas(Modifier.size(24.dp)) {
         val unit = size.minDimension / 24f
         fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
-        fun mix(start: Float, end: Float) = start + (end - start) * progress
-        val radius = mix(1.7f, 1f) * unit
-        if (progress < 1f) drawCircle(color, 1.7f * (1f - progress) * unit, point(12f, 12f))
-        if (progress == 0f) {
-            drawCircle(color, radius, point(6f, 12f))
-            drawCircle(color, radius, point(18f, 12f))
-        } else {
-            drawLine(color, point(6f, mix(12f, 6f)), point(mix(6f, 18f), mix(12f, 18f)), radius * 2f, StrokeCap.Round)
-            drawLine(color, point(18f, mix(12f, 6f)), point(mix(18f, 6f), mix(12f, 18f)), radius * 2f, StrokeCap.Round)
-        }
+        val radius = (1.7f + .15f * progress) * unit
+        val spacing = 6f + .5f * progress
+        for (x in listOf(12f - spacing, 12f, 12f + spacing)) drawCircle(color, radius, point(x, 12f))
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -190,6 +191,93 @@ class ExpandedHeaderMorphTest {
         compose.runOnIdle { offset.floatValue = 0f }
         fixed.assertIsEnabled().performClick()
         assertEquals(2, plays)
+    }
+
+    @Test fun retiringALoopCopyCannotRemoveTheActiveCopyOfTheSameTile() {
+        val registry = ExpandedHeaderActionRegistry()
+        val oldOwner = Any()
+        val currentOwner = Any()
+        val oldAction: ExpandedHeaderAction = {}
+        val currentAction: ExpandedHeaderAction = {}
+        registry.update(4, oldOwner, oldAction)
+        registry.update(9, currentOwner, currentAction)
+        registry.update(4, oldOwner, null)
+        assertNull(registry[4])
+        assertSame("Both positions are AI suggested, but only the old physical page was disposed", currentAction, registry[9])
+    }
+
+    @Test fun staleCleanupCannotRemoveANewerRegistrationForTheSamePosition() {
+        val registry = ExpandedHeaderActionRegistry()
+        val oldOwner = Any()
+        val currentOwner = Any()
+        val action: ExpandedHeaderAction = {}
+        registry.update(9, oldOwner, action)
+        registry.update(9, currentOwner, action)
+        registry.update(9, oldOwner, null)
+        assertSame(action, registry[9])
+        registry.update(9, currentOwner, null)
+        assertNull(registry[9])
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun hostedSourceActionRemainsVisibleAndClickableAfterTheOldLoopPageIsDisposed() {
+        val keepOldPage = mutableStateOf(true)
+        var oldOpens = 0
+        var currentOpens = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                val registry = remember { ExpandedHeaderActionRegistry() }
+                val oldOwner = remember { Any() }
+                val currentOwner = remember { Any() }
+                val registerOld = remember { { action: ExpandedHeaderAction? -> registry.update(4, oldOwner, action) } }
+                val registerCurrent = remember { { action: ExpandedHeaderAction? -> registry.update(9, currentOwner, action) } }
+                Box(Modifier.size(393.dp, 720.dp)) {
+                    if (keepOldPage.value) key(4) {
+                        InsightPreviewCard(label = "AI suggested", title = "", compactProgress = 0f,
+                            backgroundPainterRes = Res.drawable.insight_quran_background,
+                            expansionProgress = 1f, isExpanded = true, fluidFullBleed = true,
+                            useEditorialExpandedLayout = true, actionDescription = "Open verified source",
+                            onHeaderActionContent = registerOld, onClick = { oldOpens++ })
+                    }
+                    key(9) {
+                        InsightPreviewCard(label = "AI suggested", title = "", compactProgress = 0f,
+                            backgroundPainterRes = Res.drawable.insight_quran_background,
+                            expansionProgress = 1f, isExpanded = true, fluidFullBleed = true,
+                            useEditorialExpandedLayout = true, actionDescription = "Open verified source",
+                            onHeaderActionContent = registerCurrent, onClick = { currentOpens++ })
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).size(48.dp)) { registry[9]?.invoke() }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Open verified source").assertIsEnabled().performClick()
+        compose.runOnIdle { keepOldPage.value = false }
+        compose.onNodeWithContentDescription("Open verified source").assertIsEnabled().performClick()
+        assertEquals(2, currentOpens)
+        assertEquals(0, oldOpens)
+    }
+
+    @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @Test fun undoOnlyCardsDoNotRegisterAnEmptyPrimaryAction() {
+        var published: ExpandedHeaderAction? = {}
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                Box(Modifier.size(393.dp, 720.dp)) {
+                    InsightPreviewCard(label = "Today's salah", title = "", compactProgress = 0f,
+                        backgroundPainterRes = Res.drawable.insight_quran_background,
+                        expansionProgress = 1f, isExpanded = true, fluidFullBleed = true,
+                        useEditorialExpandedLayout = true, undoPrayerName = "Fajr", onPrayerUndo = {},
+                        onHeaderActionContent = { published = it })
+                }
+            }
+        }
+        compose.runOnIdle { assertNull(published) }
     }
 
     private fun pixels(file: File): IntArray {

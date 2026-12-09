@@ -192,7 +192,7 @@ class ImmersiveHomeCoverTest {
         assertTrue("The next cover should settle", positions.lastOrNull()?.let { it > .95f } == true)
     }
 
-    @Test fun coverCopyDriftsGentlyAndRecoversWhenSwipeIsCancelled() {
+    @Test fun coverCopyStaysAnchoredAndRecoversWhenSwipeIsCancelled() {
         compose.mainClock.autoAdvance = false
         compose.setContent { CoverTestScene(dark = false, onOpen = {}) }
         val original = compose.onNodeWithText("Make time for Fajr", useUnmergedTree = true).getUnclippedBoundsInRoot()
@@ -203,8 +203,8 @@ class ImmersiveHomeCoverTest {
         compose.mainClock.advanceTimeByFrame()
         val duringDrag = compose.onNodeWithText("Make time for Fajr", useUnmergedTree = true).getUnclippedBoundsInRoot()
         compose.onRoot().captureRoboImage("build/outputs/reference-motion/home-copy-drag.png")
-        assertTrue("Copy should not travel across the screen: before=$original, during=$duringDrag",
-            abs((duringDrag.left - original.left).value) < 12f)
+        assertEquals("The caption must not drift sideways during a swipe", original.left.value, duringDrag.left.value, .5f)
+        assertEquals("The caption must not drop and readjust during a swipe", original.top.value, duringDrag.top.value, .5f)
         compose.onRoot().performTouchInput {
             moveTo(Offset(330f, 380f), delayMillis = 400)
             up()

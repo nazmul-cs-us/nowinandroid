@@ -12,6 +12,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateContentSize
+import com.starception.submission.core.designsystem.animation.NiaMotion
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -195,7 +197,7 @@ internal fun FamilyScreenContent(
         SharedTransitionLayout(Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = state.chatPeer,
-                transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
+                transitionSpec = { familyMorphTransition() },
                 label = "Family conversation",
             ) { peer ->
                 val active = peer == state.chatPeer
@@ -206,6 +208,14 @@ internal fun FamilyScreenContent(
                     Modifier.sharedElement(
                         sharedContentState = rememberSharedContentState(key = jid),
                         animatedVisibilityScope = this@AnimatedContent,
+                        boundsTransform = { _, _ -> NiaMotion.spatialSlow() },
+                    )
+                }
+                val conversationSurface: @Composable (String) -> Modifier = { jid ->
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = "conversation-surface:$jid"),
+                        animatedVisibilityScope = this@AnimatedContent,
+                        boundsTransform = { _, _ -> NiaMotion.spatialSlow() },
                     )
                 }
                 Box(Modifier.fillMaxSize().familyMotionInteraction(active)) {
@@ -213,10 +223,13 @@ internal fun FamilyScreenContent(
                         screenState.SaveableStateProvider("family-directory") {
                             FamilyScreenBody(
                                 displayedState, actions, initialAccount, initialPassword, suggestedPeer, avatar,
+                                conversationSurface,
                             )
                         }
                     } else {
-                        FamilyChatContent(displayedState, actions, active = active, avatar = avatar)
+                        Box(conversationSurface(peer).fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                            FamilyChatContent(displayedState, actions, active = active, avatar = avatar)
+                        }
                     }
                 }
             }
@@ -246,6 +259,7 @@ private fun FamilyScreenBody(
     initialPassword: String,
     suggestedPeer: String,
     avatar: @Composable (String) -> Modifier,
+    conversationSurface: @Composable (String) -> Modifier,
 ) {
     val signedIn = state.connected || state.reconnecting
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -446,7 +460,12 @@ private fun FamilyScreenBody(
                         }
                     }
                     items(shown, key = { it.jid }) { member ->
-                        Column {
+                        Column(Modifier.animateItem(
+                            fadeInSpec = NiaMotion.effectsDefault(),
+                            placementSpec = NiaMotion.spatialSlow(),
+                            fadeOutSpec = NiaMotion.effectsDefault(),
+                        ).then(if (!directory && member.status == "accepted") conversationSurface(member.jid) else Modifier)
+                            .background(colors.panel).animateContentSize(NiaMotion.spatialSlow())) {
                             Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { if (member.status == "accepted" && !directory) actions.openChat(member.jid) else selected = member }
                                 .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -460,14 +479,19 @@ private fun FamilyScreenBody(
                                     val presence = if (signedIn && state.serviceReady) member.presence else "unknown"
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val conversation = state.conversations.find { it.peer == member.jid }
-                                        Text((if (!directory) conversation?.lastMessage?.preview(state.me) else null) ?: when (member.status) { "incoming" -> "Invited you to join"; "outgoing" -> "Waiting for acceptance"
-                                            else -> familyPresenceText(member, state.serviceReady, presenceTime) },
+                                        val subtitle = (if (!directory) conversation?.lastMessage?.preview(state.me) else null) ?: when (member.status) { "incoming" -> "Invited you to join"; "outgoing" -> "Waiting for acceptance"
+                                            else -> familyPresenceText(member, state.serviceReady, presenceTime) }
+                                        AnimatedContent(subtitle, transitionSpec = { familyMorphTransition() }, label = "Family row detail") { text ->
+                                        Text(text,
                                             color = if ((conversation?.unread ?: 0) > 0) colors.ink else colors.muted,
                                             fontWeight = if ((conversation?.unread ?: 0) > 0) FontWeight.Medium else FontWeight.Normal,
-                                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                             fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
-                                if (!directory) state.conversations.find { it.peer == member.jid }?.let { summary ->
+                                AnimatedVisibility(!directory, enter = androidx.compose.animation.fadeIn(NiaMotion.effectsDefault()) + androidx.compose.animation.expandHorizontally(NiaMotion.spatialSlow()),
+                                    exit = androidx.compose.animation.fadeOut(NiaMotion.effectsDefault()) + androidx.compose.animation.shrinkHorizontally(NiaMotion.spatialSlow())) {
+                                state.conversations.find { it.peer == member.jid }?.let { summary ->
                                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         summary.lastMessage?.let { Text(familyTime(it.createdAt), fontSize = 11.sp, color = colors.muted) }
                                         if (summary.unread > 0) Surface(
@@ -481,8 +505,12 @@ private fun FamilyScreenBody(
                                         }
                                     }
                                 }
-                                if (directory && member.status == "accepted") IconButton(onClick = { actions.voice(member.jid) }, enabled = canCall) {
-                                    Icon(Icons.Rounded.Call, "Call ${callDisplayName(member.jid)}", tint = colors.accent)
+                                }
+                                AnimatedVisibility(directory && member.status == "accepted", enter = androidx.compose.animation.fadeIn(NiaMotion.effectsDefault()) + androidx.compose.animation.expandHorizontally(NiaMotion.spatialSlow()),
+                                    exit = androidx.compose.animation.fadeOut(NiaMotion.effectsDefault()) + androidx.compose.animation.shrinkHorizontally(NiaMotion.spatialSlow())) {
+                                IconButton(onClick = { actions.voice(member.jid) }, enabled = canCall && directory) {
+                                     Icon(Icons.Rounded.Call, "Call ${callDisplayName(member.jid)}", tint = colors.accent)
+                                }
                                 }
                                 if (member.status != "accepted") Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "View invitation", Modifier.size(20.dp), tint = colors.muted)
                             }
@@ -849,7 +877,9 @@ private fun VideoSurface(media: AndroidFamilyMedia, local: Boolean, modifier: Mo
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val mirror = if (local) media.localPreviewMirrored.collectAsStateWithLifecycle().value else false
     val latestFrameConsumer by rememberUpdatedState(onGlassFrame)
-    val videoView = remember(context, media) { FamilyVideoTextureView(context, media.egl.eglBaseContext) }
+    val videoView = remember(context, media, local) {
+        FamilyVideoTextureView(context, media.egl.eglBaseContext, cropToFill = local)
+    }
     val renderer = videoView.renderer
     DisposableEffect(track, videoView) {
         renderer.clearImage()
@@ -878,6 +908,8 @@ private fun VideoSurface(media: AndroidFamilyMedia, local: Boolean, modifier: Mo
     }
     DisposableEffect(videoView) { onDispose { videoView.release() } }
     Box(modifier, contentAlignment = Alignment.Center) {
-        AndroidView(factory = { videoView }, update = { it.renderer.setMirror(mirror) })
+        AndroidView(factory = { videoView },
+            modifier = if (local) Modifier.fillMaxSize() else Modifier,
+            update = { it.renderer.setMirror(mirror) })
     }
 }

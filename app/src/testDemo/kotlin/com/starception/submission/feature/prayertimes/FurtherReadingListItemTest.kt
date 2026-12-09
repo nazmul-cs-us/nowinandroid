@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -154,7 +155,11 @@ class FurtherReadingListItemTest {
 }
 
 @Composable
+@OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
 private fun ReadingFixture(modifier: Modifier = Modifier, onOpen: (Int) -> Unit = {}) {
+    CompositionLocalProvider(LocalInspectionMode provides true) {
+        org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+    }
     MaterialTheme {
         var active by remember { mutableStateOf<Int?>(null) }
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(modifier).padding(24.dp),

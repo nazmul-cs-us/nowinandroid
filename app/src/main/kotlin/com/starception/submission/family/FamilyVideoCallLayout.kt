@@ -28,7 +28,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,16 +75,20 @@ internal fun FamilyVideoCallLayout(
         val videoBottomMargin = 0.dp
         val obscuredVideo = if (wide) 0.dp else (shelfHeight - videoBottomMargin).coerceAtLeast(0.dp)
         Box(Modifier.fillMaxSize().then(if (wide) Modifier.padding(end = shelfWidth + 12.dp) else Modifier.padding(bottom = videoBottomMargin))
-            .clip(RoundedCornerShape(32.dp)).background(colors.surfaceContainerHigh).layerBackdrop(backdrop)
+            .clip(RoundedCornerShape(32.dp)).background(if (outgoing) FamilyVisuals.forest else colors.surfaceContainerHigh).layerBackdrop(backdrop)
             .testTag("familyVideoMainCard")) {
-            // The native video view is outside the Compose backdrop layer.
-            if (glassFrame != null) Image(
+            // Active remote video needs a sampled backdrop for glass controls.
+            // Outgoing video belongs only in the thumbnail: a full-card sample
+            // leaks through the gap between the caller hero and control shelf.
+            if (!outgoing && glassFrame != null) Image(
                 glassFrame, null, Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
+            if (!outgoing && !incoming) remoteVideo()
             if (outgoing) {
-                if (state.camera && localReady) localVideo()
-            } else if (!incoming) remoteVideo()
+                FamilyOutgoingVideoHero(state, status, localReady, localVideo,
+                    Modifier.fillMaxSize().padding(bottom = obscuredVideo + 12.dp))
+            } else {
             Box(Modifier.fillMaxWidth().height(180.dp).background(Brush.verticalGradient(
                 listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
             Column(Modifier.fillMaxSize().padding(bottom = obscuredVideo + 12.dp)) {
@@ -108,6 +118,7 @@ internal fun FamilyVideoCallLayout(
                     }
                 }
             }
+            }
             if (active) {
                 FamilyDraggableVideoPreview(call.id, tileWidth, tileHeight,
                     Modifier.padding(start = 12.dp, end = 12.dp,
@@ -135,13 +146,13 @@ internal fun FamilyVideoCallLayout(
             .drawBackdrop(backdrop = backdrop, shape = { RoundedCornerShape(32.dp) },
                 effects = { blur(18.dp.toPx()) }, highlight = { null }, shadow = { null }, innerShadow = { null },
                 onDrawSurface = { drawRect(if (incoming) colors.surface.copy(alpha = .86f)
-                    else Color.Black.copy(alpha = if (wide) .78f else .56f)) })
+                    else FamilyVisuals.forest.copy(alpha = .94f)) })
             .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .padding(horizontal = 4.dp, vertical = 4.dp)) {
                 BoxWithConstraints(Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(end = 64.dp)) {
-                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = if (maxWidth < 192.dp) 2 else 4,
+                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 4,
                         horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (incoming) {
                             FilledTonalButton(onClick = actions.answer,
@@ -166,18 +177,29 @@ internal fun FamilyVideoCallLayout(
                 }
                 Column(Modifier.align(Alignment.CenterEnd),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledIconButton(onClick = actions.hangup, modifier = Modifier.size(52.dp),
+                    FilledIconButton(onClick = actions.hangup, modifier = Modifier.size(48.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFC62828), contentColor = Color.White)) {
                         Icon(Icons.Default.CallEnd, if (incoming) "Decline" else if (outgoing) "Cancel" else "End call", Modifier.size(24.dp))
                     }
+                    Text(if (incoming) "Decline" else if (outgoing) "Cancel" else "End call",
+                        color = if (incoming) colors.onSurface else Color.White,
+                        fontSize = 10.sp, modifier = Modifier.semantics { hideFromAccessibility() })
                 }
             }
             if (!incoming) {
                 val blurInk = if (state.faceBlur) FamilyVisuals.forest else Color.White
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
                     onClick = actions.faceBlur,
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("familyFaceBlur")
-                        .semantics { selected = state.faceBlur },
+                        .semantics {
+                            selected = state.faceBlur
+                            role = Role.Switch
+                            toggleableState = if (state.faceBlur) ToggleableState.On else ToggleableState.Off
+                            stateDescription = if (state.faceBlur) "On. Protects your preview and the video you send."
+                                else "Off. Your face is visible in the video you send."
+                        },
                     shape = CircleShape,
                     color = if (state.faceBlur) FamilyVisuals.mint else Color(0xFF252C29),
                     contentColor = blurInk,
@@ -188,10 +210,22 @@ internal fun FamilyVideoCallLayout(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.BlurOn, null, Modifier.size(18.dp))
+                        Icon(Icons.Outlined.BlurOn, null, Modifier.size(20.dp))
                         Text(if (state.faceBlur) "Face blur on" else "Face blur off",
-                            style = MaterialTheme.typography.labelLarge)
+                             style = MaterialTheme.typography.labelLarge)
+                        Switch(checked = state.faceBlur, onCheckedChange = null,
+                            modifier = Modifier.height(32.dp).semantics { hideFromAccessibility() },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = FamilyVisuals.forest,
+                                checkedThumbColor = FamilyVisuals.mint,
+                                uncheckedTrackColor = Color.White.copy(alpha = .14f),
+                                uncheckedThumbColor = Color.White,
+                                uncheckedBorderColor = Color.White.copy(alpha = .4f),
+                            ))
                     }
+                }
+                Text(if (state.faceBlur) "Protects your preview and sent video" else "Your face is visible in sent video",
+                    color = Color.White.copy(alpha = .75f), fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center)
                 }
             }
             // Outgoing calls already show the local camera as the main preview.
@@ -235,13 +269,74 @@ internal fun FamilyVideoCallLayout(
     }
 }
 
+/** A caller-first waiting room: a blurred camera frame is a preview, not the whole screen. */
+@Composable
+private fun FamilyOutgoingVideoHero(
+    state: FamilyUiState, status: String, localReady: Boolean, localVideo: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val call = state.call ?: return
+    BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(
+        FamilyVisuals.forest, Color(0xFF31564D), FamilyVisuals.forest,
+    )))) {
+        val compact = maxHeight < 500.dp || LocalDensity.current.fontScale > 1.2f
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val center = androidx.compose.ui.geometry.Offset(size.width * .5f, size.height * .43f)
+            for (radius in listOf(.28f, .43f, .60f)) drawCircle(
+                FamilyVisuals.mint.copy(alpha = .07f), size.width * radius, center,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+            )
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 18.dp, Alignment.CenterVertically)) {
+            Text("FAMILY · VIDEO CALL", color = FamilyVisuals.mint.copy(alpha = .8f),
+                fontSize = 10.sp, letterSpacing = 1.5.sp)
+            if (!compact) Box(Modifier.background(Color.White.copy(alpha = .07f), CircleShape).padding(12.dp)) {
+                ContactAvatar(call.peer(state.me), 96)
+            }
+            Text(callDisplayName(call.peer(state.me)), color = Color.White,
+                fontSize = if (compact) 24.sp else 30.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center)
+            Row(Modifier.background(Color.White.copy(alpha = .10f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Videocam, null, Modifier.size(16.dp), tint = FamilyVisuals.mint)
+                Text(status, color = Color.White, fontSize = 13.sp)
+            }
+            if (!compact) Text("Waiting for an answer", color = FamilyVisuals.mint, fontSize = 12.sp)
+            Row(Modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (compact) Box(Modifier.background(Color.White.copy(alpha = .07f), CircleShape).padding(8.dp)) {
+                ContactAvatar(call.peer(state.me), 56)
+            }
+            Column(Modifier.then(if (compact) Modifier.weight(1f) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(if (compact) 80.dp else 104.dp, if (compact) 72.dp else 132.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = .12f))
+                    .testTag("familyOutgoingSelfPreview"), contentAlignment = Alignment.Center) {
+                    if (state.camera && localReady) localVideo()
+                    else Icon(Icons.Outlined.VideocamOff, null, tint = FamilyVisuals.mint)
+                }
+                Text(when {
+                    !state.camera -> "Your camera is off"
+                    !localReady -> "Starting your camera…"
+                    else -> "Your camera preview"
+                }, color = FamilyVisuals.mint, fontSize = 11.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+            }
+            }
+        }
+    }
+}
+
 @Composable
 private fun VideoControl(icon: ImageVector, label: String, active: Boolean, action: () -> Unit,
     enabled: Boolean = true) {
-        val background by animateColorAsState(if (active) FamilyVisuals.peach else Color.Transparent,
+        val background by animateColorAsState(if (active) FamilyVisuals.peach else Color.White.copy(alpha = .10f),
             animationSpec = tween(180), label = "familyVideoControlBackground")
         val ink by animateColorAsState(if (active) FamilyVisuals.forest else Color.White,
             animationSpec = tween(180), label = "familyVideoControlInk")
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         IconButton(onClick = action, enabled = enabled,
             modifier = Modifier.size(48.dp).semantics { selected = active }
                 .background(background, CircleShape),
@@ -249,5 +344,8 @@ private fun VideoControl(icon: ImageVector, label: String, active: Boolean, acti
                 contentColor = ink,
                 disabledContentColor = Color.White.copy(alpha = .4f))) {
             Icon(icon, label, Modifier.size(22.dp))
+        }
+        Text(label, color = Color.White.copy(alpha = if (enabled) .9f else .4f), fontSize = 10.sp,
+            modifier = Modifier.semantics { hideFromAccessibility() })
         }
 }

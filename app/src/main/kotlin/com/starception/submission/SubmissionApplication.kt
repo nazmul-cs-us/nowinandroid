@@ -323,7 +323,8 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                                 }.getOrNull()
                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                                     com.starception.submission.core.ui
-                                        .ChapterAudioController.currentTopic = resolvedTopic
+                                        .ChapterAudioController.currentTopic =
+                                            com.starception.submission.core.ui.ChapterAudioController.playlistTopic ?: resolvedTopic
                                 }
                                 // Announce after the (possibly slow) download resolve so
                                 // the spoken title leads straight into the audio.
@@ -390,9 +391,12 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                 val autoAdvanceNextDua: () -> Unit = {
                     val controller = com.starception.submission.core.ui.ChapterAudioController
                     val completedTitle = controller.currentTitle
+                    val completedUrl = controller.currentUrl
                     Log.d("DuaAutoPlay", "onCompletion | completed='$completedTitle'")
                     // Only per-dua/chapter recitations ("Chapter: Dua N") auto-advance.
-                    if (completedTitle != null && completedTitle.contains(": Dua ")) {
+                    if (controller.advancePlaylistOnCompletion()) {
+                        Log.d("DuaAutoPlay", "Handled explicit topic playlist completion")
+                    } else if (completedTitle != null && completedTitle.contains(": Dua ")) {
                         // Chapter titles can themselves contain colons ("Invocation for
                         // someone who says: \"...\""), so split on the ": Dua N" suffix.
                         val completedChapter = completedTitle.substringBeforeLast(": Dua ").trim()
@@ -423,6 +427,7 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                                     if (audio != null) {
                                         Log.d("DuaAutoPlay", "next in topic playlist -> '$nextTitle'")
                                         kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                            if (controller.currentUrl != completedUrl || controller.activePlaylistId != null) return@withContext
                                             controller.currentTitle = nextTitle
                                             controller.toggle(audio)
                                         }
@@ -445,6 +450,7 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                                 val nextTitle = "$completedChapter: Dua ${completedPosition!! + 1}"
                                 Log.d("DuaAutoPlay", "next in chapter -> '$nextTitle'")
                                 kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                    if (controller.currentUrl != completedUrl || controller.activePlaylistId != null) return@withContext
                                     controller.currentTitle = nextTitle
                                     controller.toggle(nextInChapter)
                                 }
@@ -464,6 +470,7 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                                 val audio = firstDuaClip ?: next.audioUrl
                                 if (audio.isNotBlank()) {
                                     kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                        if (controller.currentUrl != completedUrl || controller.activePlaylistId != null) return@withContext
                                         controller.currentTitle = "${next.title}: Dua 1"
                                         controller.toggle(audio)
                                     }
@@ -472,7 +479,13 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                         }
                     }
                 }
-                com.starception.submission.services.ChapterRecitationState.onCompletion = { autoAdvanceNextDua() }
+                com.starception.submission.services.ChapterRecitationState.onFortressWillContinue = {
+                    com.starception.submission.services.ChapterRecitationState.subtitle.startsWith("Fortress") &&
+                        com.starception.submission.core.ui.ChapterAudioController.canAdvancePlaylist
+                }
+                com.starception.submission.services.ChapterRecitationState.onCompletion = {
+                    if (!com.starception.submission.services.ChapterRecitationState.subtitle.startsWith("Tafsir")) autoAdvanceNextDua()
+                }
                 com.starception.submission.core.ui.ChapterAudioController.onCompletion = { autoAdvanceNextDua() }
 
                 Log.d("SubmissionApplication", "Background initialization completed")

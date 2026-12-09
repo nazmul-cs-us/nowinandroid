@@ -18,6 +18,13 @@
     <string name="core_ui_bookmark">Bookmark</string>
     <string name="core_ui_unbookmark">Unbookmark</string>
     <string name="core_ui_back">Back</string>
+    <string name="core_ui_recitations_play_all">Play all</string>
+    <string name="core_ui_recitations_pause_all">Pause all</string>
+    <string name="core_ui_recitations_preparing">Preparing…</string>
+    <plurals name="core_ui_recitation_count">
+        <item quantity="one">%d recording</item>
+        <item quantity="other">%d recordings</item>
+    </plurals>
 
     <string name="core_ui_unread_resource_dot_content_description">Unread</string>
 

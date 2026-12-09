@@ -1985,7 +1985,7 @@ internal fun SwipeableBigTiles(
             onReaderBoundsChange(it.boundsInWindow())
         }) {
             // Keep reader actions stationary while the pages beneath them swipe.
-            val hostedHeaderActions = remember { mutableStateMapOf<Int, ExpandedHeaderAction>() }
+            val hostedHeaderActions = remember { ExpandedHeaderActionRegistry() }
             val normalCardWidth = if (immersiveHome && edgeToEdgeArtwork) {
                 maxWidth
             } else if (immersiveHome) {
@@ -2095,16 +2095,16 @@ internal fun SwipeableBigTiles(
                         }
                     },
             ) { page ->
-                    val logicalPage = page % insightPageCount
-                    val reportHeaderAction = remember(logicalPage, immersiveHome, edgeToEdgeArtwork, expandedLogicalPage != null) {
-                        if (immersiveHome && edgeToEdgeArtwork && expandedLogicalPage != null) {
-                            { action: ExpandedHeaderAction? ->
-                                if (action == null) hostedHeaderActions.remove(logicalPage)
-                                else hostedHeaderActions[logicalPage] = action
-                                Unit
-                            }
-                        } else null
-                    }
+                val logicalPage = page % insightPageCount
+                val reportHeaderAction = remember(page, immersiveHome, edgeToEdgeArtwork, expandedLogicalPage != null) {
+                    if (immersiveHome && edgeToEdgeArtwork && expandedLogicalPage != null) {
+                        val owner = Any()
+                        val publish: (ExpandedHeaderAction?) -> Unit = { action ->
+                            hostedHeaderActions.update(page, owner, action)
+                        }
+                        publish
+                    } else null
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2789,9 +2789,12 @@ internal fun SwipeableBigTiles(
                     2 -> Icons.Default.PlayArrow
                     else -> Icons.Default.ChevronRight
                 }
+                val primaryAction = hostedHeaderActions[pagerState.currentPage]
+                val hasPrimaryAction = !focusedReaderChromeHidden &&
+                    (primaryAction != null || !(immersiveHome && edgeToEdgeArtwork))
                 AppActionSurround(
                     onDarkArtwork = true,
-                    paired = !focusedReaderChromeHidden,
+                    paired = hasPrimaryAction,
                     separationFraction = closeMorphProgress,
                     separationFractionProvider = {
                         closeMorphProgress * expandedHeaderSwipeProgress(pagerState.currentPageOffsetFraction)
@@ -2799,16 +2802,14 @@ internal fun SwipeableBigTiles(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 12.dp, top = controlTopInset)
-                        .size(width = if (focusedReaderChromeHidden) 48.dp else 96.dp, height = 48.dp)
+                        .size(width = if (hasPrimaryAction) 96.dp else 48.dp, height = 48.dp)
                         .zIndex(4f),
                 )
-                if (!focusedReaderChromeHidden) {
-                    hostedHeaderActions[pagerState.currentPage % insightPageCount]?.let { primaryAction ->
-                        Box(Modifier.align(Alignment.TopEnd)
-                            .padding(end = 60.dp, top = controlTopInset)
-                            .size(48.dp).zIndex(5f)) {
-                            primaryAction()
-                        }
+                if (hasPrimaryAction && primaryAction != null) {
+                    Box(Modifier.align(Alignment.TopEnd)
+                        .padding(end = 60.dp, top = controlTopInset)
+                        .size(48.dp).zIndex(5f)) {
+                        primaryAction()
                     }
                 }
                 AppActionButton(
@@ -2824,9 +2825,9 @@ internal fun SwipeableBigTiles(
                         // Start over the action immediately to the left, then
                         // travel one control slot into the close position.
                         .graphicsLayer {
-                            val swipeMorph = if (focusedReaderChromeHidden) 1f else
+                            val swipeMorph = if (!hasPrimaryAction) 1f else
                                 expandedHeaderSwipeProgress(pagerState.currentPageOffsetFraction)
-                            translationX = -48.dp.toPx() * (1f - closeMorphProgress * swipeMorph)
+                            translationX = if (hasPrimaryAction) -48.dp.toPx() * (1f - closeMorphProgress * swipeMorph) else 0f
                             alpha = (closeMorphProgress * 3f).coerceIn(0f, 1f)
                         }
                         .zIndex(4f),
@@ -4399,8 +4400,9 @@ internal fun InsightPreviewCard(
                         }
                         val latestReaderAction by rememberUpdatedState(readerAction)
                         val hostedAction = remember { movableContentOf { latestReaderAction() } }
-                        DisposableEffect(onHeaderActionContent, hostedAction) {
-                            onHeaderActionContent?.invoke(hostedAction)
+                        val hasReaderAction = isReadingHeader || directionalHintBearing != null || onClick != null
+                        DisposableEffect(onHeaderActionContent, hostedAction, hasReaderAction) {
+                            onHeaderActionContent?.invoke(hostedAction.takeIf { hasReaderAction })
                             onDispose { onHeaderActionContent?.invoke(null) }
                         }
                         if (onHeaderActionContent != null) {
@@ -5634,31 +5636,16 @@ private fun EditorialQuranReadingStage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.insightChromeVisibility(LocalInsightReaderChromeProgress.current)) {
-                Row(
-                    // The tile shell already supplies the shared horizontal
-                    // margins used by Salah, Qibla and the other expanded tiles.
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                        Text(
-                            text = surah.nameEnglish,
-                            modifier = Modifier.weight(1f),
-                            style = HomeTypography.section,
-                            color = Color.White,
-                            maxLines = 1,
-                        )
-                    Text(
-                        text = when {
-                            isPlaying -> "PLAYING"
-                            isLoadingAyahs -> "LOADING"
-                            ayahs.isEmpty() -> "TEXT UNAVAILABLE"
-                            else -> "${surah.number} · ${ayahs.size} AYAT"
-                        },
-                        style = HomeTypography.eyebrow,
-                        color = HomeReferenceGold.copy(alpha = 0.94f),
-                        maxLines = 1,
-                    )
-                }
+                TodayQuranStudyHeader(
+                    surahName = surah.nameEnglish,
+                    metadata = when {
+                        isPlaying -> "PLAYING"
+                        isLoadingAyahs -> "LOADING"
+                        ayahs.isEmpty() -> "TEXT UNAVAILABLE"
+                        else -> "${surah.number} · ${ayahs.size} AYAT"
+                    },
+                    onOpenSurah = onOpenSurah,
+                )
             }
             if (ayahs.isEmpty()) {
                 Column(

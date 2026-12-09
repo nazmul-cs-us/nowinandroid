@@ -153,7 +153,7 @@ fun NewsResourceCardExpanded(
             ) {
                 Column {
                     val chapterAudioUrl = remember(userNewsResource.content, userNewsResource.type) {
-                        extractChapterAudioUrl(userNewsResource.content, userNewsResource.type)
+                        newsRecitationAudioUrl(userNewsResource.content, userNewsResource.type)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         NewsResourceTitle(
@@ -223,7 +223,7 @@ fun NewsResourceCardExpanded(
  * Pulls the chapter recitation URL from the hidden `**Audio:**` marker that
  * [NewsDbGenerator] appends to dua content. Returns null for non-dua cards.
  */
-private fun extractChapterAudioUrl(content: String, type: String): String? {
+fun newsRecitationAudioUrl(content: String, type: String): String? {
     if (!type.lowercase().contains("dua")) return null
     val regex = Regex(
         pattern = """\*\*Audio:\*\*\s*([\s\S]*?)(?=\n\s*\n|\n\s*\*\*|\z)""",

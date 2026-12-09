@@ -95,7 +95,6 @@ import com.starception.submission.core.designsystem.component.scrollbar.scrollba
 import com.starception.submission.core.designsystem.icon.isMonochromeTopicIcon
 import com.starception.submission.core.designsystem.icon.topicIconResFor
 import com.starception.submission.core.designsystem.theme.NiaTheme
-import com.starception.submission.core.designsystem.theme.QuranFonts
 import com.starception.submission.core.model.data.FollowableTopic
 import com.starception.submission.core.model.data.GeneratedHadithBooks
 import com.starception.submission.core.model.data.HadithCollection
@@ -112,6 +111,8 @@ import com.starception.submission.core.ui.TrackScreenViewEvent
 import com.starception.submission.core.ui.TrackScrollJank
 import com.starception.submission.core.ui.UserNewsResourcePreviewParameterProvider
 import com.starception.submission.core.ui.userNewsResourceCardItems
+import com.starception.submission.core.ui.TopicRecitationPlayAll
+import com.starception.submission.core.ui.HadithBookTitles
 import com.starception.submission.feature.topic.R.string
 
 @Composable
@@ -279,6 +280,7 @@ internal fun TopicScreen(
                         )
                     }
                     topicBody(
+                        topicId = topicUiState.followableTopic.topic.id,
                         name = topicUiState.followableTopic.topic.name,
                         description = topicUiState.followableTopic.topic.longDescription,
                         news = newsUiState,
@@ -382,6 +384,7 @@ private fun hadithBookBrowserConfig(
 }
 
 private fun LazyListScope.topicBody(
+    topicId: String,
     name: String,
     description: String,
     news: NewsUiState,
@@ -424,6 +427,10 @@ private fun LazyListScope.topicBody(
     if (!isHadithBrowser) {
         item {
             TopicHeader(name, description, imageUrl)
+        }
+        if (news is NewsUiState.Success) item(key = "topic-recitation-actions") {
+            TopicRecitationPlayAll(topicId, name, news.news,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         }
     }
 
@@ -786,27 +793,7 @@ private fun HadithBookCard(
                     )
                 }
             }
-            Text(
-                text = book.nameEnglish,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 20.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = book.nameSecondary,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = if (secondaryIsArabic) QuranFonts.PDMSSaleem else null,
-                    lineHeight = 23.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                minLines = 1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            HadithBookTitles(book.nameEnglish, book.nameSecondary, secondaryIsArabic)
             Spacer(Modifier.weight(1f))
             NiaTopicTag(
                 followed = true,
@@ -929,6 +916,7 @@ private fun TopicBodyPreview() {
     NiaTheme {
         LazyColumn {
             topicBody(
+                topicId = "preview",
                 name = "Jetpack Compose",
                 description = "Lorem ipsum maximum",
                 news = NewsUiState.Success(emptyList()),

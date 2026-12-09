@@ -106,6 +106,15 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /** The feed and its transition render the same scene and carry the same page identity. */
 internal data class HomeArtworkCard(
@@ -165,10 +174,13 @@ internal fun HomeReadingRecommendations(
     modelAvailable: Boolean = false,
     showModelDownload: Boolean = false,
     onModelDownloadComplete: () -> Unit = {},
+    bookmarkStore: HomeReadingBookmarks? = null,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val store = remember(context) { HomePageRecommendationStore(context) }
+    val savedIdsFlow: Flow<Set<String>?> = remember(bookmarkStore) { bookmarkStore?.savedIds ?: flowOf(emptySet()) }
+    val savedIds by savedIdsFlow.collectAsStateWithLifecycle(initialValue = null)
     var dismissed by remember(store, day) { mutableStateOf(store.dismissedReadings(day)) }
     val recommendations = (homeRecommendationKinds(page).mapNotNull { kind ->
         candidates[homeRecommendationSlot(page, kind)]
@@ -218,10 +230,12 @@ internal fun HomeReadingRecommendations(
                                 if (open) expandedReading = candidate.sourceId
                                 else if (expandedReading == candidate.sourceId) expandedReading = null
                             },
-                            onDelete = {
+                             onDelete = {
                                 if (expandedReading == candidate.sourceId) expandedReading = null
                                 dismissed = store.dismissReading(day, candidate.sourceId)
-                            },
+                             },
+                             bookmarkStore = bookmarkStore,
+                             savedIds = savedIds,
                             onOpen = onOpen,
                         )
                     }
@@ -267,9 +281,24 @@ private fun HomeReadingRecommendation(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    bookmarkStore: HomeReadingBookmarks?,
+    savedIds: Set<String>?,
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     var readingVisible by remember { mutableStateOf(false) }
+    val previewContext = LocalContext.current.applicationContext
+    var bookmarkId by remember(candidate.target) { mutableStateOf<String?>(null) }
+    var resolvingBookmark by remember(candidate.target) { mutableStateOf(true) }
+    var saving by remember(candidate.target) { mutableStateOf(false) }
+    val saveScope = rememberCoroutineScope()
+    LaunchedEffect(bookmarkStore, candidate.target) {
+        resolvingBookmark = true
+        try { bookmarkId = bookmarkStore?.existingId(candidate) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { bookmarkId = null }
+        finally { resolvingBookmark = false }
+    }
+    val saved = bookmarkId != null && bookmarkId in savedIds.orEmpty()
     val (title, source, reference) = when (val target = candidate.target) {
         is NowNudgeKnowledgeTarget.QuranAyah -> Triple(
             QuranData.surahs.firstOrNull { it.number == target.surahNumber }
@@ -337,7 +366,51 @@ private fun HomeReadingRecommendation(
         expanded = expanded,
         onExpandedChange = onExpandedChange,
         onDelete = onDelete,
-        onOpen = { onOpen(candidate) },
+         onOpen = { onOpen(candidate) },
+         saved = saved,
+         saveEnabled = !resolvingBookmark && !saving && savedIds != null,
+         onSave = bookmarkStore?.let { bookmarks -> {
+             if (!saving) {
+                 saving = true
+                 val next = !saved
+                 saveScope.launch {
+                     try {
+                         bookmarkId = bookmarks.setSaved(candidate, next)
+                         android.widget.Toast.makeText(previewContext,
+                             if (next) "Added to Saved" else "Removed from Saved", android.widget.Toast.LENGTH_SHORT).show()
+                     } catch (cancelled: CancellationException) { throw cancelled }
+                     catch (_: Exception) {
+                         android.widget.Toast.makeText(previewContext, "Could not update Saved. Please try again.",
+                             android.widget.Toast.LENGTH_SHORT).show()
+                     } finally { saving = false }
+                 }
+             }
+         } },
+        previewEnabled = candidate.target !is NowNudgeKnowledgeTarget.QuranAyah,
+        previewContent = ReadingDetailContent(translation?.text ?: candidate.nudge.supportingText ?: excerpt.orEmpty()),
+        loadPreviewContent = {
+            withContext(Dispatchers.IO) {
+                when (val target = candidate.target) {
+                    is NowNudgeKnowledgeTarget.Hadith -> {
+                        val record = com.starception.submission.core.hadithdatabase.HadithRepository
+                            .getInstance(previewContext).getHadith(target.databaseFile, target.hadithNumber)
+                        record?.let {
+                            ReadingDetailContent(
+                                translation?.text ?: (if (translationLanguage == "bn") it.bengaliText else null)
+                                    ?: it.englishText ?: it.textPlain.orEmpty(),
+                                arabic = it.textArabic,
+                            )
+                        }
+                    }
+                    is NowNudgeKnowledgeTarget.FortressDua -> ReadingDetailContent(
+                        translation?.text ?: target.dua.translation.orEmpty(), target.dua.arabic,
+                        listOfNotNull(target.dua.context, target.dua.instruction, target.dua.note,
+                            target.dua.postContext, target.dua.description).filter(String::isNotBlank).joinToString("\n\n"),
+                    )
+                    else -> null
+                }
+            }
+        },
     )
 }
 
@@ -495,12 +568,14 @@ internal fun HomeReflectionPrompt(
     swipePosition: (() -> Float)? = null,
     modelAvailable: Boolean = false,
     onSwipePage: (Int) -> Unit = {},
+    onCoverHeightMeasured: (Int) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
     val swipePage by rememberUpdatedState(onSwipePage)
     val selectedPage by rememberUpdatedState(focusedPage)
     val currentSwipePosition by rememberUpdatedState(swipePosition ?: { scrollPosition })
+    val textPosition by rememberHomeTextPosition { currentSwipePosition() }
     val dailyReadingExcerpt =
         rememberHomeDailyReadingExcerpt(readingSurahNumber, translationLanguage, isScrolling)
     var dragDistance by remember { mutableFloatStateOf(0f) }
@@ -519,8 +594,20 @@ internal fun HomeReflectionPrompt(
         ),
         label = "homeExploreDividerArrow",
     )
+    val heights = remember { mutableStateMapOf<Int, Int>() }
+    val contentHeight = homeReflectionBodyHeight(textPosition, heights)
+    val envelopeHeight = heights.values.maxOrNull()
+    val bottomPadding = 16.dp
+    val sectionSpacing = 2.dp
+    var measuredHeaderHeight by remember { mutableStateOf<Int?>(null) }
+    SideEffect {
+        val header = measuredHeaderHeight
+        if (header != null && envelopeHeight != null) onCoverHeightMeasured(
+            header + envelopeHeight + with(density) { bottomPadding.roundToPx() + sectionSpacing.roundToPx() },
+        )
+    }
     Column(
-        modifier = modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("homeReflectionSwipeArea")
+        modifier = modifier.fillMaxWidth().padding(bottom = bottomPadding).testTag("homeReflectionSwipeArea")
             .draggable(state = dragState, orientation = Orientation.Horizontal, enabled = !exploreExpanded,
                 onDragStarted = { dragDistance = 0f },
                 onDragStopped = { velocity ->
@@ -530,9 +617,9 @@ internal fun HomeReflectionPrompt(
                 }),
         // The arrow is tucked just below the cover's page marks. Give the
         // following reflection the same clear space below the arrow.
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(sectionSpacing),
     ) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { measuredHeaderHeight = it.height }) {
             Box(Modifier.fillMaxWidth().padding(top = 16.dp)) { HomeSectionDivider(ink) }
             // The panel starts at the divider's center, directly beneath its arrow.
             // As it grows it replaces the line rather than appearing below the reflection.
@@ -561,19 +648,9 @@ internal fun HomeReflectionPrompt(
                 }
             }
         }
-        // Retain all scenes/translations, but reserve space only for the settled page.
-        // Freeze the selected measurement during a gesture, then fit it smoothly afterward.
-        val heights = remember { mutableStateMapOf<Int, Int>() }
-        var layoutPage by remember { mutableIntStateOf(focusedPage) }
-        LaunchedEffect(focusedPage) {
-            snapshotFlow { abs(homeSwipePageOffset(currentSwipePosition(), focusedPage)) < .001f }
-                .collect { settled -> if (settled) layoutPage = focusedPage }
-        }
-        val activeHeight = heights[layoutPage]
-        val heightModifier = if (activeHeight != null) {
-            val fittedHeight by animateDpAsState(with(LocalDensity.current) { activeHeight.toDp() },
-                animationSpec = tween(320, easing = FastOutSlowInEasing), label = "settledReflectionHeight")
-            Modifier.height(fittedHeight)
+        // Fit the visible content independently from the stable cover budget above.
+        val heightModifier = if (contentHeight != null) {
+            Modifier.height(with(density) { contentHeight.toDp() })
         } else Modifier
         Box(Modifier.fillMaxWidth().then(heightModifier).clipToBounds()) {
             repeat(5) { page ->
@@ -593,10 +670,8 @@ internal fun HomeReflectionPrompt(
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
                             .onSizeChanged { if (heights[page] != it.height) heights[page] = it.height }
                             .graphicsLayer {
-                                val offset = homeSwipePageOffset(currentSwipePosition(), page)
-                                translationX = -offset * 16.dp.toPx() * if (direction == LayoutDirection.Rtl) -1f else 1f
-                                translationY = abs(offset) * 8.dp.toPx()
-                                alpha = homeCoverCopyOpacity(offset)
+                                val offset = homeSwipePageOffset(textPosition, page)
+                                alpha = homeSwipeTextOpacity(offset)
                             }
                             .then(if (page == focusedPage) Modifier.clickable(onClick = onClick)
                                 else Modifier.clearAndSetSemantics { }),
@@ -604,15 +679,10 @@ internal fun HomeReflectionPrompt(
                     ) {
                         Text(feed.eyebrow, style = HomeTypography.eyebrow,
                             color = ink.copy(alpha = .72f))
-                        AnimatedContent(
-                            targetState = homeReflectionHeading(feed.prompt,
-                                generatedCandidate.takeUnless { page == 2 && dailyReadingExcerpt != null }),
-                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
-                            label = "reflectionHeading",
-                        ) { heading ->
-                            Text(heading, style = HomeTypography.reflection, color = ink,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                        Text(homeReflectionHeading(feed.prompt,
+                            generatedCandidate.takeUnless { page == 2 && dailyReadingExcerpt != null }),
+                            style = HomeTypography.reflection, color = ink,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val dailyReading = dailyReadingExcerpt.takeIf { page == 2 }
                         val passage = generatedCandidate?.nudge?.supportingText?.takeIf {
                             it.isNotBlank() && (page != 2 || dailyReadingExcerpt == null)
@@ -645,35 +715,27 @@ internal fun HomeReflectionPrompt(
                             }
                             preview to citation
                         }
-                        AnimatedVisibility(
-                            visible = dailyReading != null || passage != null,
-                            enter = fadeIn(tween(220)),
-                            exit = fadeOut(tween(160)),
-                        ) {
-                            AnimatedContent(
-                                targetState = dailyReading to passage,
-                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
-                                label = "reflectionPassage",
-                            ) { (reading, evidence) ->
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (reading != null) {
-                                        Text(reading.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                            maxLines = 7, overflow = TextOverflow.Ellipsis)
-                                        Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                        if (dailyReading != null || passage != null) {
+                            val reading = dailyReading
+                            val evidence = passage
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (reading != null) {
+                                    Text(reading.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                        maxLines = 7, overflow = TextOverflow.Ellipsis)
+                                    Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
+                                }
+                                if (evidence != null) Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val (preview, citation) = evidence
+                                    if (preview != null) {
+                                        Text(
+                                            preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-                                    if (evidence != null) Column(
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        val (preview, citation) = evidence
-                                        if (preview != null) {
-                                            Text(
-                                                preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
-                                                maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        if (citation != null) {
-                                            Text(citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
-                                        }
+                                    if (citation != null) {
+                                        Text(citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
                                     }
                                 }
                             }

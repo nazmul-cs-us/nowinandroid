@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.starception.submission.feature.prayertimes.HomeCoverSkyEngravings
+import com.starception.submission.feature.prayertimes.HomeSwipeCaption
+import com.starception.submission.feature.prayertimes.HomeSwipeCaptions
+import com.starception.submission.feature.prayertimes.rememberHomeTextPosition
 import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
 import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
@@ -71,7 +74,7 @@ internal fun homeCoverCopyOpacity(pageOffset: Float): Float {
 
 /** Signed distance from a page, including the wrap between the last and first covers. */
 internal fun homeSwipePageOffset(position: Float, page: Int): Float {
-    val distance = ((position - page + 5f) % 5f)
+    val distance = ((position - page) % 5f + 5f) % 5f
     return if (distance > 2.5f) distance - 5f else distance
 }
 
@@ -230,15 +233,8 @@ internal fun ImmersiveHomeCover(
         }.collect(onScrollPositionChanged)
     }
     val currentCover by remember(pagerState) { derivedStateOf { pagerState.currentPage % 5 } }
+    val textPosition by rememberHomeTextPosition { (pagerState.currentPage + pagerState.currentPageOffsetFraction) % 5f }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    fun swipeLayer(page: Int) = Modifier
-        .graphicsLayer {
-            val offset = homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page)
-            translationX = -offset * 16.dp.toPx() * swipeDirection
-            translationY = abs(offset) * 8.dp.toPx()
-            alpha = homeCoverCopyOpacity(offset)
-        }
-        .then(if (page != currentCover) Modifier.clearAndSetSemantics { } else Modifier)
     BoxWithConstraints(Modifier.fillMaxSize().clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .012f
         val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
@@ -251,45 +247,18 @@ internal fun ImmersiveHomeCover(
             opacity = ::homeCoverCopyOpacity,
             swipeDirection = swipeDirection,
         )
-        // Keep the text outside the recycled pager pages so it crossfades during the drag.
-        repeat(5) { page ->
-            val (eyebrow, title, detail) = homeCoverCopy(
+        val captions = (0..4).map { page ->
+            val copy = homeCoverCopy(
                 page, currentPrayerName, nextPrayerName, nextPrayerCountdown,
                 readingSurahName, readingSurahNumber,
             )
-            val useLightText = homeCoverCopyUsesLightText(page, useNightArtwork, isDarkTheme)
-            val ink = if (useLightText) Color.White else Color(0xFF211C2B)
-            val secondaryInk = ink.copy(alpha = if (useLightText) .80f else .72f)
-            val swipeLayer = swipeLayer(page)
-            Column(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
-                    .then(swipeLayer)
-                    .padding(start = 32.dp, end = 32.dp, bottom = copyBottom),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(eyebrow, color = secondaryInk, style = HomeTypography.eyebrow, fontWeight = FontWeight.Medium)
-                Text(
-                    title,
-                    color = ink,
-                    style = HomeTypography.hero,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (detail.isNotBlank()) {
-                    Text(
-                        detail,
-                        color = secondaryInk,
-                        style = HomeTypography.body,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            HomeSwipeCaption(copy.eyebrow, copy.title, copy.detail)
         }
+        HomeSwipeCaptions(captions, currentCover,
+            pageOffset = { page -> homeSwipePageOffset(textPosition, page) },
+            eyebrowStyle = HomeTypography.eyebrow, titleStyle = HomeTypography.hero, detailStyle = HomeTypography.body,
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp).fillMaxWidth()
+                .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize())
         }

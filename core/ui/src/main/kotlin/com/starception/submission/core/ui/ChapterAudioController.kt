@@ -86,6 +86,60 @@ object ChapterAudioController {
      */
     var playlistTitles: List<String> = emptyList()
 
+    private var queuedTracks: List<ChapterAudioTrack> = emptyList()
+    private var queuedIndex = -1
+    private var queueId by mutableStateOf<String?>(null)
+    private var queueFinished by mutableStateOf(false)
+    var playlistTopic by mutableStateOf<String?>(null)
+        private set
+    val activePlaylistId: String? get() = queueId.takeUnless { queueFinished }
+    val canAdvancePlaylist: Boolean get() = queueId != null && !queueFinished &&
+        queuedTracks.getOrNull(queuedIndex)?.url == currentUrl && queuedIndex + 1 < queuedTracks.size
+
+    /** Explicit URL-based playlists work with both current and legacy Fortress titles. */
+    fun playAll(id: String, topic: String, tracks: List<ChapterAudioTrack>) {
+        val playable = tracks.filter { it.url.isNotBlank() }.distinctBy(ChapterAudioTrack::url)
+        if (playable.isEmpty()) return
+        queuedTracks = playable.toList()
+        queueId = id
+        queueFinished = false
+        playlistTopic = topic
+        playlistTitles = emptyList()
+        playQueuedTrack(0)
+    }
+
+    /** True includes the end of the queue: never fall through into unrelated book-order audio. */
+    fun advancePlaylistOnCompletion(): Boolean {
+        if (queueId == null) return false
+        if (queueFinished) return true
+        if (queuedTracks.getOrNull(queuedIndex)?.url != currentUrl) {
+            clearPlaylist()
+            return false
+        }
+        if (queuedIndex + 1 >= queuedTracks.size) {
+            queueFinished = true
+        } else {
+            playQueuedTrack(queuedIndex + 1)
+        }
+        return true
+    }
+
+    private fun playQueuedTrack(index: Int) {
+        queuedIndex = index
+        val track = queuedTracks[index]
+        currentTitle = track.title
+        currentTopic = playlistTopic
+        startFromBeginning(track.url, announceTitle = true)
+    }
+
+    private fun clearPlaylist() {
+        queuedTracks = emptyList()
+        queuedIndex = -1
+        queueId = null
+        queueFinished = false
+        playlistTopic = null
+    }
+
     /**
      * Optional delegate, supplied by the app, that plays through a foreground MediaSession service
      * (ChapterRecitationService) so playback shows a system notification + lock-screen controls.
@@ -107,6 +161,7 @@ object ChapterAudioController {
     private var progressJob: Job? = null
 
     fun toggle(url: String) {
+        if (queueId != null && (url != currentUrl || queueFinished)) clearPlaylist()
         // Delegate to the notification-backed service when available.
         playbackDelegate?.let { delegate ->
             if (currentUrl == url) {
@@ -160,6 +215,11 @@ object ChapterAudioController {
 
     /** Starts [url] from the beginning even when it is the currently loaded clip. */
     fun playFromStart(url: String, announceTitle: Boolean = true) {
+        clearPlaylist()
+        startFromBeginning(url, announceTitle)
+    }
+
+    private fun startFromBeginning(url: String, announceTitle: Boolean) {
         resolveJob?.cancel()
         resolveJob = null
         stopPlayback()
@@ -183,6 +243,7 @@ object ChapterAudioController {
     /** Stops playback only when [expectedUrl] still owns the player, when supplied. */
     fun stop(expectedUrl: String? = null) {
         if (expectedUrl != null && currentUrl != expectedUrl) return
+        clearPlaylist()
         resolveJob?.cancel()
         resolveJob = null
         playbackDelegate?.stop()
