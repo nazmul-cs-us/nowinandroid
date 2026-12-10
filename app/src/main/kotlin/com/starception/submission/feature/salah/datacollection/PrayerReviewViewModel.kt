@@ -33,10 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedWriter
 import java.io.File
-import java.io.FileWriter
-import java.util.Date
 import javax.inject.Inject
 
 data class PostureSegment(
@@ -57,6 +54,13 @@ data class PrayerReviewState(
     val isLoading: Boolean = true,
     val isSaved: Boolean = false,
     val filePath: String = "",
+    val targetRakahCount: Int? = null,
+    val pocketPlacement: String = "unknown",
+    val participantCode: String? = null,
+    val windowTimestampsMs: List<Long> = emptyList(),
+    val reviewAcknowledged: Boolean = false,
+    val loadError: String? = null,
+    val saveError: String? = null,
     // Model-vs-label quality analysis (null until run; cleared when labels change)
     val isAnalyzing: Boolean = false,
     val analysisProgress: Int = 0,
@@ -79,21 +83,25 @@ class PrayerReviewViewModel @Inject constructor(
     val state: StateFlow<PrayerReviewState> = _state.asStateFlow()
 
     private var rawLines = mutableListOf<String>()
-    private var autoAnalyzedPath: String? = null
+    private var labelRevision = 0
 
     fun loadFile(filePath: String) {
-        _state.value = _state.value.copy(filePath = filePath, isLoading = true)
+        labelRevision++
+        _state.value = PrayerReviewState(filePath = filePath)
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 try {
                     val file = File(filePath)
                     if (!file.exists()) {
                         Log.e(TAG, "File not found: $filePath")
-                        _state.value = _state.value.copy(isLoading = false)
+                        _state.value = _state.value.copy(isLoading = false, loadError = "Recording not found. No data was changed.")
                         return@withContext
                     }
 
                     rawLines = file.readLines().filter { it.isNotBlank() }.toMutableList()
+                    val metadata = rawLines.map(::JSONObject)
+                    val targets = metadata.mapNotNull { it.optInt("target_rakah_count", 0).takeIf { count -> count in 2..4 } }.distinct()
+                    require(targets.size <= 1) { "Recording contains conflicting target rak'ah counts" }
                     Log.i(TAG, "Loaded ${rawLines.size} samples from $filePath")
 
                     // Group consecutive samples with same posture into segments
@@ -101,22 +109,14 @@ class PrayerReviewViewModel @Inject constructor(
                     var i = 0
                     while (i < rawLines.size) {
                         val json = JSONObject(rawLines[i])
-                        val postureName = json.optString("posture", "QIYAM")
-                        val posture = try {
-                            SalahPosture.valueOf(postureName)
-                        } catch (_: Exception) {
-                            SalahPosture.QIYAM
-                        }
+                        val postureName = json.getString("posture")
+                        val posture = SalahPosture.valueOf(postureName)
                         val confidence = json.optDouble("predicted_confidence", 0.5).toFloat()
 
                         val startIdx = i
                         while (i < rawLines.size) {
                             val nextJson = JSONObject(rawLines[i])
-                            val nextPosture = try {
-                                SalahPosture.valueOf(nextJson.optString("posture", "QIYAM"))
-                            } catch (_: Exception) {
-                                SalahPosture.QIYAM
-                            }
+                            val nextPosture = SalahPosture.valueOf(nextJson.getString("posture"))
                             if (nextPosture != posture) break
                             i++
                         }
@@ -143,19 +143,16 @@ class PrayerReviewViewModel @Inject constructor(
                         segments = segments,
                         totalSamples = rawLines.size,
                         postureCounts = counts,
+                        targetRakahCount = targets.singleOrNull(),
+                        pocketPlacement = metadata.firstOrNull()?.optString("pocket_placement", "unknown") ?: "unknown",
+                        participantCode = metadata.firstOrNull()?.optString("participant_id")?.takeIf { it.isNotBlank() && it != "null" },
+                        windowTimestampsMs = metadata.map { it.getLong("timestamp") },
                         isLoading = false,
                     )
-
-                    // Instant quality check: recordings open this screen right after
-                    // saving, so auto-run the model-vs-label analysis for anything
-                    // big enough to classify but small enough to be quick.
-                    if (rawLines.size in 20..6000 && autoAnalyzedPath != filePath) {
-                        autoAnalyzedPath = filePath
-                        analyzeQuality()
-                    }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error loading file", e)
-                    _state.value = _state.value.copy(isLoading = false)
+                    _state.value = _state.value.copy(isLoading = false,
+                        loadError = "Couldn't read this recording safely. ${e.message.orEmpty()}")
                 }
             }
         }
@@ -166,8 +163,9 @@ class PrayerReviewViewModel @Inject constructor(
      * Results drive the quality card and the warning badges on timeline segments.
      */
     fun analyzeQuality() {
-        if (_state.value.isAnalyzing) return
+        if (_state.value.isAnalyzing || _state.value.isSaving || _state.value.loadError != null) return
         val filePath = _state.value.filePath
+        val revision = labelRevision
         if (filePath.isEmpty()) return
 
         viewModelScope.launch {
@@ -179,6 +177,11 @@ class PrayerReviewViewModel @Inject constructor(
                             _state.value = _state.value.copy(analysisProgress = processed)
                         }
                     }
+                }
+                if (_state.value.filePath != filePath) return@launch
+                if (revision != labelRevision) {
+                    _state.value = _state.value.copy(isAnalyzing = false)
+                    return@launch
                 }
                 _state.value = _state.value.copy(
                     isAnalyzing = false,
@@ -227,10 +230,12 @@ class PrayerReviewViewModel @Inject constructor(
     }
 
     fun changeSegmentPosture(segmentIndex: Int, newPosture: SalahPosture) {
+        if (_state.value.isSaving) return
         val segments = _state.value.segments.toMutableList()
         if (segmentIndex !in segments.indices) return
 
         val old = segments[segmentIndex]
+        labelRevision++
         segments[segmentIndex] = old.copy(posture = newPosture, wasEdited = true)
 
         // Recount
@@ -247,52 +252,54 @@ class PrayerReviewViewModel @Inject constructor(
             // Labels changed — the previous model-vs-label comparison is stale.
             analysis = null,
             flaggedPerSegment = emptyMap(),
+            reviewAcknowledged = false,
+            saveError = null,
         )
     }
 
-    fun saveLabels() {
+    fun splitSegment(segmentIndex: Int, splitAtWindow: Int) {
+        if (_state.value.isSaving) return
+        val segments = _state.value.segments.toMutableList()
+        val segment = segments.getOrNull(segmentIndex) ?: return
+        if (splitAtWindow <= segment.startIndex || splitAtWindow > segment.endIndex) return
+        labelRevision++
+        segments[segmentIndex] = segment.copy(endIndex = splitAtWindow - 1)
+        segments.add(segmentIndex + 1, segment.copy(startIndex = splitAtWindow))
+        _state.value = _state.value.copy(segments = segments, selectedSegmentIndex = segmentIndex + 1,
+            reviewAcknowledged = false, saveError = null, analysis = null, flaggedPerSegment = emptyMap())
+    }
+
+    fun acknowledgeReview(checked: Boolean) {
+        if (!_state.value.isSaving) _state.value = _state.value.copy(reviewAcknowledged = checked, saveError = null)
+    }
+
+    fun saveLabels(confirm: Boolean = true) {
+        val snapshot = _state.value
+        if (snapshot.isSaving || snapshot.isLoading || snapshot.loadError != null) return
+        val check = assessPrayerReview(snapshot.segments, snapshot.totalSamples, if (confirm) snapshot.targetRakahCount else null)
+        if (!check.canConfirm || (confirm && !snapshot.reviewAcknowledged)) {
+            _state.value = snapshot.copy(saveError = check.errors.firstOrNull()
+                ?: "Check the labels against the actual movements before confirming review.")
+            return
+        }
+        val lines = rawLines.toList()
+        _state.value = snapshot.copy(isSaving = true, saveError = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSaving = true)
             withContext(Dispatchers.IO) {
                 try {
-                    val segments = _state.value.segments
-                    val file = File(_state.value.filePath)
-                    val isLegacy = rawLines.any { line ->
+                    val segments = snapshot.segments
+                    val file = File(snapshot.filePath)
+                    val isLegacy = lines.any { line ->
                         JSONObject(line).optString("collection_mode", "") !in
                             setOf("manual", "guided", "live")
                     }
 
-                    // Saving this screen is an explicit human review action. Mark every
-                    // row, including unchanged segments, so the training loader can tell
-                    // reviewed labels apart from provisional model predictions.
-                    val reviewedAt = Date().time
-                    BufferedWriter(FileWriter(file, false)).use { writer ->
-                        for (seg in segments) {
-                            for (idx in seg.startIndex..seg.endIndex) {
-                                if (idx < rawLines.size) {
-                                    val json = JSONObject(rawLines[idx])
-                                    val originalPosture = json.optString("posture", "")
-                                    json.put("posture", seg.posture.name)
-                                    json.put("human_reviewed", true)
-                                    json.put("reviewed_at", reviewedAt)
-                                    json.put("label_source", "human_reviewed")
-                                    json.put("schema_version", 2)
-                                    if (isLegacy) json.put("collection_mode", "live")
-                                    if (seg.wasEdited) {
-                                        json.put("original_posture", originalPosture)
-                                        json.put("manually_labeled", true)
-                                    }
-                                    writer.write(json.toString())
-                                    writer.newLine()
-                                }
-                            }
-                        }
-                    }
+                    writePrayerReview(file, lines, segments, verified = confirm, reviewedAt = System.currentTimeMillis())
 
                     // Reviewed live recordings graduate into the aggregate pool under a
                     // distinct prefix. Their JSON metadata remains the authoritative guard.
                     var savedPath = file.absolutePath
-                    if (file.name.startsWith(SalahDataCollectionService.LIVE_FILE_PREFIX) || isLegacy) {
+                    if (confirm && (file.name.startsWith(SalahDataCollectionService.LIVE_FILE_PREFIX) || isLegacy)) {
                         val suffix = when {
                             file.name.startsWith(SalahDataCollectionService.LIVE_FILE_PREFIX) ->
                                 file.name.removePrefix(SalahDataCollectionService.LIVE_FILE_PREFIX)
@@ -308,7 +315,9 @@ class PrayerReviewViewModel @Inject constructor(
                             savedPath = renamed.absolutePath
                             Log.i(TAG, "Reviewed live recording renamed to ${renamed.name} — now counted in dataset totals")
                         } else {
-                            Log.w(TAG, "Failed to rename reviewed file ${file.name}; it will remain excluded from dataset totals")
+                            _state.value = _state.value.copy(isSaving = false,
+                                saveError = "Labels were saved, but the recording couldn't be moved into the reviewed dataset. Please retry.")
+                            return@withContext
                         }
                     }
 
@@ -316,13 +325,16 @@ class PrayerReviewViewModel @Inject constructor(
                     _state.value = _state.value.copy(isSaving = false, isSaved = true, filePath = savedPath)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error saving labels", e)
-                    _state.value = _state.value.copy(isSaving = false)
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    _state.value = _state.value.copy(isSaving = false,
+                        saveError = "Couldn't save labels. The original recording was preserved. ${e.message.orEmpty()}")
                 }
             }
         }
     }
 
     fun discardRecording() {
+        if (_state.value.isSaving) return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 try {

@@ -51,6 +51,7 @@ fun LivePrayerRecordingScreen(
     viewModel: LivePrayerRecordingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val modelStatus by rememberSalahModelStatus()
 
     Scaffold(
         topBar = {
@@ -79,6 +80,7 @@ fun LivePrayerRecordingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            SalahModelStatusCard(modelStatus, compact = true)
             when {
                 // Post-recording state
                 state.recordedFilePath != null -> {
@@ -144,6 +146,7 @@ private fun PreRecordingContent(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            SalahRecordingContextCard()
             Card(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -108,7 +108,7 @@ All recordings and activities from one public participant stay in one partition.
 ```bash
 MPLBACKEND=Agg TF_NUM_INTRAOP_THREADS=2 TF_NUM_INTEROP_THREADS=2 \
 .venv-salah-public/bin/python training/salah_model/train_salah_detector.py \
-  --data_dir training/salah_model/data/train_ready \
+  --data_dir work/salah_training/clean_20261209 \
   --public_data_dir training/salah_model/data/public/wisdm_507_budget50_20261209 \
   --output_dir training/salah_model/output/public_candidate_20261209_seed42 \
   --epochs 60 --batch_size 32 --lr 0.0005 --stride 3 \
@@ -126,6 +126,11 @@ across its partitions. Class balancing/augmentation applies only to training;
 normalisation is fitted only on training data. Local negative recordings are
 still required to evaluate the actual app's sensor domain.
 
+Use `prepare_dataset.py --output-dir NEW_DIRECTORY` to build a separate curated
+copy first. Preparation and loading now reject reviewed recordings that claim a
+target prayer count but contain no Sujud labels; raw files are not relabelled or
+deleted. See `SALAH_ACCURACY_PLAN.md` for the findings and measured comparisons.
+
 The report includes public attribution, archive digest, subject-split policy,
 resampling limitations, configuration and trainer hash. It also separately
 reports accuracy/F1/counts on the **untouched local held-out test set**. A model
@@ -134,6 +139,13 @@ cannot clear deployment gates just by classifying easy public negatives well.
 This is participant-isolated for public negatives, **not** proof of unseen-person
 prayer recognition: local prayer recordings still need participant metadata and
 broader independent coverage.
+
+New local research recordings can now include an anonymous participant code and
+`front_trouser` / `shirt_chest` pocket placement. The context is frozen at capture
+start and preserved through label review. When local participants are known,
+sequence grouping and split-readiness checks use people rather than recording
+IDs, keeping the same person's different pockets out of opposing partitions.
+Unknown legacy data is not silently backfilled or mixed with identified people.
 
 ## Validation and deployment
 
@@ -146,6 +158,22 @@ broader independent coverage.
 unverified provenance and requires the local test set to meet the same accuracy,
 per-class F1 and sample-count gates as the combined result. Training writes a
 candidate into a new output directory; it never deploys automatically.
+
+The default sequence policy is now `causal` (current-posture targets using only
+past context), and checkpoint selection is `val_local_macro_f1`. Use
+`--sequence_policy uniform` to reproduce the old input-construction policy; the
+historical experiment table also predates the macro-F1 checkpoint change.
+
+For new participant/pocket studies, build a separate context-complete cohort:
+
+```bash
+.venv-salah-public/bin/python training/salah_model/prepare_dataset.py \
+  --require-recording-context --output-dir work/salah_training/NEW_CONTEXT_COHORT
+```
+
+Unknown legacy files remain intact and are not assigned guessed identities.
+Keep the same anonymous code for the same real person across pockets/days; don't
+create new codes to make repeated recordings look like independent people.
 
 The classification accuracy gate now requires **strictly greater than 90%** on
 both the combined test set and, when public data is used, the separate local test

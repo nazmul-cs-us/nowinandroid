@@ -1464,10 +1464,12 @@ fun PrayerTimesScreen(
     val latestExpandedKnowledgeContext by rememberUpdatedState(botKnowledgeRankingContext)
     val latestExpandedAppSituation by rememberUpdatedState(botAppSituation)
     val expandedAiScope = rememberCoroutineScope()
-    LaunchedEffect(expandedAiKey, aiModelDownloadTick, expandedInsightPage) {
+    var expandedAiNextRequest by remember(expandedAiKey) { mutableIntStateOf(0) }
+    var consumedAiNextRequest by remember(expandedAiKey) { mutableIntStateOf(0) }
+    LaunchedEffect(expandedAiKey, aiModelDownloadTick, expandedInsightPage, expandedAiNextRequest) {
         // Source search and on-device generation can be expensive. Prepare the
         // suggestion when its reader is opened, not on every Home visit.
-        if (expandedInsightPage != 4 || expandedAiLoading || expandedAiCandidate != null) {
+        if (expandedInsightPage != 4 || expandedAiLoading) {
             return@LaunchedEffect
         }
         expandedAiLoading = true
@@ -1476,11 +1478,14 @@ fun PrayerTimesScreen(
         val requestDay = nudgeDay
         val appSituation = latestExpandedAppSituation
         val rankingContext = latestExpandedKnowledgeContext
+        val advanceRequested = expandedAiNextRequest != consumedAiNextRequest
+        consumedAiNextRequest = expandedAiNextRequest
         // The application-owned queue survives this screen; only delivery to
         // the UI uses its composition scope.
         expandedAiScope.launch {
             try {
-                expandedAiCandidate = preparedAiReadings.get(expandedAiKey) { variation ->
+                val previous = expandedAiCandidate
+                val load: suspend (Int) -> NowNudgeKnowledgeCandidate? = { variation ->
                     nowNudgeKnowledgeProvider.load(
                         date = LocalDate.parse(requestDay),
                         variation = 64 + variation,
@@ -1490,9 +1495,13 @@ fun PrayerTimesScreen(
                         appSituation = appSituation,
                         rankingContext = rankingContext,
                         task = com.starception.submission.ml.DeenlyKnowledgeTask.KNOWLEDGE,
+                        excludedSourceIds = setOfNotNull(preparedAiReadings.peek(expandedAiKey)?.sourceId, previous?.sourceId),
                     )?.takeIf { it.modelGenerated }
                 }
-                if (expandedAiCandidate == null) expandedAiSearchFailed = true
+                val prepared = if (advanceRequested) preparedAiReadings.advance(expandedAiKey, load)
+                    else preparedAiReadings.get(expandedAiKey, load)
+                expandedAiCandidate = prepared ?: previous
+                if (prepared == null || (advanceRequested && prepared.sourceId == previous?.sourceId)) expandedAiSearchFailed = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -4269,12 +4278,13 @@ fun PrayerTimesScreen(
                                                   modelKnowledgeSearchFailed = expandedAiSearchFailed,
                                                   modelKnowledgeProgress = expandedAiProgress,
                                                   onModelKnowledgeClick = openExpandedAiCandidate,
-                                                  onModelKnowledgeDownloadComplete = {
+                                                   onModelKnowledgeDownloadComplete = {
                                                       // Retry after a source/model download or
                                                       // an explicit request from the empty state.
                                                       expandedAiCandidate = null
-                                                      aiModelDownloadTick++
-                                                  },
+                                                       aiModelDownloadTick++
+                                                   },
+                                                  onModelKnowledgeNext = { if (!expandedAiLoading) expandedAiNextRequest++ },
                                                 onExpandedPageChange = { expandedPage ->
                                                     insightTileExpanded = expandedPage != null
                                                     expandedInsightPage = expandedPage

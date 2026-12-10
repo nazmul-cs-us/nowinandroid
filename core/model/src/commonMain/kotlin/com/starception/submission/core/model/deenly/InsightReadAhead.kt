@@ -92,6 +92,20 @@ class InsightReadAhead<T : Any>(
         return result
     }
 
+    /** Explicit Next waits for a fresh spare without clearing the readable current item. */
+    suspend fun advance(key: String, load: suspend (variation: Int) -> T?): T? {
+        val entry = entry(key)
+        if (entry.current == null) return get(key, load)
+        if (entry.next == null) prepare(entry, load)?.await()
+        entry.next?.let {
+            entry.current = it
+            entry.next = null
+            persist()
+            prepare(entry, load)
+        }
+        return entry.current
+    }
+
     private fun prepare(entry: Entry<T>, load: suspend (Int) -> T?): Deferred<T?>? {
         if (entry.next != null) return null
         entry.pending?.let { return it }

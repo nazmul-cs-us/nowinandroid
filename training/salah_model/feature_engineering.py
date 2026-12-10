@@ -59,6 +59,11 @@ def validate_training_sample(sample: dict) -> Optional[str]:
         return "unknown posture label"
     if not isinstance(sample.get("session_id"), str) or not sample["session_id"].strip():
         return "missing session_id"
+    participant = sample.get("participant_id")
+    if participant is not None and (not isinstance(participant, str) or not participant.strip()):
+        return "invalid participant_id"
+    if sample.get("pocket_placement", "unknown") not in {"unknown", "front_trouser", "shirt_chest"}:
+        return "unknown pocket_placement"
     timestamp = sample.get("timestamp")
     if not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
         return "invalid timestamp"
@@ -256,7 +261,9 @@ def create_sequences(
     samples: List[dict],
     sequence_length: int = SEQUENCE_LENGTH,
     stride: int = 3,
-    return_groups: bool = False
+    return_groups: bool = False,
+    group_by_participant: bool = False,
+    sequence_policy: str = "uniform",
 ):
     """
     Group consecutive windows into fixed-length sequences for temporal modeling.
@@ -273,6 +280,10 @@ def create_sequences(
         y: (N,) integer labels
         groups: (N,) session ids when return_groups=True
     """
+    if sequence_policy == "causal":
+        return create_causal_sequences(samples, sequence_length, stride, return_groups, group_by_participant)
+    if sequence_policy != "uniform":
+        raise ValueError("Unknown sequence policy")
     # Group samples by session
     sessions: Dict[str, List[dict]] = {}
     for s in samples:
@@ -284,6 +295,12 @@ def create_sequences(
     group_list = []
 
     for session_id, session_samples in sessions.items():
+        if len({sample.get("pocket_placement", "unknown") for sample in session_samples}) != 1:
+            raise ValueError("One recording cannot change pocket-placement metadata midway")
+        participant_ids = {sample.get("participant_id") for sample in session_samples}
+        if group_by_participant and (len(participant_ids) != 1 or not next(iter(participant_ids))):
+            raise ValueError("Every recording needs one consistent participant_id for participant-isolated evaluation")
+        split_group = next(iter(participant_ids)) if group_by_participant else session_id
         # Sort by timestamp within session
         session_samples.sort(key=lambda x: x["timestamp"])
 
@@ -307,13 +324,14 @@ def create_sequences(
 
             # Create sequences from this posture group
             if len(group) >= sequence_length:
-                group_id = GROUP_SEPARATOR.join(
-                    (session_id, posture, str(group[0]["timestamp"]))
-                )
+                # Adjacent sequences overlap heavily. Extract each real window
+                # once, not twenty times, while preserving the exact feature contract.
+                group_features = np.array([extract_window_features(window) for window in group], dtype=np.float32)
+                group_parts = (split_group, session_id, posture, str(group[0]["timestamp"])) if group_by_participant else (
+                    session_id, posture, str(group[0]["timestamp"]))
+                group_id = GROUP_SEPARATOR.join(group_parts)
                 for start in range(0, len(group) - sequence_length + 1, stride):
-                    window = group[start:start + sequence_length]
-                    features = np.array([extract_window_features(w) for w in window])
-                    X_list.append(features)
+                    X_list.append(group_features[start:start + sequence_length])
                     y_list.append(POSTURE_TO_INDEX[posture])
                     group_list.append(group_id)
 
@@ -343,9 +361,63 @@ def create_sequences(
     return X, y
 
 
+def continuous_runs(samples):
+    """Preserve real past context, but never cross gaps or unrecognised labels."""
+    run = []
+    for sample in sorted(samples, key=lambda row: row["timestamp"]):
+        if sample.get("posture") not in POSTURE_TO_INDEX:
+            if run:
+                yield run
+            run = []
+            continue
+        if run and not 0 < sample["timestamp"] - run[-1]["timestamp"] <= MAX_SEQUENCE_GAP_MS:
+            yield run
+            run = []
+        run.append(sample)
+    if run:
+        yield run
+
+
+def causal_session_units(samples, group_by_participant):
+    sessions = {}
+    for sample in samples:
+        sessions.setdefault(sample["session_id"], []).append(sample)
+    for session, rows in sessions.items():
+        if len({row.get("pocket_placement", "unknown") for row in rows}) != 1:
+            raise ValueError("One recording cannot change pocket-placement metadata midway")
+        people = {row.get("participant_id") for row in rows}
+        if group_by_participant and (len(people) != 1 or not next(iter(people))):
+            raise ValueError("Every recording needs one consistent participant_id")
+        yield session, next(iter(people)) if group_by_participant else session, rows
+
+
+def create_causal_sequences(samples, sequence_length=SEQUENCE_LENGTH, stride=3, return_groups=False, group_by_participant=False):
+    if sequence_length <= 0 or stride <= 0:
+        raise ValueError("Sequence length and stride must be positive")
+    features, labels, groups = [], [], []
+    for session, unit, rows in causal_session_units(samples, group_by_participant):
+        for run in continuous_runs(rows):
+            if len(run) < sequence_length:
+                continue
+            raw_features = np.array([extract_window_features(row) for row in run], dtype=np.float32)
+            for start in range(0, len(run) - sequence_length + 1, stride):
+                target = run[start + sequence_length - 1]["posture"]
+                features.append(raw_features[start:start + sequence_length])
+                labels.append(POSTURE_TO_INDEX[target])
+                parts = (unit, session, target, str(run[0]["timestamp"])) if group_by_participant else (session, target, str(run[0]["timestamp"]))
+                groups.append(GROUP_SEPARATOR.join(parts))
+    x = np.array(features, dtype=np.float32).reshape(-1, sequence_length, FEATURES_PER_WINDOW)
+    y = np.array(labels, dtype=np.int32)
+    print(f"\nCreated {len(y)} causal sequences; targets use the last window, not future data")
+    return (x, y, np.array(groups)) if return_groups else (x, y)
+
+
 def usable_session_counts(
     samples: List[dict],
     sequence_length: int = SEQUENCE_LENGTH,
+    group_by_participant: bool = False,
+    sequence_policy: str = "uniform",
+    stride: int = 3,
 ) -> Dict[str, int]:
     """Count independent sessions that can yield a sequence for each class.
 
@@ -353,12 +425,27 @@ def usable_session_counts(
     incomplete dataset before expanding a long recording into thousands of
     overlapping feature sequences.
     """
+    if sequence_policy == "causal":
+        if sequence_length <= 0 or stride <= 0:
+            raise ValueError("Sequence length and stride must be positive")
+        usable = {label: set() for label in POSTURE_LABELS}
+        for _, unit, rows in causal_session_units(samples, group_by_participant):
+            for run in continuous_runs(rows):
+                for start in range(0, len(run) - sequence_length + 1, stride):
+                    usable[run[start + sequence_length - 1]["posture"]].add(unit)
+        return {label: len(units) for label, units in usable.items()}
+    if sequence_policy != "uniform":
+        raise ValueError("Unknown sequence policy")
     sessions: Dict[str, List[dict]] = {}
     for sample in samples:
         sessions.setdefault(sample["session_id"], []).append(sample)
 
     usable: Dict[str, set] = {label: set() for label in POSTURE_LABELS}
     for session_id, session_samples in sessions.items():
+        participant_ids = {sample.get("participant_id") for sample in session_samples}
+        if group_by_participant and (len(participant_ids) != 1 or not next(iter(participant_ids))):
+            raise ValueError("Every recording needs one consistent participant_id")
+        split_group = next(iter(participant_ids)) if group_by_participant else session_id
         session_samples.sort(key=lambda sample: sample["timestamp"])
         run_label: Optional[str] = None
         run_length = 0
@@ -366,7 +453,7 @@ def usable_session_counts(
 
         def finish_run() -> None:
             if run_label in usable and run_length >= sequence_length:
-                usable[run_label].add(session_id)
+                usable[run_label].add(split_group)
 
         for sample in session_samples:
             label = sample["posture"]
@@ -389,7 +476,7 @@ def usable_session_counts(
 
 
 def session_ids_from_groups(groups: np.ndarray) -> np.ndarray:
-    """Return the source recording/session id for each generated sequence."""
+    """Return the split unit: participant when known, otherwise source session."""
     return np.array([str(group).split(GROUP_SEPARATOR, 1)[0] for group in groups])
 
 

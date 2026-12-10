@@ -1,5 +1,12 @@
 # Salah Training Playbook — Collect → Train → Deploy → Repeat
 
+> **December 2026 updates:** choose an anonymous participant code and the actual
+> pocket in **Recording context** before research capture. Keep the phone in
+> that pocket for the session. These controls are not required during normal
+> automatic detection. See [`PUBLIC_MOTION_TRAINING.md`](PUBLIC_MOTION_TRAINING.md)
+> and [`SALAH_ACCURACY_PLAN.md`](SALAH_ACCURACY_PLAN.md) for the current evidence,
+> both-pocket target and strict >90% release requirement. That target is **not met**.
+
 This is the complete, self-contained manual for improving the salah posture
 detection model yourself, offline. It covers the exact steps, commands, file
 paths, and quality checks for every stage of the loop:
@@ -59,7 +66,9 @@ determines the on-device data path — for `demoDebug` it is:
 
 ## 1. The eight postures and how much data you need
 
-The model classifies 8 postures. The JSONL label strings (and the model's
+The training pipeline classifies 8 prayer postures plus `NOT_PRAYING`. Older
+bundled models may support fewer labels; adding labels does not retrain them.
+The JSONL label strings (and the canonical model's
 output order) are:
 
 | # | Label            | UI name       | What you do                              |
@@ -72,6 +81,7 @@ output order) are:
 | 5 | `TASHAHHUD`      | Final Sitting | The longer seated tashahhud               |
 | 6 | `QIYAM_RISING`   | Rising Up     | The transition up to standing             |
 | 7 | `RISING_TO_QIYAM`| Rise to Next Rak‘ah | Rising after sujud/tashahhud to continue |
+| 8 | `NOT_PRAYING` | Not Praying | Ordinary non-prayer activity, never fabricated prayer labels |
 
 **Targets and thresholds baked into the tooling:**
 
@@ -168,12 +178,46 @@ Files: `salah_live_{yyyyMMdd_HHmmss}_{8charId}.jsonl`
   `"manually_labeled": true` and the `original_posture` retained.
 - **Confirm Review & Save** marks every row `human_reviewed`, records label
   provenance, and can safely migrate legacy files that predate schema v2.
-- **Analyze data quality** runs the deployed model over the file and shows
+- **Analyze data quality** optionally runs the deployed model over the file and shows
   model-vs-label agreement. Segments where the model disagrees confidently
   (≥ 3 consecutive windows at ≥ 0.5 confidence) get a red `!` marker — tap
-  them, they usually mean YOUR LABEL is wrong there, not the model.
+  them and compare against the actual recorded movements. The model may be
+  wrong; agreement is not proof and predictions must not become their own labels.
 - Agreement color code: green ≥ 85 %, amber ≥ 70 %, red < 70 %.
 - **Save Labels** rewrites the same JSONL in place. **Discard** deletes it.
+
+### Safe review workflow
+
+- The review summary checks the target against ordered cycles with **two
+  distinct prostrations** and a seated finish. A single bend or one detected
+  prostration cannot confirm a full rak'ah.
+- Select a long timeline segment and use **Split this segment** / **Split here**
+  to divide it at a real sensor-window boundary, then correct each portion.
+- Acknowledge that you checked the actual movements before **Confirm Review &
+  Save**. Edits clear the acknowledgement. Invalid full-prayer structures cannot
+  be confirmed.
+- **Save draft** preserves unfinished corrections, but marks them unconfirmed
+  and excludes them from training and readiness totals. It does not promote a
+  pending live recording into the reviewed pool.
+- Saves use an atomic transaction; a failed write preserves the prior file.
+  Sensor arrays and pocket/participant metadata are retained.
+- Guided timings are instruction-based, not independent proof of when a person
+  moved. Review natural complete prayers for the final session/count benchmark.
+
+### Current model-selection and sequence policy
+
+The default trainer uses **causal two-second inputs**, labelled by the last
+window's posture, matching online inference. It never uses future samples or
+crosses gaps to fabricate context. A brief transition can contribute examples
+when sufficient real preceding context exists; it need not be held for two
+seconds. `--sequence_policy uniform` reproduces the old single-label-window
+experiments. Readiness checks use the selected policy and stride too.
+
+Checkpoints and early stopping now use **local validation macro-F1**, not overall
+validation accuracy dominated by background examples. Public negatives never
+choose the checkpoint through the held-out test set. Reports include pocket
+coverage and separate local results. Missing pocket evidence is reported as
+untested, not invented accuracy.
 
 ### In-app dataset health checks (before pulling)
 

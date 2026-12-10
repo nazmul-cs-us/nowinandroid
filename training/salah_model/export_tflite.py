@@ -10,6 +10,10 @@ import argparse
 import json
 import os
 import sys
+import hashlib
+import shutil
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -94,6 +98,14 @@ def verify_tflite(tflite_path: str, test_data: np.ndarray = None):
 
     input_details = interpreter.get_input_details()
     output_details = interpreter.get_output_details()
+    # Allocation alone doesn't prove the graph can execute. This is a numerical
+    # smoke check, not an accuracy claim or substitute for held-out sensor data.
+    smoke = np.zeros(input_details[0]["shape"], dtype=np.float32)
+    interpreter.set_tensor(input_details[0]["index"], smoke)
+    interpreter.invoke()
+    probabilities = interpreter.get_tensor(output_details[0]["index"])
+    if not np.all(np.isfinite(probabilities)):
+        raise ValueError("TFLite inference produced non-finite output")
 
     print(f"Input shape:  {input_details[0]['shape']}")
     print(f"Input dtype:  {input_details[0]['dtype']}")
@@ -132,6 +144,101 @@ def verify_tflite(tflite_path: str, test_data: np.ndarray = None):
     print("\nTFLite model verified successfully!")
 
 
+def validate_artifact_contract(tflite_path: Path, norm: dict) -> None:
+    from feature_engineering import POSTURE_LABELS, FEATURES_PER_WINDOW
+    labels = norm.get("posture_labels", [])
+    if not labels or labels != POSTURE_LABELS[:len(labels)] or norm.get("feature_contract_version", norm.get("model_version")) != 2:
+        raise ValueError("Unsupported model version or output label order")
+    features, length = norm.get("features_per_window"), norm.get("sequence_length", 0)
+    mean, std = np.asarray(norm.get("mean", [])), np.asarray(norm.get("std", []))
+    if (features != FEATURES_PER_WINDOW or length <= 0 or mean.shape != (features,) or std.shape != (features,) or
+            not np.all(np.isfinite(mean)) or not np.all(np.isfinite(std)) or not np.all(std > 0)):
+        raise ValueError("Invalid normalisation contract")
+    interpreter = tf.lite.Interpreter(model_path=str(tflite_path))
+    interpreter.allocate_tensors()
+    if (interpreter.get_input_details()[0]["shape"].tolist() != [1, length, features] or
+            interpreter.get_output_details()[0]["shape"].tolist() != [1, len(labels)]):
+        raise ValueError("TFLite tensors do not match the normalisation/label metadata")
+
+
+def next_model_version(repo_root: Path, requested: int | None = None) -> tuple[int, dict]:
+    registry = repo_root / "training/salah_model/model_versions.json"
+    history = json.loads(registry.read_text()) if registry.exists() else {"schema_version": 1, "models": []}
+    if history.get("schema_version") != 1 or not isinstance(history.get("models"), list):
+        raise ValueError("Unknown model version registry format")
+    versions = [item["model_version"] for item in history["models"]]
+    if len(set(versions)) != len(versions) or any(not isinstance(version, int) or version < 1 for version in versions):
+        raise ValueError("Invalid or duplicate model versions")
+    for variant in ("main", "demoDebug"):
+        assets = repo_root / f"app/src/{variant}/assets"
+        norm_file, model_file = assets / "salah_norm_params.json", assets / "salah_detector.tflite"
+        if norm_file.exists() and model_file.exists():
+            previous = json.loads(norm_file.read_text())
+            version = previous.get("model_version", 0)
+            actual_digest = hashlib.sha256(model_file.read_bytes()).hexdigest()
+            tracked = next((item for item in history["models"] if item["model_version"] == version), None)
+            if tracked is not None and tracked.get("model_sha256") != actual_digest:
+                raise ValueError(f"Bundled model v{version} changed without a new tracked version")
+            if version > 0 and version not in versions:
+                history["models"].append({"model_version": version,
+                    "feature_contract_version": previous.get("feature_contract_version", version),
+                    "experimental": previous.get("experimental", False), "asset_variant": variant,
+                    "experiment_id": previous.get("experiment_id", "legacy-bundled-model"),
+                    "model_sha256": actual_digest})
+                versions.append(version)
+    latest = max(versions, default=0)
+    version = requested if requested is not None else latest + 1
+    if version <= latest:
+        raise ValueError(f"Model version must increase beyond {latest}; refusing to reuse a tracked number")
+    return version, history
+
+
+def deploy_android_artifacts(tflite_path: Path, model_dir: Path, repo_root: Path, *, experimental: bool = False,
+                            model_version: int | None = None) -> Path:
+    """Failed candidates can only override demoDebug assets, never the main/release model."""
+    norm = json.loads((model_dir / "norm_params.json").read_text())
+    report_path = model_dir / "dataset_report.json"
+    report = json.loads(report_path.read_text())
+    issues = deployment_quality_issues(report_path)
+    if issues and not experimental:
+        raise ValueError("Production quality gates failed: " + "; ".join(issues))
+    validate_artifact_contract(tflite_path, norm)
+    version, history = next_model_version(repo_root, model_version)
+    digest = hashlib.sha256(tflite_path.read_bytes()).hexdigest()
+    norm.update({"model_version": version, "feature_contract_version": 2,
+                 "experimental": experimental, "experiment_id": model_dir.name, "model_sha256": digest})
+    report.update({"experimental": experimental, "deployment_mode": "demo_debug_experimental" if experimental else "production",
+                   "model_version": version, "feature_contract_version": 2,
+                   "quality_gate_passed": not issues, "deployment_quality_issues": issues, "model_sha256": digest})
+    if experimental:
+        local_accuracy = report.get("metrics", {}).get("local_test_accuracy", report.get("metrics", {}).get("test_accuracy"))
+        norm["experimental_local_test_accuracy"] = local_accuracy
+    assets = repo_root / "app/src" / ("demoDebug" if experimental else "main") / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    # Each replacement is atomic. The model hash in norm metadata also prevents
+    # an interrupted bundle update from loading a mismatched model/metadata pair.
+    with tempfile.TemporaryDirectory(prefix=".salah-export-", dir=assets.parent) as temporary:
+        staging = Path(temporary)
+        shutil.copy2(tflite_path, staging / "salah_detector.tflite")
+        (staging / "salah_norm_params.json").write_text(json.dumps(norm, indent=2) + "\n")
+        (staging / "last_training_report.json").write_text(json.dumps(report, indent=2) + "\n")
+        for name in ("salah_detector.tflite", "salah_norm_params.json", "last_training_report.json"):
+            (staging / name).replace(assets / name)
+    history["models"].append({"model_version": version, "feature_contract_version": 2,
+        "experimental": experimental, "asset_variant": "demoDebug" if experimental else "main",
+        "experiment_id": model_dir.name, "model_sha256": digest,
+        "normalisation_sha256": hashlib.sha256((assets / "salah_norm_params.json").read_bytes()).hexdigest(),
+        "local_test_accuracy": report.get("metrics", {}).get("local_test_accuracy", report.get("metrics", {}).get("test_accuracy")),
+        "quality_gate_passed": not issues, "deployed_at_utc": datetime.now(timezone.utc).isoformat()})
+    registry = repo_root / "training/salah_model/model_versions.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    temporary = registry.with_suffix(".json.new")
+    temporary.write_text(json.dumps(history, indent=2) + "\n")
+    temporary.replace(registry)
+    print(f"Model v{version} · feature contract v2 · {'EXPERIMENTAL' if experimental else 'validated'}")
+    return assets
+
+
 def main():
     parser = argparse.ArgumentParser(description="Export salah detector to TFLite")
     parser.add_argument("--model_dir", type=str, default="../output",
@@ -145,9 +252,13 @@ def main():
     parser.add_argument("--deploy", action="store_true",
                         help="Copy TFLite model to Android assets directory")
     parser.add_argument("--force-deploy", action="store_true",
-                        help="Deploy despite failed quality gates (experimental use only)")
+                        help="With --deploy, install a marked experiment into demoDebug assets ONLY; main/release assets are never overridden")
+    parser.add_argument("--model-version", type=int, default=None,
+                        help="Optional monotonically increasing deployment version; auto-increments the registry otherwise")
 
     args = parser.parse_args()
+    if args.force_deploy and not args.deploy:
+        parser.error("--force-deploy requires --deploy and is restricted to a demoDebug experiment")
 
     model_dir = Path(args.model_dir)
     model_path = model_dir / "salah_detector.keras"
@@ -165,7 +276,7 @@ def main():
             print("Refusing to deploy: the model did not pass production quality gates:")
             for issue in issues:
                 print(f"  - {issue}")
-            print("Use --force-deploy only for an explicitly experimental build.")
+            print("An explicitly requested --force-deploy targets demoDebug only, never production assets.")
             sys.exit(2)
 
     output_path = args.output or str(model_dir / "salah_detector.tflite")
@@ -195,28 +306,9 @@ def main():
 
     # Deploy to Android assets
     if args.deploy:
-        android_assets = Path(__file__).parent.parent.parent / "app" / "src" / "main" / "assets"
-        if android_assets.exists():
-            import shutil
-            dest = android_assets / "salah_detector.tflite"
-            shutil.copy2(output_path, dest)
-            print(f"\nDeployed to: {dest}")
-
-            # Also copy norm params
-            norm_src = model_dir / "norm_params.json"
-            if norm_src.exists():
-                shutil.copy2(norm_src, android_assets / "salah_norm_params.json")
-                print(f"Deployed norm params to: {android_assets / 'salah_norm_params.json'}")
-
-            # And the training quality report, so the app can show how good
-            # the deployed model actually is.
-            report_src = model_dir / "dataset_report.json"
-            if report_src.exists():
-                shutil.copy2(report_src, android_assets / "last_training_report.json")
-                print(f"Deployed training report to: {android_assets / 'last_training_report.json'}")
-        else:
-            print(f"\nAndroid assets directory not found: {android_assets}")
-            print("Copy the .tflite file manually to app/src/main/assets/")
+        assets = deploy_android_artifacts(Path(output_path), model_dir, Path(__file__).resolve().parents[2],
+            experimental=args.force_deploy, model_version=args.model_version)
+        print(f"\n{'EXPERIMENTAL demo-debug only' if args.force_deploy else 'Validated deployment'}: {assets}")
 
     print("\nDone!")
 

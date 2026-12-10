@@ -185,7 +185,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     // Salah (prayer) posture detection via TFLite ML model
     private SalahDetectionEngine salahDetectionEngine;
     private SalahSequenceValidator salahSequenceValidator;
-    private boolean salahDetectionEnabled = false; // Disabled - ML model not accurate enough yet
+    private volatile boolean salahDetectionEnabled = false; // Explicitly enabled by the tracker/test controls.
     private static final int SALAH_WINDOW_SIZE = 5; // 5 samples per 100ms window (matching training)
     /**
      * Minimum spacing between samples fed to the salah model, so a window always spans the
@@ -2014,7 +2014,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         return elapsed >= MIN_SALAH_SAMPLE_INTERVAL_NS;
     }
 
-    private void processSalahWindow() {
+    private synchronized void processSalahWindow() {
+        if (!salahDetectionEnabled || salahDetectionEngine == null) return;
         float[] ax, ay, az, gx, gy, gz;
 
         synchronized (salahAccelWindow) {
@@ -2270,13 +2271,14 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /**
      * Enable or disable salah detection
      */
-    public void setSalahDetectionEnabled(boolean enabled) {
-        this.salahDetectionEnabled = enabled && salahDetectionEngine != null;
+    public synchronized void setSalahDetectionEnabled(boolean enabled) {
+        this.salahDetectionEnabled = enabled && salahDetectionEngine != null &&
+                com.starception.submission.ml.SalahExperimentalSettings.detectionAllowed(context, salahDetectionEngine.getModelStatus());
         // Start the next window from a clean slate; a timestamp left over from a previous
         // enable would otherwise gate the first sample against a stale reference.
         synchronized (salahAccelWindow) { lastSalahAccelSampleNs = 0L; }
         synchronized (salahGyroWindow) { lastSalahGyroSampleNs = 0L; }
-        if (!enabled) {
+        if (!this.salahDetectionEnabled) {
             // Restore DND if disabling salah detection during active prayer
             disablePrayerDnd();
             isPrayerActive = false;
@@ -2297,6 +2299,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
      * Saves the current DND state so it can be restored after prayer ends.
      */
     private void enablePrayerDnd() {
+        if (salahDetectionEngine == null || !com.starception.submission.ml.SalahExperimentalSettings.dndAllowed(context, salahDetectionEngine.getModelStatus())) return;
         if (dndEnabledByPrayer) return; // Already enabled by prayer
         if (notificationManager == null) return;
 
@@ -2355,6 +2358,17 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /** Whether a prayer is currently being detected */
     public boolean isPrayerActive() {
         return isPrayerActive;
+    }
+
+    public boolean isSalahModelExperimental() {
+        return salahDetectionEngine != null && salahDetectionEngine.isExperimental();
+    }
+
+    public synchronized void refreshSalahExperimentOptions() {
+        if (salahDetectionEngine == null || !salahDetectionEngine.isExperimental()) return;
+        boolean wanted = com.starception.submission.ml.SalahExperimentalSettings.detectionAllowed(context, salahDetectionEngine.getModelStatus());
+        if (wanted != salahDetectionEnabled) setSalahDetectionEnabled(wanted);
+        if (!com.starception.submission.ml.SalahExperimentalSettings.dndAllowed(context, salahDetectionEngine.getModelStatus())) disablePrayerDnd();
     }
 
     /** Get current detected salah posture (null if not praying) */

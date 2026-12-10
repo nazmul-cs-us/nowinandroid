@@ -111,4 +111,42 @@ class InsightReadAheadTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try { assertNull(cache(scope).peek("today")) } finally { scope.cancel() }
     }
+
+    @Test
+    fun nextWaitsForTheSpareAndKeepsCurrentReadableUntilItIsReady() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val readings = cache(scope)
+            val next = CompletableDeferred<String?>()
+            assertEquals("first", readings.get("today") { if (it == 0) "first" else next.await() })
+            val request = async(Dispatchers.Unconfined) { readings.advance("today") { "unexpected duplicate load" } }
+            assertEquals("first", readings.peek("today"))
+            next.complete("second")
+            assertEquals("second", request.await())
+            assertEquals("second", readings.peek("today"))
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun explicitNextPromotesAPersistedSpareRatherThanServingTheSameCurrentForever() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            cache(scope).get("today") { "reading-$it" }
+            val restored = cache(scope)
+            assertEquals("reading-0", restored.peek("today"))
+            assertEquals("reading-1", restored.advance("today") { "reading-$it" })
+            assertEquals("reading-2", restored.advance("today") { "reading-$it" })
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun unsuccessfulNextPreservesTheCurrentSourceAndCanTryAgain() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val readings = cache(scope)
+            assertEquals("saved", readings.get("today") { if (it == 0) "saved" else null })
+            assertEquals("saved", readings.advance("today") { null })
+            assertEquals("different", readings.advance("today") { "different" })
+        } finally { scope.cancel() }
+    }
 }

@@ -32,6 +32,8 @@ from feature_engineering import (
 from data_augmentation import augment_dataset, balance_classes
 from dataset_report import build_report, write_report
 from public_background import append_public_background
+from training_callbacks import LocalValidationMetrics
+from training_metrics import classification_scores, session_metadata, scores_by_pocket
 
 # Small splits can miss rare classes entirely; passing explicit labels keeps
 # report/confusion-matrix shapes fixed at all model classes either way.
@@ -42,7 +44,8 @@ def split_by_session(
     X: np.ndarray,
     y: np.ndarray,
     groups: np.ndarray,
-    random_state: int = 42
+    random_state: int = 42,
+    return_groups: bool = False,
 ):
     """Split by whole recording session so no person/session leaks across sets."""
     session_ids = session_ids_from_groups(groups)
@@ -66,7 +69,8 @@ def split_by_session(
         f"val={len(val_sessions)}, test={len(test_sessions)}"
     )
 
-    return X_train, X_val, X_test, y_train, y_val, y_test
+    result = (X_train, X_val, X_test, y_train, y_val, y_test)
+    return result + (groups[train_mask], groups[val_mask], groups[test_mask]) if return_groups else result
 
 
 def build_model(
@@ -203,6 +207,10 @@ def train(args):
     # Load data
     data_dir = Path(args.data_dir)
     samples = load_jsonl_files(str(data_dir))
+    known_participants = [bool(sample.get("participant_id")) for sample in samples]
+    if any(known_participants) and not all(known_participants):
+        raise ValueError("Local recordings mix known and unknown participants. Use a consistently labelled cohort; do not risk person leakage.")
+    group_by_participant = bool(samples) and all(known_participants)
 
     if len(samples) < 100:
         print(f"\nOnly {len(samples)} samples found. Recommend at least 500+ for training.")
@@ -214,7 +222,8 @@ def train(args):
     # recording sessions. Keeping a whole session in one partition prevents the
     # same continuous recording conditions leaking into test results. Check this
     # before feature extraction so a very long but insufficient recording fails fast.
-    sessions_per_class = usable_session_counts(samples, args.seq_length)
+    sessions_per_class = usable_session_counts(samples, args.seq_length, group_by_participant=group_by_participant,
+        sequence_policy=args.sequence_policy, stride=args.stride)
     insufficient_sessions = {
         posture_name: count
         for posture_name, count in sessions_per_class.items()
@@ -230,6 +239,8 @@ def train(args):
             sequence_length=args.seq_length,
             stride=args.stride,
             return_groups=True,
+            group_by_participant=group_by_participant,
+            sequence_policy=args.sequence_policy,
         )
         evaluate_leave_one_session_out(args, X, y, groups)
         return
@@ -256,6 +267,8 @@ def train(args):
         sequence_length=args.seq_length,
         stride=args.stride,
         return_groups=True,
+        group_by_participant=group_by_participant,
+        sequence_policy=args.sequence_policy,
     )
 
     if len(X) == 0:
@@ -263,8 +276,8 @@ def train(args):
         return
 
     try:
-        X_train, X_val, X_test, y_train, y_val, y_test = split_by_session(
-            X, y, groups, random_state=42
+        X_train, X_val, X_test, y_train, y_val, y_test, _, local_val_groups, local_test_groups = split_by_session(
+            X, y, groups, random_state=42, return_groups=True,
         )
     except ValueError as exc:
         print(f"Unable to create trustworthy splits: {exc}")
@@ -275,6 +288,8 @@ def train(args):
         return
 
     local_test_count = len(y_test)
+    local_val_count = len(y_val)
+    local_metadata = session_metadata(samples)
     public_sources = []
     if args.public_data_dir:
         merged, public_samples, public_summary = append_public_background(
@@ -329,14 +344,17 @@ def train(args):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     callbacks = [
+        LocalValidationMetrics(X_val[:local_val_count], y_val[:local_val_count]),
         keras.callbacks.EarlyStopping(
-            monitor='val_accuracy',
+            monitor='val_local_macro_f1',
+            mode='max',
             patience=15,
             restore_best_weights=True,
             verbose=1
         ),
         keras.callbacks.ReduceLROnPlateau(
-            monitor='val_loss',
+            monitor='val_local_macro_f1',
+            mode='max',
             factor=0.5,
             patience=5,
             min_lr=1e-6,
@@ -344,7 +362,8 @@ def train(args):
         ),
         keras.callbacks.ModelCheckpoint(
             str(output_dir / "best_model.keras"),
-            monitor='val_accuracy',
+            monitor='val_local_macro_f1',
+            mode='max',
             save_best_only=True,
             verbose=1
         )
@@ -438,7 +457,18 @@ def train(args):
         "augment": args.augment, "batch_size": args.batch_size,
         "tensorflow": tf.__version__, "keras": keras.__version__, "numpy": np.__version__,
         "trainer_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "checkpoint_selection": "val_local_macro_f1",
+        "sequence_policy": args.sequence_policy,
     }
+    report["dataset"]["split_strategy"] = "participant_isolated" if group_by_participant else "session_isolated"
+    report["metrics"]["local_validation"] = classification_scores(y_val[:local_val_count], y_val_pred[:local_val_count])
+    report["metrics"]["local_validation_by_pocket"] = scores_by_pocket(
+        y_val[:local_val_count], y_val_pred[:local_val_count], local_val_groups,
+        local_metadata, participant_grouped=group_by_participant)
+    report["metrics"]["local_test_by_pocket"] = scores_by_pocket(
+        y_test[:local_test_count], y_test_pred[:local_test_count], local_test_groups,
+        local_metadata, participant_grouped=group_by_participant)
+    report["required_pocket_coverage"] = ["front_trouser", "shirt_chest"]
     if public_sources:
         # Public negatives must not inflate the apparent quality of prayer detection.
         # Keep the untouched local held-out domain visible and deployment-gated too.
@@ -482,6 +512,8 @@ def main():
                         help="Initial learning rate")
     parser.add_argument("--seq_length", type=int, default=SEQUENCE_LENGTH,
                         help="Sequence length (number of 100ms windows)")
+    parser.add_argument("--sequence_policy", choices=("causal", "uniform"), default="causal",
+                        help="Causal targets the last window and permits natural short transitions; uniform reproduces legacy experiments")
     parser.add_argument("--stride", type=int, default=3,
                         help="Stride for sequence creation. A 5 second transition take "
                              "yields 11 sequences at stride 3 but only 4 at stride 10, "

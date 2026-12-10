@@ -38,7 +38,7 @@
   <string name="home_option_settings">Settings</string>
   <string name="home_option_settings_detail">Make it yours</string>
   <string name="course_title">Course</string>
-  <string name="not_connected">Not connected</string>
+  <string name="not_connected">No internet access</string>
   <string name="live_notification_title">Prayer Time</string>
   <string name="live_notification_content">%1$s prayer time</string>
   

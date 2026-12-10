@@ -1,0 +1,34 @@
+[
+  {
+    "name": "two_rakahs", "target": 2, "cycles": 2, "complete": true,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","GOING_TO_SUJUD","SUJUD","JALSA","GOING_TO_SUJUD","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","GOING_TO_SUJUD","SUJUD","JALSA","GOING_TO_SUJUD","SUJUD","TASHAHHUD"]
+  },
+  {
+    "name": "three_rakahs", "target": 3, "cycles": 3, "complete": true,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","TASHAHHUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","TASHAHHUD"]
+  },
+  {
+    "name": "four_rakahs", "target": 4, "cycles": 4, "complete": true,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","TASHAHHUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","TASHAHHUD"]
+  },
+  {
+    "name": "single_bend_is_not_a_prayer", "target": 2, "cycles": 0, "complete": false,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","NOT_PRAYING"]
+  },
+  {
+    "name": "one_prostration_cannot_be_a_rakah", "target": 2, "cycles": 0, "complete": false,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","RISING_TO_QIYAM"]
+  },
+  {
+    "name": "splitting_a_sujud_label_does_not_create_another_prostration", "target": 2, "cycles": 0, "complete": false,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","SUJUD","TASHAHHUD"]
+  },
+  {
+    "name": "wrong_target", "target": 4, "cycles": 2, "complete": false,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","TASHAHHUD"]
+  },
+  {
+    "name": "no_seated_finish", "target": 2, "cycles": 2, "complete": false,
+    "labels": ["QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD","RISING_TO_QIYAM","QIYAM","RUKU","QIYAM_RISING","SUJUD","JALSA","SUJUD"]
+  }
+]

@@ -56,6 +56,7 @@ def dataset_stats(samples: list) -> dict:
     return {
         "total_windows": len(samples),
         "windows_per_class": {label: per_class.get(label, 0) for label in POSTURE_LABELS},
+        "windows_per_pocket_placement": dict(Counter(s.get("pocket_placement", "unknown") for s in samples)),
         "class_balance_ratio": round(min_count / max_count, 3) if max_count else 0.0,
         "files": files,
         "outlier_files": outlier_files,

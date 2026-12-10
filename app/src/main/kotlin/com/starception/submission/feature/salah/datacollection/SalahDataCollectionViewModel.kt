@@ -44,6 +44,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,6 +111,9 @@ data class DataFileInfo(
     /** A live or legacy recording that can become eligible through explicit review. */
     val isPendingReview: Boolean = false,
     val trainingIssue: String? = null,
+    val sessionId: String? = null,
+    val participantCode: String? = null,
+    val pocketPlacement: String = "unknown",
 )
 
 /** Quality summary of the model currently deployed in assets (from training). */
@@ -577,9 +581,9 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
                 DeployedModelInfo(
                     modelVersion = root.optInt("model_version", 1),
                     valAccuracy = metrics.optDouble("val_accuracy", 0.0).toFloat(),
-                    testAccuracy = metrics.optDouble("test_accuracy", 0.0).toFloat(),
-                    isDeploymentReady = metrics.optDouble("test_accuracy", 0.0) >= 0.80 &&
-                        dataset?.optString("split_strategy") == "session_isolated" &&
+                    testAccuracy = metrics.optDouble("local_test_accuracy", metrics.optDouble("test_accuracy", 0.0)).toFloat(),
+                    isDeploymentReady = !root.optBoolean("experimental", false) && metrics.optDouble("test_accuracy", 0.0) > 0.90 &&
+                        dataset?.optString("split_strategy") in setOf("session_isolated", "participant_isolated") &&
                         hasEnoughTestData && allClassesPass,
                     weakestClasses = perClass.take(2),
                 )
@@ -604,6 +608,10 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         refreshFileList()
     }
 
+    fun refreshRecordings() {
+        if (!_uiState.value.isRecording && !_uiState.value.isCountingDown) refreshFileList()
+    }
+
     /**
      * Rebuild the recording list off the main thread.
      *
@@ -616,8 +624,12 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch(Dispatchers.IO) {
             val files = collectionService.listDataFiles().map { file ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val counts = collectionService.getFilePostureCounts(file.name)
                 val trainingIssue = collectionService.getFileTrainingIssue(file.name)
+                val metadata = runCatching { file.bufferedReader().useLines { lines ->
+                    lines.firstOrNull(String::isNotBlank)?.let(::JSONObject)
+                } }.getOrNull()
                 DataFileInfo(
                     name = file.name,
                     sizeKb = file.length() / 1024,
@@ -628,10 +640,14 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
                         trainingIssue != "Invalid data · excluded" &&
                         trainingIssue != "Empty · excluded",
                     trainingIssue = trainingIssue,
+                    sessionId = metadata?.optString("session_id")?.takeIf(String::isNotBlank),
+                    participantCode = metadata?.optString("participant_id")?.takeIf { it.isNotBlank() && it != "null" },
+                    pocketPlacement = metadata?.optString("pocket_placement", "unknown") ?: "unknown",
                 )
             }
             val (globalCounts, globalTotal) = collectionService.getGlobalPostureCounts()
             val totalSizeKb = collectionService.getTotalDataSizeKb()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _uiState.update { state ->
                 state.copy(
                     dataFiles = files,

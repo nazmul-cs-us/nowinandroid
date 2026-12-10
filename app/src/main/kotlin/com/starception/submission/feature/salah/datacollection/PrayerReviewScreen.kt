@@ -119,7 +119,10 @@ fun PrayerReviewScreen(
                     totalSamples = state.totalSamples,
                     postureCounts = state.postureCounts,
                 )
+                PrayerReviewReadinessCard(state, viewModel::acknowledgeReview)
 
+                Text("Model agreement is only a review clue. The model may be wrong; don't copy its predictions as ground truth.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Model-vs-label quality analysis
                 DataQualityCard(
                     isAnalyzing = state.isAnalyzing,
@@ -209,6 +212,8 @@ fun PrayerReviewScreen(
 
                 // Posture picker (shown when segment is selected)
                 state.selectedSegmentIndex?.let { selectedIndex ->
+                    SegmentSplitControls(state.segments[selectedIndex], state.windowTimestampsMs,
+                        onSplit = { viewModel.splitSegment(selectedIndex, it) }, enabled = !state.isSaving)
                     PosturePicker(
                         currentPosture = state.segments[selectedIndex].posture,
                         onPostureSelected = { newPosture ->
@@ -221,6 +226,10 @@ fun PrayerReviewScreen(
 
                 // Save button
                 val saveHapticFeedback = LocalHapticFeedback.current
+                val reviewAssessment = remember(state.segments, state.totalSamples, state.targetRakahCount) {
+                    assessPrayerReview(state.segments, state.totalSamples, state.targetRakahCount)
+                }
+                state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 NiaOutlinedButton(
                     onClick = {
                         saveHapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -229,7 +238,7 @@ fun PrayerReviewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    enabled = !state.isSaving,
+                    enabled = !state.isSaving && state.loadError == null && reviewAssessment.canConfirm && state.reviewAcknowledged,
                 ) {
                     if (state.isSaving) {
                         CircularProgressIndicator(
@@ -243,6 +252,9 @@ fun PrayerReviewScreen(
                         )
                     }
                 }
+                NiaTextButton(onClick = { viewModel.saveLabels(confirm = false) },
+                    enabled = !state.isSaving && state.loadError == null && state.totalSamples > 0,
+                    modifier = Modifier.fillMaxWidth()) { Text("Save draft · excluded from training") }
 
                 // Discard button
                 val discardHapticFeedback = LocalHapticFeedback.current
@@ -252,6 +264,7 @@ fun PrayerReviewScreen(
                         viewModel.discardRecording()
                         onBack()
                     },
+                    enabled = !state.isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

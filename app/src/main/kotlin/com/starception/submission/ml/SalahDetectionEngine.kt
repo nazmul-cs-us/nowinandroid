@@ -25,6 +25,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.security.MessageDigest
 
 /**
  * TFLite inference engine for salah posture detection.
@@ -50,7 +51,8 @@ class SalahDetectionEngine(context: Context) : Closeable {
         private const val NORM_PARAMS_FILE = "salah_norm_params.json"
 
         // Model version - increment when feature vector changes (e.g., feature 24-25 fix)
-        const val MODEL_VERSION = 2
+        const val FEATURE_CONTRACT_VERSION = 2
+        const val MODEL_VERSION = FEATURE_CONTRACT_VERSION // Legacy API: compatibility, not deployment identity.
         const val EXPECTED_FEATURES = 30
 
         // Per-posture confidence thresholds: lowered to improve recall.
@@ -87,6 +89,8 @@ class SalahDetectionEngine(context: Context) : Closeable {
     private val sequenceLength: Int
     private val featuresPerWindow: Int
     private val modelPostures: List<SalahPosture>
+    val modelStatus: SalahModelStatus
+    val isExperimental: Boolean get() = modelStatus.experimental
 
     // Circular buffer of feature vectors
     private val featureBuffer: Array<FloatArray>
@@ -100,6 +104,10 @@ class SalahDetectionEngine(context: Context) : Closeable {
         // Load normalization parameters
         val normJson = context.assets.open(NORM_PARAMS_FILE).bufferedReader().readText()
         val params = JSONObject(normJson)
+        modelStatus = SalahModelStatus.fromJson(params)
+        require(!modelStatus.experimental || com.starception.submission.BuildConfig.DEBUG) {
+            "Experimental Salah models are restricted to debug builds"
+        }
 
         val meanArray = params.getJSONArray("mean")
         val stdArray = params.getJSONArray("std")
@@ -109,9 +117,9 @@ class SalahDetectionEngine(context: Context) : Closeable {
         // Treat the model, normalization parameters, and Kotlin feature extractor as
         // one versioned artifact. A warning is unsafe here: a mismatched order or shape
         // can still produce plausible-looking but meaningless classifications.
-        val modelVersion = params.optInt("model_version", 1)
-        require(modelVersion == MODEL_VERSION) {
-            "Model version $modelVersion does not match code version $MODEL_VERSION"
+        val featureVersion = modelStatus.featureContractVersion
+        require(featureVersion == FEATURE_CONTRACT_VERSION) {
+            "Feature contract $featureVersion does not match code contract $FEATURE_CONTRACT_VERSION"
         }
         require(sequenceLength > 0) { "sequence_length must be positive" }
         require(featuresPerWindow == EXPECTED_FEATURES) {
@@ -144,6 +152,19 @@ class SalahDetectionEngine(context: Context) : Closeable {
 
         // Load TFLite model
         val modelBuffer = loadModelFile(context)
+        if (modelStatus.experimental) require(!modelStatus.modelSha256.isNullOrEmpty()) { "Experimental model needs its artifact hash" }
+        modelStatus.modelSha256?.let { expected ->
+            val hash = MessageDigest.getInstance("SHA-256")
+            val bytes = modelBuffer.asReadOnlyBuffer()
+            val chunk = ByteArray(64 * 1024)
+            while (bytes.hasRemaining()) {
+                val size = minOf(chunk.size, bytes.remaining())
+                bytes.get(chunk, 0, size)
+                hash.update(chunk, 0, size)
+            }
+            val actual = hash.digest().joinToString("") { "%02x".format(it) }
+            require(actual == expected) { "Model artifact does not match its normalisation/version metadata" }
+        }
         val options = Interpreter.Options().apply {
             setNumThreads(2)
         }
@@ -166,7 +187,7 @@ class SalahDetectionEngine(context: Context) : Closeable {
         Log.d(
             TAG,
             "Initialized: seq=$sequenceLength, features=$featuresPerWindow, " +
-                "model_version=$modelVersion, " +
+                "model_version=${modelStatus.version}, feature_contract=$featureVersion, experimental=${modelStatus.experimental}, classes=${modelPostures.size}, " +
                 "input=${interpreter.getInputTensor(0).shape().contentToString()}, " +
                 "output=${interpreter.getOutputTensor(0).shape().contentToString()}",
         )
@@ -292,9 +313,10 @@ class SalahDetectionEngine(context: Context) : Closeable {
     }
 
     private fun loadModelFile(context: Context): MappedByteBuffer {
-        val fd = context.assets.openFd(MODEL_FILE)
-        val inputStream = fd.createInputStream()
-        val channel = inputStream.channel
-        return channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+        return context.assets.openFd(MODEL_FILE).use { fd ->
+            fd.createInputStream().use { input ->
+                input.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+            }
+        }
     }
 }

@@ -145,6 +145,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1399,6 +1400,7 @@ internal fun SwipeableBigTiles(
     modelKnowledgeProgress: InsightSearchProgress = InsightSearchProgress(),
     onModelKnowledgeClick: (NowNudgeKnowledgeCandidate) -> Unit = {},
     onModelKnowledgeDownloadComplete: () -> Unit = {},
+    onModelKnowledgeNext: () -> Unit = {},
     onExpandedPageChange: ((Int?) -> Unit)? = null,
     onExpansionProgressChange: (Float) -> Unit = {},
     onImmersiveModeChange: (Boolean) -> Unit = {},
@@ -2639,7 +2641,8 @@ internal fun SwipeableBigTiles(
                                          searchProgress = modelKnowledgeProgress,
                                          searchFailed = modelKnowledgeSearchFailed,
                                          compactProgress = compactProgress,
-                                         onModelDownloadComplete = onModelKnowledgeDownloadComplete,
+                                          onModelDownloadComplete = onModelKnowledgeDownloadComplete,
+                                          onNext = onModelKnowledgeNext,
                                      )
                                  }
                              } else {
@@ -6437,13 +6440,14 @@ private fun QiblaBearingExpandedStage(
 }
 
 @Composable
-private fun RecommendationExpandedStage(
+internal fun RecommendationExpandedStage(
     candidate: NowNudgeKnowledgeCandidate?,
     loading: Boolean,
     searchProgress: InsightSearchProgress,
     searchFailed: Boolean,
     compactProgress: Float,
     onModelDownloadComplete: () -> Unit = {},
+    onNext: () -> Unit = {},
     onPreferredHeightChange: (Dp) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -6504,6 +6508,7 @@ private fun RecommendationExpandedStage(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -6513,7 +6518,8 @@ private fun RecommendationExpandedStage(
                             color = HomeReferenceGold,
                         )
                         Text(
-                            text = "GROUNDED SUGGESTION",
+                             text = "GROUNDED SUGGESTION",
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 letterSpacing = 1.1.sp,
@@ -6521,9 +6527,15 @@ private fun RecommendationExpandedStage(
                             color = Color.White.copy(alpha = 0.64f),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                             overflow = TextOverflow.Ellipsis,
+                         )
+                        if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = HomeReferenceGold)
+                        TextButton(onClick = onNext, enabled = !loading) {
+                            Text("Next", color = Color.White.copy(alpha = if (loading) .45f else 1f))
+                        }
                     }
+                    if (searchFailed) Text("Couldn't prepare a different reading. Keeping the saved reading.",
+                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

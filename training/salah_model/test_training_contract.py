@@ -57,6 +57,32 @@ def make_sample(session_id: str, posture: str, timestamp: int) -> dict:
 
 
 class TrainingContractTest(unittest.TestCase):
+    def test_known_participants_stay_together_across_both_pockets_and_recordings(self):
+        samples = []
+        for person in ("P01", "P02", "P03"):
+            for pocket in ("front_trouser", "shirt_chest"):
+                for index, posture in enumerate(POSTURE_LABELS):
+                    for window in range(25):
+                        samples.append({**make_sample(f"{person}-{pocket}", posture, 1000 + index * 3000 + window * 100),
+                                        "participant_id": person, "pocket_placement": pocket})
+        self.assertEqual(set(usable_session_counts(samples, group_by_participant=True).values()), {3})
+        _, y, groups = create_sequences(samples, group_by_participant=True, return_groups=True)
+        self.assertEqual(set(session_ids_from_groups(groups)), {"P01", "P02", "P03"})
+        partitions = assign_sessions_to_splits(y, groups)
+        self.assertTrue(all(len(partition) == 1 for partition in partitions))
+        self.assertFalse(partitions[0] & partitions[1] or partitions[0] & partitions[2] or partitions[1] & partitions[2])
+
+    def test_a_recording_cannot_mix_participants_or_pocket_metadata_and_unknown_is_not_a_guessed_placement(self):
+        first = {**make_sample("recording", "QIYAM", 1000), "participant_id": "P01", "pocket_placement": "front_trouser"}
+        second = {**first, "timestamp": 1100, "participant_id": "P02"}
+        with self.assertRaises(ValueError):
+            create_sequences([first, second], group_by_participant=True)
+        second = {**first, "timestamp": 1100, "pocket_placement": "shirt_chest"}
+        with self.assertRaises(ValueError):
+            create_sequences([first, second], group_by_participant=True)
+        self.assertIsNone(validate_training_sample(make_sample("legacy", "QIYAM", 1000)))
+        self.assertIsNotNone(validate_training_sample({**first, "pocket_placement": "guessed"}))
+
     def test_split_keeps_a_dominant_session_in_the_training_majority(self):
         labels = []
         groups = []

@@ -383,7 +383,8 @@ object ActivityTracker {
                         val confirmed = prayerState == com.starception.submission.ml.SalahSequenceValidator.PrayerState.CONFIRMED
                         if (confirmed) {
                             val rakahText = if (rakahCount > 0) " - Rak'ah $rakahCount" else ""
-                            _currentActivity.value = "Praying (${posture.displayName})$rakahText"
+                            val label = if (activityDetectionService?.isSalahModelExperimental() == true) "Experimental prayer detection" else "Praying"
+                            _currentActivity.value = "$label (${posture.displayName})$rakahText"
                             if (!wasPrayerConfirmed) {
                                 announcePrayerDetected()
                             }
@@ -808,14 +809,15 @@ object ActivityTracker {
             ActivityDetectionService.ActivityType.RUNNING -> "Running"
             ActivityDetectionService.ActivityType.DRIVING -> "Driving"
             ActivityDetectionService.ActivityType.PRAYING -> {
+                val label = if (activityDetectionService?.isSalahModelExperimental() == true) "Experimental prayer detection" else "Praying"
                 // Include posture details and rak'ah count if available
                 val posture = activityDetectionService?.currentSalahPosture
                 val rakahCount = activityDetectionService?.currentRakahCount ?: 0
                 if (posture != null) {
                     val rakahText = if (rakahCount > 0) " - Rak'ah $rakahCount" else ""
-                    "Praying (${posture.displayName})$rakahText"
+                    "$label (${posture.displayName})$rakahText"
                 } else {
-                    "Praying"
+                    label
                 }
             }
             ActivityDetectionService.ActivityType.UNKNOWN -> "Unknown"
@@ -828,6 +830,16 @@ object ActivityTracker {
     fun isDetectionActive(): Boolean {
         return activityDetectionService?.isRunning() ?: false
     }
+
+    fun refreshSalahExperimentOptions() {
+        activityDetectionService?.refreshSalahExperimentOptions()
+        val service = activityDetectionService
+        if (service?.isSalahDetectionEnabled() == true && !service.isRunning()) startDetection()
+    }
+
+    fun isSalahDetectionActive(): Boolean = activityDetectionService?.let {
+        it.isRunning() && it.isSalahDetectionEnabled()
+    } ?: false
 
     /**
      * Re-initialize after permissions might have been granted
@@ -894,12 +906,23 @@ object ActivityTracker {
      */
     private fun announcePrayerDetected() {
         val ctx = context ?: return
+        val experimental = activityDetectionService?.isSalahModelExperimental() == true
+        val testOptions = if (experimental) com.starception.submission.ml.SalahExperimentalSettings.read(ctx) else null
+        if (experimental && (!com.starception.submission.BuildConfig.DEBUG || testOptions?.detection != true || testOptions?.announcements != true)) return
         val now = System.currentTimeMillis()
         if (now - lastPrayerAnnouncementTime < PRAYER_ANNOUNCEMENT_COOLDOWN_MS) {
             Log.d("ActivityTracker", "🕌 Prayer detected again within cooldown - skipping announcement")
             return
         }
         lastPrayerAnnouncementTime = now
+
+        if (experimental) {
+            when (testOptions!!.announcementMode) {
+                com.starception.submission.ml.SalahTestAnnouncementMode.SPEAK -> speakPrayerAnnouncement(ctx, "Experimental prayer detection", experimental = true)
+                com.starception.submission.ml.SalahTestAnnouncementMode.VIBRATE -> playVibration()
+            }
+            return
+        }
 
         when (_notificationMode.value) {
             NotificationMode.MUTE -> {
@@ -916,13 +939,17 @@ object ActivityTracker {
         }
     }
 
-    private fun speakPrayerAnnouncement(ctx: Context) {
-        val text = "Praying"
+    private fun speakPrayerAnnouncement(ctx: Context, text: String = "Praying", experimental: Boolean = false) {
+        fun permittedNow(): Boolean = !experimental || com.starception.submission.ml.SalahExperimentalSettings.read(ctx)
+            .let { it.detection && it.announcements }
+        if (!permittedNow()) return
         if (textToSpeech == null) {
             textToSpeech = TextToSpeech(ctx) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    textToSpeech?.language = Locale.US
-                    textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "prayer_detected")
+                    if (permittedNow()) {
+                        textToSpeech?.language = Locale.US
+                        textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "prayer_detected")
+                    }
                 } else {
                     Log.e("ActivityTracker", "🕌 TTS init failed for prayer announcement")
                 }

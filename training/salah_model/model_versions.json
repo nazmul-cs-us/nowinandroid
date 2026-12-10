@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "model_version": 2,
+      "feature_contract_version": 2,
+      "experimental": false,
+      "asset_variant": "main",
+      "experiment_id": "legacy-bundled-model",
+      "model_sha256": "e0d11fd835cc549694b9570e7c30d35acf80a0cd889089cb1a4d3f830ede4772"
+    },
+    {
+      "model_version": 3,
+      "feature_contract_version": 2,
+      "experimental": true,
+      "asset_variant": "demoDebug",
+      "experiment_id": "public_clean_wisdm_20261209_seed42",
+      "model_sha256": "a5c1b1d9015f5c6cc0c5d9dfbe4d9b2d5c67c405a095080703cbe77b8a4d5e55",
+      "normalisation_sha256": "aeff5624070b92cf96c1661e355cde793749777bd5b9a6ffa00eddddc2e16d75",
+      "local_test_accuracy": 0.4196816208393632,
+      "quality_gate_passed": false,
+      "deployed_at_utc": "2026-12-10T07:52:10.892488+00:00"
+    }
+  ]
+}

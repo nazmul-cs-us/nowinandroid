@@ -85,12 +85,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +121,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.starception.submission.core.designsystem.animation.NiaMotion
 import com.starception.submission.core.designsystem.component.NiaOutlinedButton
 import com.starception.submission.core.designsystem.component.NiaTextButton
-import com.starception.submission.core.designsystem.theme.FloatingNavClearance
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.download.AssetDownloadManager
@@ -155,16 +156,43 @@ fun SalahDataCollectionScreen(
     val allSamples by viewModel.allSamples.collectAsState()
     val fileQuality by viewModel.fileQuality.collectAsState()
     val deployedModel by viewModel.deployedModel.collectAsState()
+    val installedModelStatus by rememberSalahModelStatus()
+    val recordingLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(recordingLifecycle, viewModel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.refreshRecordings()
+        }
+        recordingLifecycle.addObserver(observer)
+        onDispose { recordingLifecycle.removeObserver(observer) }
+    }
     val assetDownloadManager = remember(viewModel) { viewModel.assetDownloadManager() }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showDeleteFileDialog by remember { mutableStateOf<String?>(null) }
     var showVisualization by remember { mutableStateOf(false) }
     var isVizFullscreen by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(SalahTrainingTab.RECORD) }
+    var captureMode by rememberSaveable { mutableStateOf(SalahCaptureMode.MANUAL) }
+    var showPostureTraining by rememberSaveable { mutableStateOf(false) }
+    var showCoverage by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var showTrainingReport by rememberSaveable { mutableStateOf(false) }
+    val guidedActive = uiState.guidedState !in setOf(
+        GuidedRecordingState.IDLE, GuidedRecordingState.COMPLETED, GuidedRecordingState.CANCELLED,
+    )
+    val captureActive = uiState.isRecording || uiState.isCountingDown || guidedActive
+    LaunchedEffect(captureActive) {
+        if (captureActive) {
+            selectedTab = SalahTrainingTab.RECORD
+            showPostureTraining = true
+            captureMode = if (guidedActive) SalahCaptureMode.GUIDED else SalahCaptureMode.MANUAL
+        }
+    }
 
     // Load one recording and open it fullscreen, so the result is visible immediately
     // rather than landing in a collapsed card further up the list.
     val visualizeFile: (String) -> Unit = { fileName ->
         viewModel.loadSamplesForFile(fileName)
+        selectedTab = SalahTrainingTab.LIBRARY
         showVisualization = true
         isVizFullscreen = true
     }
@@ -221,7 +249,7 @@ fun SalahDataCollectionScreen(
                     }
                 },
                 actions = {
-                    if (uiState.dataFiles.isNotEmpty()) {
+                    if (selectedTab == SalahTrainingTab.LIBRARY && uiState.dataFiles.isNotEmpty()) {
                         IconButton(onClick = { showDeleteAllDialog = true }) {
                             FlaticonIcon(
                                 glyph = FlaticonIcons.DELETE,
@@ -238,170 +266,137 @@ fun SalahDataCollectionScreen(
             )
         },
     ) { paddingValues ->
-        if (isLandscape) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-            ) {
-                // Left: Controls + Postures
-                LazyColumn(
-                    modifier = Modifier.weight(0.5f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = FloatingNavClearance),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    // Readiness and the primary capture action stay above diagnostics.
-                    item {
-                        CollectionReadinessCard(
-                            uiState = uiState,
-                            onSelectPosture = { viewModel.setPosture(it) },
-                            onStartCapture = {
-                                viewModel.setPosture(it)
-                                viewModel.startRecording()
-                            },
-                        )
+        SalahTrainingPage(
+            selected = selectedTab,
+            onSelect = { selectedTab = it },
+            isLandscape = isLandscape,
+            modifier = Modifier.padding(paddingValues),
+        ) {
+                when (selectedTab) {
+                    SalahTrainingTab.RECORD -> {
+                        item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
+                        if (!captureActive) {
+                            item("full-prayer") { LivePrayerRecordingCard(onNavigateToLiveRecording) }
+                        }
+                        item("recording-context") { SalahRecordingContextCard(enabled = !captureActive) }
+                        item("posture-heading") {
+                            SalahTrainingDisclosure("Posture training", "Record a movement manually or follow voice cues",
+                                FlaticonIcons.POSTURE_TRAINING, showPostureTraining || captureActive,
+                                onClick = { if (!captureActive) showPostureTraining = !showPostureTraining })
+                        }
+                        if (showPostureTraining || captureActive) {
+                            item("capture-mode") {
+                                SalahCaptureModePicker(captureMode, enabled = !captureActive, onSelect = { captureMode = it })
+                            }
+                            if (!captureActive) item("posture-selection") { PostureSelector(uiState, viewModel) }
+                            if (captureMode == SalahCaptureMode.MANUAL) {
+                                item("manual-capture") { RecordingHero(uiState, viewModel) }
+                            } else {
+                                item("guided-capture") { GuidedRecordingCard(uiState, viewModel) }
+                            }
+                            if (uiState.isRecording && uiState.lastSample != null) {
+                                item("capture-quality") { CaptureQualityCard(uiState) }
+                            }
+                            if (!captureActive) item("capture-guide") { QuickGuide() }
+                        }
                     }
-                    // Pick the posture, then record it. The record card used to sit
-                    // above the chooser, so the sequence read backwards.
-                    item { PostureSelector(uiState, viewModel) }
-                    item { RecordingHero(uiState, viewModel) }
-                    // Capture quality feedback during recording
-                    if (uiState.isRecording && uiState.lastSample != null) {
-                        item { CaptureQualityCard(uiState) }
+                    SalahTrainingTab.LIBRARY -> {
+                        item("files-heading") { DataFilesHeader(uiState) }
+                        items(uiState.dataFiles, key = { "file-${it.name}" }) { file ->
+                            SwipeToDismissFileItem(
+                                file = file,
+                                onDelete = { showDeleteFileDialog = file.name },
+                                quality = fileQuality[file.name],
+                                onAnalyze = { viewModel.analyzeFileQuality(file) },
+                                onReview = { onNavigateToReview(viewModel.filePathFor(file.name)) },
+                                onVisualize = { visualizeFile(file.name) },
+                            )
+                        }
+                        item("coverage-heading") {
+                            SalahTrainingDisclosure("Collection progress", "Data coverage, pocket placements and session totals",
+                                FlaticonIcons.TRENDING_UP, showCoverage, onClick = { showCoverage = !showCoverage })
+                        }
+                        if (showCoverage) {
+                            item("collection-readiness") {
+                                CollectionReadinessCard(uiState,
+                                    onSelectPosture = {
+                                        viewModel.setPosture(it)
+                                        captureMode = SalahCaptureMode.MANUAL
+                                        showPostureTraining = true
+                                        selectedTab = SalahTrainingTab.RECORD
+                                    },
+                                    onStartCapture = {
+                                        viewModel.setPosture(it)
+                                        captureMode = SalahCaptureMode.MANUAL
+                                        viewModel.startRecording()
+                                    })
+                            }
+                            item("session-stats") { SessionStats(uiState) }
+                            item("training-progress") { TrainingProgress(uiState) }
+                        }
+                        item("visualization") {
+                            Visualization3DCard(
+                                allSamples = allSamples,
+                                vizState = vizState,
+                                twoRakahDuas = twoRakahDuas,
+                                isVoiceEngineAvailable = uiState.isTtsAvailable,
+                                voiceDownloadCategory = uiState.ttsDownloadCategory,
+                                voiceResourceName = uiState.ttsVoiceName,
+                                downloadManager = assetDownloadManager,
+                                onVoiceDownloadComplete = viewModel::checkTtsAvailability,
+                                showVisualization = showVisualization,
+                                onToggleVisualization = {
+                                    showVisualization = it
+                                    if (it) viewModel.loadAllSamples()
+                                },
+                                onVizStateChange = viewModel::updateVizState,
+                                isFullscreen = isVizFullscreen,
+                                onFullscreenChange = { isVizFullscreen = it },
+                                sourceFileName = uiState.vizSourceFile,
+                                onAnalyzePredictions = viewModel::analyzeVizPredictions,
+                                onPlaybackTick = viewModel::onVizPlaybackTick,
+                            )
+                        }
+                        item("diagnostics-heading") {
+                            SalahTrainingDisclosure("Sensor diagnostics", "Live accelerometer and gyroscope values",
+                                FlaticonIcons.DEVELOPER, showDiagnostics, onClick = { showDiagnostics = !showDiagnostics })
+                        }
+                        if (showDiagnostics) item("sensor-preview") { SensorPreview(uiState) }
                     }
-                    // Guided recording card
-                    item { GuidedRecordingCard(uiState, viewModel) }
-                    // Live prayer recording (always visible when not recording)
-                    if (!uiState.isRecording && !uiState.isCountingDown) {
-                        item { LivePrayerRecordingCard(onNavigateToLiveRecording) }
-                    }
-                    item { TrainingProgress(uiState) }
-                    item { deployedModel?.let { DeployedModelCard(it) } }
-                    // 3D Visualization Card
-                    item {
-                        Visualization3DCard(
-                            allSamples = allSamples,
-                            vizState = vizState,
-                            twoRakahDuas = twoRakahDuas,
-                            isVoiceEngineAvailable = uiState.isTtsAvailable,
-                            voiceDownloadCategory = uiState.ttsDownloadCategory,
-                            voiceResourceName = uiState.ttsVoiceName,
-                            downloadManager = assetDownloadManager,
-                            onVoiceDownloadComplete = viewModel::checkTtsAvailability,
-                            showVisualization = showVisualization,
-                            onToggleVisualization = {
-                                showVisualization = it
-                                if (it) viewModel.loadAllSamples()
-                            },
-                            onVizStateChange = { viewModel.updateVizState(it) },
-                            isFullscreen = isVizFullscreen,
-                            onFullscreenChange = { isVizFullscreen = it },
-                            sourceFileName = uiState.vizSourceFile,
-                            onAnalyzePredictions = { viewModel.analyzeVizPredictions() },
-                            onPlaybackTick = viewModel::onVizPlaybackTick,
-                        )
+                    SalahTrainingTab.TESTING -> {
+                        item("test-model") { SalahModelStatusCard(installedModelStatus) }
+                        if (installedModelStatus?.experimental == true && com.starception.submission.BuildConfig.DEBUG) {
+                            item("test-controls") { SalahExperimentSettingsCard() }
+                        }
+                        deployedModel?.let { model ->
+                            item("report-heading") {
+                                SalahTrainingDisclosure("Training report", "Development scores and class-level results",
+                                    FlaticonIcons.TRENDING_UP, showTrainingReport,
+                                    onClick = { showTrainingReport = !showTrainingReport })
+                            }
+                            if (showTrainingReport) item("training-report") { DeployedModelCard(model) }
+                        }
                     }
                 }
-                // Right: Files + Stats
-                LazyColumn(
-                    modifier = Modifier.weight(0.5f),
-                    contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavClearance),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item { SessionStats(uiState) }
-                    item { SensorPreview(uiState) }
-                    item { DataFilesHeader(uiState) }
-                    items(uiState.dataFiles, key = { it.name }) { file ->
-                        SwipeToDismissFileItem(
-                            file = file,
-                            onDelete = { showDeleteFileDialog = file.name },
-                            quality = fileQuality[file.name],
-                            onAnalyze = { viewModel.analyzeFileQuality(file) },
-                            onReview = { onNavigateToReview(viewModel.filePathFor(file.name)) },
-                            onVisualize = { visualizeFile(file.name) },
-                        )
-                    }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavClearance),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Workflow order: readiness → capture → fine-tune posture → review.
-                item {
-                    CollectionReadinessCard(
-                        uiState = uiState,
-                        onSelectPosture = { viewModel.setPosture(it) },
-                        onStartCapture = {
-                            viewModel.setPosture(it)
-                            viewModel.startRecording()
-                        },
-                    )
-                }
-                item { PostureSelector(uiState, viewModel) }
-                item { RecordingHero(uiState, viewModel) }
-                // Keep onboarding available without placing it before the primary action.
-                if (!uiState.isRecording && !uiState.isCountingDown && uiState.dataFiles.isEmpty()) {
-                    item { QuickGuide() }
-                }
-                // Capture quality feedback during recording
-                if (uiState.isRecording && uiState.lastSample != null) {
-                    item { CaptureQualityCard(uiState) }
-                }
-                // Guided recording card
-                item { GuidedRecordingCard(uiState, viewModel) }
-                // Live prayer recording (always visible when not recording)
-                if (!uiState.isRecording && !uiState.isCountingDown) {
-                    item { LivePrayerRecordingCard(onNavigateToLiveRecording) }
-                }
-                item { SessionStats(uiState) }
-                item { TrainingProgress(uiState) }
-                item { deployedModel?.let { DeployedModelCard(it) } }
-                // 3D Visualization Card
-                item {
-                    Visualization3DCard(
-                        allSamples = allSamples,
-                        vizState = vizState,
-                        twoRakahDuas = twoRakahDuas,
-                        isVoiceEngineAvailable = uiState.isTtsAvailable,
-                        voiceDownloadCategory = uiState.ttsDownloadCategory,
-                        voiceResourceName = uiState.ttsVoiceName,
-                        downloadManager = assetDownloadManager,
-                        onVoiceDownloadComplete = viewModel::checkTtsAvailability,
-                        showVisualization = showVisualization,
-                        onToggleVisualization = {
-                            showVisualization = it
-                            if (it) viewModel.loadAllSamples()
-                        },
-                        onVizStateChange = { viewModel.updateVizState(it) },
-                        isFullscreen = isVizFullscreen,
-                        onFullscreenChange = { isVizFullscreen = it },
-                        sourceFileName = uiState.vizSourceFile,
-                        onAnalyzePredictions = { viewModel.analyzeVizPredictions() },
-                        onPlaybackTick = viewModel::onVizPlaybackTick,
-                    )
-                }
-                item { SensorPreview(uiState) }
-                item { DataFilesHeader(uiState) }
-                items(uiState.dataFiles, key = { it.name }) { file ->
-                    SwipeToDismissFileItem(
-                        file = file,
-                        onDelete = { showDeleteFileDialog = file.name },
-                        quality = fileQuality[file.name],
-                        onAnalyze = { viewModel.analyzeFileQuality(file) },
-                        onReview = { onNavigateToReview(viewModel.filePathFor(file.name)) },
-                        onVisualize = { visualizeFile(file.name) },
-                    )
-                }
-                item { Spacer(modifier = Modifier.height(24.dp)) }
-            }
         }
     }
+
+    // Keep the dialog outside lazy content: opening a file must work even when
+    // the inline 3D card is off-screen or another tab is selected.
+    PrayerVisualizationDialog(
+        allSamples = allSamples,
+        vizState = vizState,
+        twoRakahDuas = twoRakahDuas,
+        isVoiceEngineAvailable = uiState.isTtsAvailable,
+        voiceDownloadCategory = uiState.ttsDownloadCategory,
+        voiceResourceName = uiState.ttsVoiceName,
+        downloadManager = assetDownloadManager,
+        onVoiceDownloadComplete = viewModel::checkTtsAvailability,
+        isFullscreen = isVizFullscreen,
+        onFullscreenChange = { isVizFullscreen = it },
+        onVizStateChange = viewModel::updateVizState,
+        onPlaybackTick = viewModel::onVizPlaybackTick,
+    )
 
     // Delete ALL dialog
     if (showDeleteAllDialog) {
@@ -497,7 +492,7 @@ fun SalahDataCollectionScreen(
 // ═══════════════════════════════════════════════════════
 
 @Composable
-private fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
+internal fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
     val hapticFeedback = LocalHapticFeedback.current
 
     Card(
@@ -548,14 +543,14 @@ private fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Record Live Prayer",
+                    text = "Record a full prayer",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Pray normally with phone in pocket. ML detects postures automatically.",
+                    text = "Pray with your phone in a pocket, then review the estimated postures.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp,
@@ -595,6 +590,8 @@ private fun GuidedRecordingCard(
     )
     val selectedStoredWindows = uiState.globalPostureCounts[uiState.currentPosture.name] ?: 0
     val selectedEligibleSessions = eligibleSessionCount(uiState, uiState.currentPosture)
+    val knownPeople = uiState.dataFiles.any { it.trainingIssue == null && it.participantCode != null }
+    val mixedPeople = knownPeople && uiState.dataFiles.any { it.trainingIssue == null && it.participantCode == null }
     val remainingWindows = (POSTURE_TARGET_WINDOWS - selectedStoredWindows).coerceAtLeast(0)
     val remainingSplitSessions = (MIN_INDEPENDENT_SESSIONS - selectedEligibleSessions).coerceAtLeast(0)
     val expectedWindowsPerGuidedSession = if (isFocusedMovementSession) {
@@ -612,11 +609,6 @@ private fun GuidedRecordingCard(
 
     // Hide when manual recording is active (non-guided)
     if ((uiState.isRecording || uiState.isCountingDown) && guidedState == GuidedRecordingState.IDLE) {
-        return
-    }
-
-    // Hide when fully idle and manual recording just finished
-    if (guidedState == GuidedRecordingState.IDLE && uiState.trimmedSamples > 0) {
         return
     }
 
@@ -782,8 +774,11 @@ private fun GuidedRecordingCard(
                                 )
                                 Text(
                                     text = when {
+                                        mixedPeople -> "Build a context-complete cohort before assessing independent coverage"
                                         hasRecommendedCoverage ->
                                             "No additional captures required for baseline coverage"
+                                        knownPeople && remainingSplitSessions > 0 ->
+                                            "Collect this posture from $remainingSplitSessions more ${if (remainingSplitSessions == 1) "participant" else "participants"}; repeat takes from the same person don't add independence"
                                         selectedIsMovement -> {
                                             val takes = recommendedSessions * FOCUSED_MOVEMENT_REPETITIONS
                                             "Record $recommendedSessions more guided ${if (recommendedSessions == 1) "session" else "sessions"} ($takes takes)"
@@ -797,7 +792,7 @@ private fun GuidedRecordingCard(
                                 )
                                 Text(
                                     text = "$selectedStoredWindows of $POSTURE_TARGET_WINDOWS clean windows · " +
-                                        "$selectedEligibleSessions of $MIN_INDEPENDENT_SESSIONS independent sessions",
+                                        "$selectedEligibleSessions of $MIN_INDEPENDENT_SESSIONS independent ${if (knownPeople) "people" else "sessions"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
                                 )
@@ -870,7 +865,7 @@ private fun GuidedRecordingCard(
 
                     Text(
                         text = if (uiState.guidedSpecificOnly) {
-                            "Before starting: secure the phone in one trouser pocket. Use a separate take for each movement starting position, and collect at least 3 independent sessions."
+                            "Before starting: secure the phone in the pocket selected above—front trouser or shirt/chest. Keep it there for this recording. Collect both placements separately and use consistent participant codes; repeated takes from one person are not new participants."
                         } else {
                             "Before starting: turn up media volume and secure the phone in one trouser pocket. Keep the same placement for the full session; vary placement between sessions. Record at least 3 complete sessions for train, validation, and test splits."
                         },
@@ -1280,8 +1275,13 @@ private fun GuidedRecordingCard(
 private fun eligibleSessionCount(
     uiState: SalahDataCollectionUiState,
     posture: SalahPosture,
-): Int = uiState.dataFiles.count { file ->
-    file.trainingIssue == null && (file.postureCounts[posture.name] ?: 0) > 0
+): Int {
+    val eligible = uiState.dataFiles.filter { it.trainingIssue == null }
+    val peopleKnown = eligible.any { it.participantCode != null }
+    if (peopleKnown && eligible.any { it.participantCode == null }) return 0
+    return eligible.filter { (it.postureCounts[posture.name] ?: 0) > 0 }
+        .map { if (peopleKnown) "person:${it.participantCode}" else "session:${it.sessionId ?: it.name}" }
+        .distinct().size
 }
 
 /**
@@ -1307,6 +1307,8 @@ private fun CollectionReadinessCard(
             eligibleSessionCount(uiState, posture) >= MIN_INDEPENDENT_SESSIONS
     }
     val pendingReview = uiState.dataFiles.count { it.isPendingReview }
+    val eligibleFiles = uiState.dataFiles.filter { it.trainingIssue == null }
+    val mixedPeople = eligibleFiles.any { it.participantCode != null } && eligibleFiles.any { it.participantCode == null }
     val ranked = labels
         .map { posture ->
             Triple(
@@ -1406,6 +1408,12 @@ private fun CollectionReadinessCard(
                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                 strokeCap = StrokeCap.Round,
             )
+            Text("This is data coverage, not model accuracy.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (mixedPeople) Text("Some recordings have participant codes and others don't. Build a consistently labelled cohort before training; don't guess the old participants.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text("Pocket coverage · Trouser: ${eligibleFiles.count { it.pocketPlacement == "front_trouser" }} · Shirt/chest: ${eligibleFiles.count { it.pocketPlacement == "shirt_chest" }} · Unknown: ${eligibleFiles.count { it.pocketPlacement == "unknown" }}",
+                style = MaterialTheme.typography.labelSmall)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1421,7 +1429,7 @@ private fun CollectionReadinessCard(
                 )
                 TrainingReadinessMetric(
                     value = "$sessionsReady/${labels.size}",
-                    label = "Enough takes",
+                    label = if (eligibleFiles.any { it.participantCode != null }) "Enough people" else "Enough takes",
                     modifier = Modifier.weight(1f),
                 )
                 TrainingReadinessMetric(
@@ -3094,7 +3102,7 @@ private fun DataFilesHeader(uiState: SalahDataCollectionUiState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Select a posture above and start recording.",
+                    text = "Open Record to capture a full prayer or an individual posture.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center,
@@ -3888,6 +3896,23 @@ private fun Visualization3DCard(
         }
     }
 
+}
+
+@Composable
+private fun PrayerVisualizationDialog(
+    allSamples: List<SalahDataSample>,
+    vizState: VisualizationState,
+    twoRakahDuas: TwoRakahDuaCatalog,
+    isVoiceEngineAvailable: Boolean,
+    voiceDownloadCategory: String?,
+    voiceResourceName: String,
+    downloadManager: AssetDownloadManager,
+    onVoiceDownloadComplete: () -> Unit,
+    isFullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
+    onVizStateChange: (VisualizationState) -> Unit,
+    onPlaybackTick: ((Int, SalahPosture?, Float, Float, Float, Float, Boolean) -> Unit)?,
+) {
     if (
         isFullscreen &&
         (allSamples.isNotEmpty() || vizState.posePlaybackSource == PosePlaybackSource.TWO_RAKAH_SAMPLE)

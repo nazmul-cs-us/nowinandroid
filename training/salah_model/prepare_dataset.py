@@ -156,20 +156,76 @@ def ensure_clean_output_dir(output_dir: Path = OUTPUT_DIR) -> None:
         _output_dir_cleaned = True
 
 
+def labeled_prayer_structure(postures) -> tuple[int, bool, bool]:
+    """Same core cycle contract as Android LabeledPrayerStructure; not sensor inference."""
+    stage, cycles, previous, bad_order, final_sitting = 0, 0, None, False, False
+    standing = {"QIYAM", "QIYAM_RISING", "RISING_TO_QIYAM"}
+    seated = {"JALSA", "TASHAHHUD"}
+    for posture in postures:
+        if posture == "GOING_TO_SUJUD":
+            continue
+        pose = "standing" if posture in standing else "seated" if posture in seated else {
+            "RUKU": "ruku", "SUJUD": "sujud", "NOT_PRAYING": "background"}.get(posture, "invalid")
+        if pose == previous:
+            continue
+        previous = pose
+        if pose == "standing":
+            if stage in {0, 1, 6}:
+                stage = 1
+            elif stage in {2, 3}:
+                stage = 3
+            else:
+                bad_order, stage = True, 1
+        elif pose == "ruku":
+            if stage == 1:
+                stage, final_sitting = 2, False
+            else:
+                bad_order = True
+        elif pose == "sujud":
+            if stage == 3:
+                stage = 4
+            elif stage == 5:
+                cycles, stage, final_sitting = cycles + 1, 6, False
+            else:
+                bad_order = True
+        elif pose == "seated":
+            if stage == 4:
+                stage = 5
+            elif stage == 6:
+                final_sitting = True
+            else:
+                bad_order = True
+        elif pose == "background":
+            if stage not in {0, 1, 6}:
+                bad_order = True
+            stage = 0
+        else:
+            bad_order = True
+    return cycles, bad_order or stage in {2, 3, 4, 5}, final_sitting
+
+
 def recording_quality_issues(rows: list[dict]) -> list[str]:
     """Flag implausible reviewed prayer labels without modifying raw ground truth."""
     if not rows:
         return ["empty file"]
+    if any(row.get("review_status") == "draft" for row in rows):
+        return ["draft labels are not confirmed for training"]
     if any(row.get("collection_mode") == "public_dataset" for row in rows):
         return ["public motion data must use its own verified participant-split loader"]
     targets = {row.get("target_rakah_count") for row in rows} & {2, 3, 4}
     reviewed_prayer = all(row.get("collection_mode") == "live" and row.get("human_reviewed") is True for row in rows)
-    if reviewed_prayer and targets and "SUJUD" not in {row.get("posture") for row in rows}:
-        return ["reviewed prayer with a target rak'ah count contains no SUJUD labels; re-review the original recording"]
+    if reviewed_prayer and targets:
+        if len(targets) != 1:
+            return ["conflicting target rak'ah counts"]
+        count, invalid_order, final_sitting = labeled_prayer_structure(row.get("posture") for row in rows)
+        if "SUJUD" not in {row.get("posture") for row in rows}:
+            return ["reviewed prayer with a target rak'ah count contains no SUJUD labels; re-review the original recording"]
+        if count != next(iter(targets)) or invalid_order or not final_sitting:
+            return [f"reviewed prayer labels do not form the target complete prayer ({count} ordered two-prostration cycles); re-review the source"]
     return []
 
 
-def main(dry_run: bool, output_dir: Path = OUTPUT_DIR) -> None:
+def main(dry_run: bool, output_dir: Path = OUTPUT_DIR, require_context: bool = False) -> None:
     output_dir = output_dir.resolve()
     if not dry_run and output_dir != OUTPUT_DIR.resolve() and output_dir.exists():
         raise FileExistsError(f"Refusing to overwrite an existing experiment dataset: {output_dir}")
@@ -191,6 +247,12 @@ def main(dry_run: bool, output_dir: Path = OUTPUT_DIR) -> None:
         if not rows:
             skipped.append((path, "empty file"))
             continue
+        if require_context:
+            people = {row.get("participant_id") for row in rows}
+            pockets = {row.get("pocket_placement") for row in rows}
+            if len(people) != 1 or not next(iter(people)) or len(pockets) != 1 or not pockets <= {"front_trouser", "shirt_chest"}:
+                skipped.append((path, "context-complete cohort requires one real participant code and known pocket per recording; nothing was guessed"))
+                continue
         quality = recording_quality_issues(rows)
         if quality:
             skipped.append((path, "; ".join(quality)))
@@ -268,5 +330,6 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true", help="report decisions only")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR,
                         help="Use a NEW experiment directory to preserve the existing train_ready dataset")
+    parser.add_argument("--require-recording-context", action="store_true", help="Curate only records with a participant code and known pocket; preserve unknown legacy files separately")
     args = parser.parse_args()
-    main(args.dry_run, args.output_dir)
+    main(args.dry_run, args.output_dir, require_context=args.require_recording_context)

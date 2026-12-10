@@ -99,6 +99,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     var sessionId: String = ""
         private set
     private var isRecording = false
+    private var recordingContext = com.starception.submission.ml.SalahRecordingContext.capture(context)
 
     @Volatile
     private var isSampleCaptureEnabled = false
@@ -184,6 +185,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         }
 
         sessionId = UUID.randomUUID().toString().take(8)
+        recordingContext = com.starception.submission.ml.SalahRecordingContext.capture(context)
         totalSamplesWritten = 0
         postureCounts.clear()
         clearSensorBuffers()
@@ -578,6 +580,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                 val json = sample.toJson().apply {
                     put("schema_version", DATA_SCHEMA_VERSION)
                     put("collection_mode", collectionMode.jsonValue)
+                    recordingContext.appendTo(this)
                     put(
                         "label_source",
                         when (collectionMode) {
@@ -627,6 +630,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         }
 
         sessionId = UUID.randomUUID().toString().take(8)
+        recordingContext = com.starception.submission.ml.SalahRecordingContext.capture(context)
         totalSamplesWritten = 0
         postureCounts.clear()
         clearSensorBuffers()
@@ -814,12 +818,19 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     fun getFileTrainingIssue(fileName: String): String? {
         val file = File(getDataDirectory(), fileName)
         if (!file.exists() || file.length() == 0L) return "Empty · excluded"
-        if (file.name.startsWith(LIVE_FILE_PREFIX)) return "Live · needs review"
-
+        val postures = mutableListOf<com.starception.submission.ml.SalahPosture>()
+        var target: Int? = null
         try {
             file.bufferedReader().useLines { lines ->
                 lines.filter { it.isNotBlank() }.forEach { line ->
                     val json = JSONObject(line)
+                    if (json.optString("review_status") == "draft") return "Draft labels · needs review"
+                    if (file.name.startsWith(LIVE_FILE_PREFIX)) return "Live · needs review"
+                    val declared = json.optInt("target_rakah_count", 0).takeIf { it in 2..4 }
+                    if (target != null && declared != null && target != declared) return "Invalid data · excluded"
+                    if (declared != null) target = declared
+                    val posture = com.starception.submission.ml.SalahPosture.valueOf(json.getString("posture"))
+                    if (postures.lastOrNull() != posture) postures += posture
                     when (json.optString("collection_mode", "")) {
                         CollectionMode.MANUAL.jsonValue,
                         CollectionMode.GUIDED.jsonValue,
@@ -830,6 +841,10 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                         else -> return "Legacy labels · confirm review"
                     }
                 }
+            }
+            target?.let { count ->
+                val structure = com.starception.submission.ml.LabeledPrayerStructure.assess(postures)
+                if (!structure.completeFor(count)) return "Prayer labels · ${structure.completedRakahs}/$count complete cycles · needs review"
             }
         } catch (_: Exception) {
             return "Invalid data · excluded"
@@ -857,6 +872,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         var total = 0
 
         for (file in listDataFiles().filter { !it.name.startsWith(LIVE_FILE_PREFIX) }) {
+            if (getFileTrainingIssue(file.name) != null) continue
             try {
                 file.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
@@ -865,12 +881,12 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                             val json = JSONObject(line)
                             val posture = json.optString("posture", "")
                             val mode = json.optString("collection_mode", "")
-                            val isEligible = mode == CollectionMode.MANUAL.jsonValue ||
+                            val isEligible = json.optString("review_status") != "draft" && (mode == CollectionMode.MANUAL.jsonValue ||
                                 mode == CollectionMode.GUIDED.jsonValue ||
                                 (
                                     mode == CollectionMode.LIVE.jsonValue &&
                                         json.optBoolean("human_reviewed", false)
-                                    )
+                                    ))
                             if (isEligible && posture.isNotEmpty()) {
                                 counts[posture] = (counts[posture] ?: 0) + 1
                                 total++

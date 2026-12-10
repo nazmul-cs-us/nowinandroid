@@ -31,7 +31,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +40,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,19 +61,25 @@ internal class ConnectivityManagerNetworkMonitor @Inject constructor(
 
         // Only the default route can serve app traffic. A mobile link may advertise
         // INTERNET without working data, so wait for Android's validation result.
+        val defaultNetwork = AtomicReference(connectivityManager.activeNetwork)
         val callback = object : NetworkCallback() {
             override fun onAvailable(network: Network) {
-                channel.trySend(connectivityManager.isCurrentlyConnected())
+                // The callback announces the new default before activeNetwork or
+                // getNetworkCapabilities necessarily reflects it. Await its caps.
+                defaultNetwork.set(network)
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                channel.trySend(
-                    network == connectivityManager.activeNetwork && capabilities.hasValidatedInternet(),
-                )
+                if (network == defaultNetwork.get()) channel.trySend(capabilities.hasValidatedInternet())
             }
 
             override fun onLost(network: Network) {
-                channel.trySend(connectivityManager.isCurrentlyConnected())
+                // Losing the old mobile/Wi-Fi route must not mark its replacement offline.
+                if (defaultNetwork.compareAndSet(network, null)) {
+                    val replacement = connectivityManager.activeNetwork?.takeUnless { it == network }
+                    defaultNetwork.set(replacement)
+                    channel.trySend(replacement?.let(connectivityManager::getNetworkCapabilities)?.hasValidatedInternet() ?: false)
+                }
             }
         }
 
@@ -95,19 +102,24 @@ internal class ConnectivityManagerNetworkMonitor @Inject constructor(
          * Sends the latest connectivity status to the underlying channel.
          */
         channel.trySend(connectivityManager.isCurrentlyConnected())
-
-        if (callbackRegistered) {
-            awaitClose {
+        // Some OEMs miss a callback or return a stale snapshot during handover.
+        // One app-owned reconciliation loop heals this while the flow is observed;
+        // it does not ping a server or equate a Wi-Fi association with internet.
+        val reconciliation = launch {
+            while (isActive) {
+                delay(POLL_INTERVAL_MILLIS)
+                defaultNetwork.set(connectivityManager.activeNetwork)
+                channel.trySend(connectivityManager.isCurrentlyConnected())
+            }
+        }
+        awaitClose {
+            reconciliation.cancel()
+            if (callbackRegistered) {
                 runCatching {
                     connectivityManager.unregisterNetworkCallback(callback)
                 }.onFailure { exception ->
                     Log.w(TAG, "Unable to unregister network callback", exception)
                 }
-            }
-        } else {
-            while (currentCoroutineContext().isActive) {
-                delay(POLL_INTERVAL_MILLIS)
-                channel.trySend(connectivityManager.isCurrentlyConnected())
             }
         }
     }
@@ -119,7 +131,7 @@ internal class ConnectivityManagerNetworkMonitor @Inject constructor(
         // callback rather than consuming ConnectivityManager's per-UID quota.
         .shareIn(
             scope = appScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0),
             replay = 1,
         )
 
@@ -130,7 +142,7 @@ internal class ConnectivityManagerNetworkMonitor @Inject constructor(
     private companion object {
         const val TAG = "NetworkMonitor"
         const val STOP_TIMEOUT_MILLIS = 5_000L
-        const val POLL_INTERVAL_MILLIS = 30_000L
+        const val POLL_INTERVAL_MILLIS = 5_000L
     }
 }
 

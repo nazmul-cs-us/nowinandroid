@@ -35,7 +35,7 @@ def deployment_quality_issues(report_path: Path) -> list[str]:
     issues = []
     dataset = report.get("dataset", {})
     metrics = report.get("metrics") or {}
-    if dataset.get("split_strategy") != "session_isolated":
+    if dataset.get("split_strategy") not in {"session_isolated", "participant_isolated"}:
         issues.append("evaluation was not split by independent recording session")
 
     test_accuracy = bounded_score(metrics.get("test_accuracy", 0.0))
@@ -72,4 +72,20 @@ def deployment_quality_issues(report_path: Path) -> list[str]:
                 issues.append(f"{label} local test F1 is below the deployment threshold")
             if int(local_counts.get(label, 0)) < MIN_DEPLOY_TEST_SEQUENCES_PER_CLASS:
                 issues.append(f"{label} has too few local test sequences; public negatives cannot replace prayer evaluation")
+    required_pockets = report.get("required_pocket_coverage", [])
+    if required_pockets:
+        if set(required_pockets) != {"front_trouser", "shirt_chest"}:
+            issues.append("both supported pocket placements must be evaluated")
+        if dataset.get("split_strategy") != "participant_isolated":
+            issues.append("general pocket support requires participant-isolated local evaluation")
+        pocket_scores = metrics.get("local_test_by_pocket", {})
+        for pocket in required_pockets:
+            pocket_result = pocket_scores.get(pocket, {})
+            if bounded_score(pocket_result.get("accuracy")) <= MIN_DEPLOY_TEST_ACCURACY:
+                issues.append(f"{pocket} test accuracy is missing or does not exceed 90%")
+            for label in POSTURE_LABELS:
+                if int(pocket_result.get("per_class_sequences", {}).get(label, 0)) < MIN_DEPLOY_TEST_SEQUENCES_PER_CLASS:
+                    issues.append(f"{pocket}/{label} needs more held-out sequences")
+                if bounded_score(pocket_result.get("per_class_f1", {}).get(label)) < MIN_DEPLOY_CLASS_F1:
+                    issues.append(f"{pocket}/{label} F1 is missing or below the threshold")
     return issues
