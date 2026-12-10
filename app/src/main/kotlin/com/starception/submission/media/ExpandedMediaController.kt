@@ -262,6 +262,13 @@ fun ExpandedMediaController(
             )
         }
 
+        (playback.source as? MediaSource.Quran)?.let { source ->
+            com.starception.submission.feature.quran.PlaybackReciterButton(
+                surahNumber = source.surahIndex + 1, autoPlay = playback.isPlaying,
+                compact = false, contentColor = contentColor,
+                onPreviewStart = { if (playback.isPlaying) onAction(MediaAction.Pause) })
+        }
+
         // Language toggle (Quran only)
         if (state.hasLanguageToggle) {
             Spacer(modifier = Modifier.height(4.dp))

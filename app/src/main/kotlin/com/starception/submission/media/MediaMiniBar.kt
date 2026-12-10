@@ -122,6 +122,13 @@ fun MediaMiniBar(
             )
         }
 
+        (playback.source as? MediaSource.Quran)?.let { source ->
+            com.starception.submission.feature.quran.PlaybackReciterButton(
+                surahNumber = source.surahIndex + 1, autoPlay = playback.isPlaying,
+                contentColor = contentColor,
+                onPreviewStart = { if (playback.isPlaying) onAction(MediaAction.Pause) })
+        }
+
         // Controls: skip prev, play/pause, skip next
         IconButton(
             onClick = {

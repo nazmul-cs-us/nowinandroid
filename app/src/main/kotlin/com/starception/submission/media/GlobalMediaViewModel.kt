@@ -645,13 +645,14 @@ class GlobalMediaViewModel(
 
         activeSource = MediaSource.Quran(
             surahIndex = surahIndex,
-            audioLanguage = _controllerState.value.currentLanguage,
+            audioLanguage = service.getAudioLanguage(),
         )
 
         _controllerState.update { current ->
             current.copy(
                 isVisible = true,
                 hasLanguageToggle = true,
+                currentLanguage = service.getAudioLanguage(),
                 playback = MediaPlaybackState(
                     isPlaying = isPlaying,
                     title = surah?.nameArabic ?: "Quran",

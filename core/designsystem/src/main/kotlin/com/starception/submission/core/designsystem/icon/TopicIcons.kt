@@ -20,7 +20,7 @@ import androidx.annotation.DrawableRes
 import com.starception.submission.core.designsystem.R
 
 /**
- * Maps a topic name to its bundled Twemoji vector drawable. Matched by keyword so
+ * Maps a topic name to its bundled artwork. Matched by keyword so
  * minor name variations still resolve. Returns null for unknown topics, letting the
  * caller fall back to its remote image / default icon.
  */

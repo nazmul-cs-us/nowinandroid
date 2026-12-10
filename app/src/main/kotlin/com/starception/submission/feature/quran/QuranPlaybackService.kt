@@ -109,6 +109,8 @@ class QuranPlaybackService : Service() {
         private const val CHANNEL_ID = "quran_playback_channel"
         const val ACTION_PLAY = "com.starception.submission.ACTION_PLAY"
         const val ACTION_PLAY_SURAH = "com.starception.submission.ACTION_PLAY_SURAH"
+        const val ACTION_CHANGE_RECITER = "com.starception.submission.ACTION_CHANGE_RECITER"
+        const val EXTRA_AUTO_PLAY = "auto_play"
         const val ACTION_RESUME = "com.starception.submission.ACTION_RESUME"
         const val EXTRA_SURAH_NUMBER = "surah_number"
         const val ACTION_PAUSE = "com.starception.submission.ACTION_PAUSE"
@@ -307,6 +309,15 @@ class QuranPlaybackService : Service() {
             val reciterPreferences = getSharedPreferences("quran_reciter", Context.MODE_PRIVATE)
             val selectedId = if (audioLanguage == AudioLanguage.ARABIC_ONLY)
                 reciterPreferences.getString("selected_id", null) else null
+            val qdcId = selectedId?.let(QdcReciterCatalog::recordingId)
+            if (qdcId != null) {
+                val reciter = ReciterCatalog.Reciter(selectedId,
+                    reciterPreferences.getString("selected_name", DEFAULT_RECITER_NAME).orEmpty(),
+                    "${QdcReciterCatalog.ENDPOINT}/$qdcId/", (1..114).toSet(),
+                    reciterPreferences.getString("selected_riwayah", "Quran.com").orEmpty())
+                prepareMatchedAudio(index, shouldAutoPlay, selectSource = false, reciter = reciter)
+                return
+            }
             if (audioLanguage == AudioLanguage.ARABIC_ONLY && selectedId == null &&
                 reciterPreferences.getBoolean("selected_matched_audio", false)) {
                 prepareMatchedAudio(index, shouldAutoPlay, selectSource = false)
@@ -431,7 +442,8 @@ class QuranPlaybackService : Service() {
         prepareMatchedAudio(index, shouldAutoPlay = true, selectSource = true)
     }
 
-    private fun prepareMatchedAudio(index: Int, shouldAutoPlay: Boolean, selectSource: Boolean) {
+    private fun prepareMatchedAudio(index: Int, shouldAutoPlay: Boolean, selectSource: Boolean,
+        reciter: ReciterCatalog.Reciter? = null) {
         val request = ++matchedRequest
         matchedDownload.value = MatchedAudioDownloadState(index + 1, downloading = true)
         if (!selectSource) {
@@ -441,9 +453,14 @@ class QuranPlaybackService : Service() {
         }
         reciterJob = reciterScope.launch {
             try {
-                val recording = MatchedRecitationRepository.get(this@QuranPlaybackService).prepare(index + 1) { progress ->
+                val progressCallback: (Float) -> Unit = { progress ->
                     if (matchedRequest == request) matchedDownload.value =
                         MatchedAudioDownloadState(index + 1, downloading = true, progress = progress)
+                }
+                val recording = if (reciter == null) {
+                    MatchedRecitationRepository.get(this@QuranPlaybackService).prepare(index + 1, progress = progressCallback)
+                } else {
+                    ReciterDownloadManager.get(this@QuranPlaybackService).downloadMatchedSurah(reciter, index + 1, progressCallback)
                 }
                 ensureActive()
                 if (matchedRequest != request) return@launch
@@ -453,13 +470,16 @@ class QuranPlaybackService : Service() {
                     ReciterSelectionStore(this@QuranPlaybackService).selectMatchedAudio()
                 }
                 matchedDownload.value = MatchedAudioDownloadState()
-                playMatchedRecording(index, recording, shouldAutoPlay)
+                playMatchedRecording(index, recording, shouldAutoPlay, reciter?.name ?: DEFAULT_RECITER_NAME)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 if (matchedRequest == request) {
                     reciterJob = null
                     matchedDownload.value = MatchedAudioDownloadState(index + 1,
-                        error = "Matched audio couldn't be downloaded. Check your connection and retry.")
+                        error = "Audio and its timings couldn't be verified or downloaded. Your existing recordings are unchanged.")
+                    android.widget.Toast.makeText(this@QuranPlaybackService,
+                        "This surah's paired audio and timings couldn't be verified or downloaded. Saved recordings are unchanged.",
+                        android.widget.Toast.LENGTH_LONG).show()
                     Log.e("QuranService", "Matched audio download failed for ${index + 1}", error)
                 }
             }
@@ -474,12 +494,13 @@ class QuranPlaybackService : Service() {
         matchedDownload.value = MatchedAudioDownloadState()
     }
 
-    private fun playMatchedRecording(index: Int, recording: CachedMatchedRecitation, autoPlay: Boolean) {
+    private fun playMatchedRecording(index: Int, recording: CachedMatchedRecitation, autoPlay: Boolean,
+        reciterName: String = DEFAULT_RECITER_NAME) {
         stopCoursePositionUpdates()
         isPlayingForCourse = false
         stopProgressUpdates()
         currentSurahIndex = index
-        currentReciterName = "$DEFAULT_RECITER_NAME · Ayah-synced"
+        currentReciterName = "$reciterName · Ayah-synced"
         wasPlayingBeforeChange = autoPlay
         runCatching { mediaPlayer?.release() }
         initializePlayer()
@@ -954,6 +975,13 @@ class QuranPlaybackService : Service() {
         MediaButtonReceiver.handleIntent(mediaSession, intent)
 
         when (intent?.action) {
+            ACTION_CHANGE_RECITER -> {
+                val number = intent.getIntExtra(EXTRA_SURAH_NUMBER, 0)
+                if (number !in 1..114) return START_NOT_STICKY
+                startForeground(NOTIFICATION_ID, createNotification())
+                audioLanguage = AudioLanguage.ARABIC_ONLY
+                playSurah(number - 1, intent.getBooleanExtra(EXTRA_AUTO_PLAY, true))
+            }
             ACTION_PLAY_SURAH -> {
                 val number = intent.getIntExtra(EXTRA_SURAH_NUMBER, 0)
                 if (number !in 1..114) { stopSelf(); return START_NOT_STICKY }
@@ -965,7 +993,8 @@ class QuranPlaybackService : Service() {
                 reciterJob = reciterScope.launch {
                     try {
                         val selected = getSharedPreferences("quran_reciter", Context.MODE_PRIVATE).getString("selected_id", null)
-                        val alternateReciter = selected?.matches(Regex("[0-9]+-[0-9]+")) == true
+                        val alternateReciter = selected?.let(ReciterCatalog::isSupportedId) == true ||
+                            getSharedPreferences("quran_reciter", Context.MODE_PRIVATE).getBoolean("selected_matched_audio", false)
                         if (!alternateReciter && withContext(Dispatchers.IO) { resolveAudioFile(number - 1) } == null) {
                             val key = audioDownloadHelper.getQuranCdnKey(number - 1, AudioLanguage.ARABIC_ONLY)
                                 ?: error("No recording is available for this surah")

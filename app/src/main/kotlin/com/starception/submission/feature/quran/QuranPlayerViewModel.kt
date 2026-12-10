@@ -195,6 +195,10 @@ class QuranPlayerViewModel(
         }
     }
 
+    fun onReciterSelected() {
+        _audioLanguage.value = AudioLanguage.ARABIC_ONLY
+    }
+
     fun selectSurah(index: Int) {
         _currentSurahIndex.value = index
     }
@@ -335,6 +339,7 @@ class QuranPlayerViewModel(
                         _isPlaying.value = false
                     }
                     _currentSurahIndex.value = service.getCurrentSurahIndex()
+                    _audioLanguage.value = service.getAudioLanguage()
                 }
                 delay(500) // Update every 500ms
             }

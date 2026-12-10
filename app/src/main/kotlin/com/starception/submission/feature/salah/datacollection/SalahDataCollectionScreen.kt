@@ -34,6 +34,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,7 +44,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -57,7 +57,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -121,6 +120,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.starception.submission.core.designsystem.animation.NiaMotion
 import com.starception.submission.core.designsystem.component.NiaOutlinedButton
 import com.starception.submission.core.designsystem.component.NiaTextButton
+import com.starception.submission.core.images.resources.flaticon_prayer_rug_7221036
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.download.AssetDownloadManager
@@ -141,6 +141,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import org.jetbrains.compose.resources.painterResource
+import com.starception.submission.core.images.resources.Res as ImageRes
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -271,18 +273,17 @@ fun SalahDataCollectionScreen(
             onSelect = { selectedTab = it },
             isLandscape = isLandscape,
             modifier = Modifier.padding(paddingValues),
-        ) {
+            content = {
                 when (selectedTab) {
                     SalahTrainingTab.RECORD -> {
-                        item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
                         if (!captureActive) {
                             item("full-prayer") { LivePrayerRecordingCard(onNavigateToLiveRecording) }
                         }
-                        item("recording-context") { SalahRecordingContextCard(enabled = !captureActive) }
-                        item("posture-heading") {
-                            SalahTrainingDisclosure("Posture training", "Record a movement manually or follow voice cues",
-                                FlaticonIcons.POSTURE_TRAINING, showPostureTraining || captureActive,
-                                onClick = { if (!captureActive) showPostureTraining = !showPostureTraining })
+                        item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
+                        item("recording-tools") {
+                            SalahRecordingTools(enabled = !captureActive,
+                                postureExpanded = showPostureTraining || captureActive,
+                                onTogglePosture = { if (!captureActive) showPostureTraining = !showPostureTraining })
                         }
                         if (showPostureTraining || captureActive) {
                             item("capture-mode") {
@@ -378,7 +379,8 @@ fun SalahDataCollectionScreen(
                         }
                     }
                 }
-        }
+            },
+        )
     }
 
     // Keep the dialog outside lazy content: opening a file must work even when
@@ -496,72 +498,42 @@ internal fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
     val hapticFeedback = LocalHapticFeedback.current
 
     Card(
+        onClick = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onNavigateToLiveRecording()
+        },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 4.dp,
-                shape = RoundedCornerShape(20.dp),
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(
-                    bounded = true,
-                    color = MaterialTheme.colorScheme.primary,
-                ),
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNavigateToLiveRecording()
-                },
-            ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                FlaticonIcon(
-                    glyph = FlaticonIcons.POSTURE_TRAINING,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    fontSize = 22.sp,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Image(painter = painterResource(ImageRes.drawable.flaticon_prayer_rug_7221036),
+                    contentDescription = null, modifier = Modifier.size(36.dp))
+                Text("FULL PRAYER", style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Record a full prayer",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Pray with your phone in a pocket, then review the estimated postures.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp,
-                )
+            Text("Record a full prayer", style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold)
+            Text("Keep your phone in a pocket. Review the estimated postures afterwards.",
+                style = MaterialTheme.typography.bodyMedium)
+            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Set up recording", style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    FlaticonIcon(glyph = FlaticonIcons.ANGLE_RIGHT, contentDescription = null, fontSize = 16.sp)
+                }
             }
-            FlaticonIcon(
-                glyph = FlaticonIcons.ANGLE_RIGHT,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                fontSize = 20.sp,
-            )
         }
     }
 }
@@ -3895,7 +3867,6 @@ private fun Visualization3DCard(
             }
         }
     }
-
 }
 
 @Composable

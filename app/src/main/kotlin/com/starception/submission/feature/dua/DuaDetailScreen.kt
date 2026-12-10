@@ -68,7 +68,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,6 +142,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1009,9 +1009,6 @@ fun DuaDetailScreen(
     // This is updated from inside the pager based on scroll position
     var toolbarCollapseProgress by remember { mutableFloatStateOf(0f) }
 
-    // Bookmark state - will be updated when page changes
-    var isBookmarked by remember { mutableStateOf(false) }
-
     // Available options
     val availableTranslations = remember { viewModel.getAvailableTranslations() }
     val availableFonts = remember { viewModel.getAvailableArabicFonts() }
@@ -1053,99 +1050,26 @@ fun DuaDetailScreen(
     val loadedDuas by viewModel.allDuas.collectAsState()
     val duasList = if (allDuas.isNotEmpty()) allDuas else loadedDuas
 
-    // Find initial page index based on dua number from title
-    // Handle both formats: "Dua #2" and "Quranic Dua 2: Make us Muslims"
-    val initialDuaNumber = remember(title) {
+    val initialDuaNumber = remember(title, currentDuaIndex) {
         Regex("#(\\d+)").find(title)?.groupValues?.get(1)?.toIntOrNull()
             ?: Regex("Dua (\\d+)").find(title)?.groupValues?.get(1)?.toIntOrNull()
-            ?: 1
+            ?: (currentDuaIndex + 1)
     }
-
-    // Fortress routes pass title = "{Chapter}: Dua N" and no news id, so this exact match
-    // is what selects the right page. It is tried before id-match because a Fortress
-    // position and a Quranic dua id occupy the same small number range.
-    val isFortressTitle = title.contains(": Dua ")
-
-    // Find page index by news resource ID first (works for fortress_of_the_muslim duas)
-    // and Quranic Duas; Fortress routes match by title.
-    val initialPageIndex = remember(duasList, initialDuaNumber, initialNewsResourceId, title) {
-        if (duasList.isNotEmpty()) {
-            // Fortress: match by exact title (e.g. "Before sleeping: Dua 3")
-            if (isFortressTitle) {
-                val indexByTitle = duasList.indexOfFirst { it.title == title }
-                if (indexByTitle >= 0) {
-                    return@remember indexByTitle
-                }
-            }
-            // Otherwise try news resource ID (Quranic Duas + topic-filtered lists)
-            if (initialNewsResourceId.isNotEmpty()) {
-                val indexById = duasList.indexOfFirst { it.id == initialNewsResourceId }
-                if (indexById >= 0) {
-                    return@remember indexById
-                }
-            }
-            // Fall back to dua number matching
-            duasList.indexOfFirst { it.duaNumber == initialDuaNumber }.takeIf { it >= 0 } ?: 0
-        } else {
-            initialDuaNumber - 1
-        }
+    val pageTarget = remember(title, initialDuaNumber, initialNewsResourceId, quranReference) {
+        DuaPageTarget(title, initialDuaNumber, initialNewsResourceId, quranReference)
     }
-
-    // Calculate initial page index - prefer ID-based lookup, fall back to number-based
-    val targetPageIndex = initialPageIndex.coerceAtLeast(0)
-
-    // Pager state
-    val pagerState = rememberPagerState(
-        initialPage = targetPageIndex,
-        pageCount = { if (duasList.isNotEmpty()) duasList.size else 40 },
+    val pageSelection = rememberDuaPagerSelection(
+        duas = duasList,
+        target = pageTarget,
+        playbackTitle = ChapterAudioController.currentTitle,
     )
-
-    // Force scroll to correct page on initial composition
-    LaunchedEffect(Unit) {
-        // Scroll immediately to the target page
-        if (pagerState.currentPage != targetPageIndex) {
-            pagerState.scrollToPage(targetPageIndex)
-        }
-    }
-
-    // The pager is constructed before duasList arrives, so its initial page is a guess from
-    // the dua number. Until the real index has been applied, the "current" dua is whatever
-    // that guess landed on — reading a tag or bookmark from it shows another dua's data for
-    // a frame or two. Gate anything derived from the visible page on this.
-    var initialPageResolved by remember(title, duasList) { mutableStateOf(false) }
-
-    // Also scroll when duas load (in case index needs adjustment based on ID or duaNumber field)
-    LaunchedEffect(duasList, initialNewsResourceId, title) {
-        if (duasList.isNotEmpty()) {
-            // Fortress: title match wins so we don't fall into a Quranic Dua id collision
-            val indexByTitle = if (isFortressTitle) {
-                duasList.indexOfFirst { it.title == title }.takeIf { it >= 0 }
-            } else {
-                null
-            }
-            // Otherwise: news resource ID (Quranic Duas + topic-filtered lists)
-            val indexById = if (initialNewsResourceId.isNotEmpty()) {
-                duasList.indexOfFirst { it.id == initialNewsResourceId }.takeIf { it >= 0 }
-            } else {
-                null
-            }
-            // Fall back to dua number matching
-            val indexByNumber = duasList.indexOfFirst { it.duaNumber == initialDuaNumber }.takeIf { it >= 0 }
-            val targetIndex = indexByTitle ?: indexById ?: indexByNumber
-                ?: targetPageIndex.coerceIn(0, duasList.size - 1)
-            // A Fortress request that resolves by number instead of title has landed on
-            // whichever dua shares that number — in practice a Quranic one, because those
-            // sort first. Record which rule won so a wrong page is traceable.
-            android.util.Log.d(
-                "DuaResolve",
-                "title='$title' fortress=$isFortressTitle byTitle=$indexByTitle byId=$indexById " +
-                    "byNumber=$indexByNumber -> index=$targetIndex ('${duasList.getOrNull(targetIndex)?.title}')",
-            )
-            if (pagerState.currentPage != targetIndex) {
-                pagerState.scrollToPage(targetIndex)
-            }
-            initialPageResolved = true
-        }
+    val pagerState = pageSelection.pagerState
+    val initialPageResolved = pageSelection.isResolved
+    LaunchedEffect(pageTarget, pageSelection.requestedIndex) {
+        android.util.Log.d("DuaResolve",
+            "title='$title' reference='$quranReference' newsId='$initialNewsResourceId' " +
+                "-> index=${pageSelection.requestedIndex} " +
+                "('${pageSelection.requestedIndex?.let { duasList.getOrNull(it)?.title }}')")
     }
 
     // Tag the page with the topics of the dua on screen. The id comes from the list entry
@@ -1189,23 +1113,9 @@ fun DuaDetailScreen(
         android.util.Log.d("DuaAutoPlay", "playlist set | size=${duasList.size} first='${duasList.firstOrNull()?.title}'")
     }
 
-    // Follow app-level continuous playback visually: when the background auto-advance
-    // moves to the next dua (updating the controller's observable current title), animate
-    // the pager to that dua so an open screen stays in sync. Playback itself — and its
-    // background continuation — is owned by the app, not this screen.
-    LaunchedEffect(ChapterAudioController.currentTitle, duasList) {
-        val playingTitle = ChapterAudioController.currentTitle
-        if (playingTitle != null && duasList.isNotEmpty()) {
-            val idx = duasList.indexOfFirst { it.title == playingTitle }
-            if (idx >= 0 && idx != pagerState.currentPage) {
-                pagerState.animateScrollToPage(idx)
-            }
-        }
-    }
-
     // When duasList is empty but we have fallback content, show 1 (single dua from navigation params)
     val totalDuas = when {
-        duasList.isNotEmpty() -> duasList.size
+        initialPageResolved -> duasList.size
         content.isNotBlank() -> 1 // Fallback: single dua from navigation params
         else -> 1 // Default to 1, not 40
     }
@@ -1213,27 +1123,6 @@ fun DuaDetailScreen(
     // Enable circular navigation - always allow navigation when there are multiple duas
     val hasPrevious = totalDuas > 1
     val hasNext = totalDuas > 1
-
-    // Get current NiA news resource ID for bookmark tracking
-    // Dua 1 = news resource ID "128", Dua 2 = "129", etc.
-    val currentNewsResourceId = remember(currentPage) {
-        (128 + currentPage).toString() // currentPage is 0-indexed, dua 1 is at page 0
-    }
-
-    // Update bookmark state when page changes using NiA's bookmark system
-    LaunchedEffect(currentPage, currentNewsResourceId) {
-        isBookmarked = isNiaBookmarked(currentNewsResourceId)
-    }
-
-    // Keyed on the dua being shown, not the route's id: a route reached without a news id
-    // resolves by title, so the visible dua is the only reliable source of one. Falls back
-    // to the route id for callers that did pass a real one.
-    LaunchedEffect(visibleDuaId, initialNewsResourceId) {
-        val id = visibleDuaId ?: initialNewsResourceId
-        if (id.isNotEmpty()) {
-            isBookmarked = isNiaBookmarked(id)
-        }
-    }
 
     // Font display code for toolbar
     val fontDisplay = when (selectedFont) {
@@ -1258,7 +1147,7 @@ fun DuaDetailScreen(
 
             // Show simple loading state while data loads
             val hasContent = content.isNotBlank()
-            if (duasList.isEmpty() && !hasContent) {
+            if (!initialPageResolved && (!hasContent || pageSelection.requestedIndex != null)) {
                 android.util.Log.d("DuaScreen", "⏳ SHOWING LOADING (no content)")
                 Box(
                     modifier = Modifier
@@ -1266,12 +1155,17 @@ fun DuaDetailScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    if (duasList.isNotEmpty() && pageSelection.requestedIndex == null) {
+                        Text("This dua is not available in the current collection.",
+                            modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+                    } else {
+                        CircularProgressIndicator()
+                    }
                 }
             }
 
             // Pager for duas - with custom drag gesture and edge indicators (no sliding)
-            if (duasList.isNotEmpty()) {
+            if (duasList.isNotEmpty() && pageSelection.requestedIndex != null) {
                 android.util.Log.d("DuaScreen", "📖 SHOWING PAGER with ${duasList.size} duas")
 
                 // Custom swipe state
@@ -1299,6 +1193,10 @@ fun DuaDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        // The pager must be measured before scrollToPage can finish.
+                        // Keep it out of sight/accessibility until the target is applied.
+                        .graphicsLayer { alpha = if (initialPageResolved) 1f else 0f }
+                        .then(if (initialPageResolved) Modifier else Modifier.clearAndSetSemantics {})
                         .pointerInput(currentPage) {
                             detectDragGestures(
                                 onDragStart = { offset ->
@@ -2054,6 +1952,7 @@ fun DuaDetailScreen(
                                     val isThisLoading = ChapterAudioController.loadingUrl == audioUrl
                                     FloatingActionButton(
                                         onClick = {
+                                            pageSelection.onPlaybackRequested()
                                             ChapterAudioController.currentTitle = dua.title
                                             // Feed the media bar's subtitle the Interests topic
                                             // this dua belongs to (first chip on the page).
@@ -2120,7 +2019,7 @@ fun DuaDetailScreen(
                         )
                     }
                 } // end wrapping Box
-            } else {
+            } else if (hasContent) {
                 // Fallback to single dua from navigation params
                 val parsedContent = remember(content, quranReference) {
                     parseDuaContent(content, quranReference)
@@ -2838,15 +2737,12 @@ fun DuaDetailScreen(
             )
 
             // Bookmark state hoisted above Box so it's accessible in both icon groups
-            val currentDuaNewsResourceId = if (duasList.isNotEmpty() && currentPage < duasList.size) {
-                duasList[currentPage].id
-            } else {
-                initialNewsResourceId
-            }
+            val currentDuaNewsResourceId = visibleDuaId
+                ?: initialNewsResourceId.takeIf { duasList.isEmpty() }.orEmpty()
             var localBookmarkState by remember(currentDuaNewsResourceId) {
-                mutableStateOf(isNiaBookmarked(currentDuaNewsResourceId))
+                mutableStateOf(currentDuaNewsResourceId.isNotEmpty() && isNiaBookmarked(currentDuaNewsResourceId))
             }
-            val parentBookmarkState = isNiaBookmarked(currentDuaNewsResourceId)
+            val parentBookmarkState = currentDuaNewsResourceId.isNotEmpty() && isNiaBookmarked(currentDuaNewsResourceId)
             LaunchedEffect(parentBookmarkState) {
                 localBookmarkState = parentBookmarkState
             }
@@ -3070,6 +2966,7 @@ fun DuaDetailScreen(
                                 ChapterAudioController.isPlaying
                             val isThisLoading = ChapterAudioController.loadingUrl == audioUrl
                             IconButton(onClick = {
+                                pageSelection.onPlaybackRequested()
                                 ChapterAudioController.currentTitle = title
                                 ChapterAudioController.currentTopic = topics.firstOrNull()?.name
                                 ChapterAudioController.toggle(audioUrl)
@@ -3097,7 +2994,7 @@ fun DuaDetailScreen(
                                 tint = toolbarContentColor,
                             )
                         }
-                        IconButton(onClick = {
+                        IconButton(enabled = currentDuaNewsResourceId.isNotEmpty(), onClick = {
                             onToggleNiaBookmark(currentDuaNewsResourceId)
                             localBookmarkState = !localBookmarkState
                         }) {

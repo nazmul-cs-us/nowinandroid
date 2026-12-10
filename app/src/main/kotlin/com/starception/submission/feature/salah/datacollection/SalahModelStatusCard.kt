@@ -33,33 +33,33 @@ internal fun SalahModelStatusCard(status: SalahModelStatus?, compact: Boolean = 
     val title = "${if (status.experimental) "Experimental model" else "Salah model"} v${status.version}"
     val summary = if (status.experimental) "Testing only · predictions and counts may be wrong"
         else "${status.labels} posture classes"
+    if (compact) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlaticonIcon(glyph = FlaticonIcons.INFO, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(summary, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        if (compact) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlaticonIcon(glyph = FlaticonIcons.DEVELOPER, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(summary, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        } else {
-            SalahTrainingDisclosureHeader(title, summary, FlaticonIcons.DEVELOPER, expanded,
-                onClick = { expanded = !expanded })
-            if (expanded) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HorizontalDivider()
-                Text("${status.labels} posture classes", style = MaterialTheme.typography.bodySmall)
-                Text("Feature contract v${status.featureContractVersion}", style = MaterialTheme.typography.labelSmall)
-                status.localTestAccuracy?.let { Text("Measured local test accuracy: ${(it * 100).roundToInt()}% · " +
-                    if (it <= .90) "Below the >90% target" else "Classification score only—not a rak'ah guarantee",
-                    style = MaterialTheme.typography.bodySmall) }
-                status.experimentId?.let { Text(it, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
+        SalahTrainingDisclosureHeader(title, summary, FlaticonIcons.DEVELOPER, expanded,
+            onClick = { expanded = !expanded })
+        if (expanded) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HorizontalDivider()
+            Text("${status.labels} posture classes", style = MaterialTheme.typography.bodySmall)
+            Text("Feature contract v${status.featureContractVersion}", style = MaterialTheme.typography.labelSmall)
+            status.localTestAccuracy?.let { Text("Measured local test accuracy: ${(it * 100).roundToInt()}% · " +
+                if (it <= .90) "Below the >90% target" else "Classification score only—not a rak'ah guarantee",
+                style = MaterialTheme.typography.bodySmall) }
+            status.experimentId?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

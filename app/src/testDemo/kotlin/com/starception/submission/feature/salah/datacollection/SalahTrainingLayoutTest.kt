@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import com.starception.submission.ml.SalahTestOptions
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,5 +76,43 @@ class SalahTrainingLayoutTest {
         compose.onNodeWithText("Testing 0").assertIsDisplayed()
         compose.onNodeWithText("Record").performClick()
         compose.onNodeWithText("Record 15").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w852dp-h393dp-land")
+    fun landscapeDoesNotReserveSpaceForThePortraitNavigationPill() {
+        compose.setContent { MaterialTheme {
+            Box(Modifier.fillMaxSize().testTag("page")) {
+                SalahTrainingPage(SalahTrainingTab.RECORD, onSelect = {}, isLandscape = true) {
+                    item { Text("Landscape capture") }
+                }
+            }
+        } }
+        val page = compose.onNodeWithTag("page").fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("salah-training-content").fetchSemanticsNode().boundsInRoot
+        assertTrue("The shell already reserves side-navigation space", viewport.bottom >= page.bottom - 1f)
+        compose.onNodeWithText("Landscape capture").assertIsDisplayed()
+    }
+
+    @Test fun largeTextKeepsTheStopActionScrollableAndAboveFloatingNavigation() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.7f)) {
+                MaterialTheme {
+                    SalahTrainingPage(SalahTrainingTab.TESTING, onSelect = {}, isLandscape = false) {
+                        item {
+                            SalahExperimentControls(SalahTestOptions(true, true, true), hasDndAccess = true,
+                                onDetection = {}, onDnd = {}, onAnnouncements = {},
+                                onAnnouncementMode = {}, onGrantDnd = {}, onStop = {})
+                        }
+                    }
+                }
+            }
+        }
+        val stop = compose.onNodeWithText("Stop all prayer testing").performScrollTo().assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("salah-training-content").fetchSemanticsNode().boundsInRoot
+        assertTrue(stop.bottom <= viewport.bottom)
+        assertTrue(stop.left >= viewport.left && stop.right <= viewport.right)
     }
 }

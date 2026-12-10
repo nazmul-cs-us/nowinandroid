@@ -25,6 +25,46 @@ This caches names, recording metadata and portrait availability. Recitation audi
 continues to use the explicit download controls and its existing offline storage;
 loading the catalog does not download every reciter's audio.
 
+## Quran.com QDC recordings (Android)
+
+Android also reads <https://api.qurancdn.com/api/qdc/audio/reciters> and each
+recording's full-surah inventory. Only inventories covering all chapters 1–114
+are offered as complete. Unassigned null chapter/URL placeholders in the Sudais
+and Rifai inventories are ignored; ambiguous or invalid numbered chapters are
+rejected. Preview URLs come from the provider inventory, not guessed filenames.
+
+QDC uses `qdc-<recording-id>` identities, separate from MP3Quran's existing
+`<person-id>-<moshaf-id>` IDs. Existing selections and files are never renamed or
+deleted. QDC catalog JSON/freshness use `qdc_catalog_json` and
+`qdc_catalog_updated_at`, with the same last-good/offline cache policy. A failed
+provider does not hide a usable catalog from the other provider.
+
+One QDC Surah download saves **both the full MP3 and its original timing JSON**
+under `quran/reciters/qdc-<id>/`. An atomic completion manifest binds the chapter,
+recording, audio length, SHA-256, and measured duration. Audio without its timing
+manifest does not count as available offline. Complete ayah coverage, interval
+ordering, and duration are checked before a pair is marked ready. Provider
+`file_size` can be stale or absent; measured transfer bytes are authoritative.
+Playback verifies the local digest and reopens the pair offline without fetching
+metadata again. Bulk downloads continue past rejected pairs, report their Surah
+numbers, and retry only missing pairs. They cannot claim 114 saved when some
+pairs were withheld. Existing MP3Quran audio-only behavior is unchanged.
+
+### Change reciter during playback
+
+The Home Quran tile, Surah player, global mini-player, and expanded controller
+component share a **Change reciter** chooser. It captures the Surah and play/pause
+intent when opened and waits for the selected source to be ready before loading
+it. Old playback offsets are not proportionally copied into another performance;
+the same Surah is loaded from its beginning. Previewing never selects a voice.
+
+This is an in-app chooser, not a native Android Auto or lock-screen selection UI.
+The tested mirror adapter can fetch identical pairs through R2 after a verified
+catalog is activated; otherwise it uses the original provider. The chooser/cache
+update is installed, while installation of the newer mirror-capable build awaits
+Samsung reconnection. R2 publication and activation remain separate; see
+[QURAN_MATCHED_AUDIO_MIGRATION.md](QURAN_MATCHED_AUDIO_MIGRATION.md).
+
 ## Verification
 
 `ReciterCatalogCacheTest` checks persistence across cache recreation, the 24-hour

@@ -326,8 +326,16 @@ private fun ReciterBrowser(
                         if (!completeCatalog) Text("Previously saved · ${reciter.surahs.size} of 114 surahs available",
                             Modifier.padding(start = 72.dp, end = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall)
                         if (reciter.id == "default-cdn") {
+                            // The default row and the ayah-synced source share the same
+                            // reciter name, so the row must state which mode is active
+                            // and that tapping it returns to standard audio.
                             ReciterChoiceRow(name = person.name,
-                                description = if (manageDownloads) "Default · Downloads in Audio" else "Default recitation",
+                                description = when {
+                                    !translationAudioSelected && selection.matchedAudio ->
+                                        "Ayah-synced recitation · tap for standard audio"
+                                    manageDownloads -> "Default · Downloads in Audio"
+                                    else -> "Standard audio · no ayah highlighting"
+                                },
                                 selected = !translationAudioSelected && selection.id == null,
                                 onPreview = { dismissKeyboard(); preview.toggle("default-cdn",
                                     "https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/${surahNumber ?: 1}.mp3", onPreviewStart) },
@@ -337,9 +345,9 @@ private fun ReciterBrowser(
                             val onPreview = {
                                 dismissKeyboard()
                                 val sample = surahNumber ?: reciter.surahs.minOrNull() ?: 1
-                                val source = manager.cachedFile(reciter, sample)?.absolutePath ?: reciter.server.trimEnd('/') + "/" +
-                                    "%03d.mp3".format(java.util.Locale.US, sample)
-                                preview.toggle(reciter.id, source, onPreviewStart)
+                                val source = ReciterCatalog.previewUrl(context, reciter, sample)
+                                if (source != null) preview.toggle(reciter.id, source, onPreviewStart)
+                                else android.widget.Toast.makeText(context, "Connect to preview this recording.", android.widget.Toast.LENGTH_SHORT).show()
                             }
                             if (manageDownloads) {
                                 val status by produceState(ReciterDownloadManager.DownloadStatus(totalSurahs = reciter.surahs.size), reciter.id) {
@@ -481,7 +489,7 @@ internal fun ReciterOfflineActions(
         if (status.downloadedBytes > 0) Text("${AssetDownloadViewModel.formatSize(status.downloadedBytes)} on this device",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         status.error?.let {
-            Text("Download paused. Your saved surahs are safe.",
+            Text(if (status.failedSurahs.isNotEmpty()) it else "Download paused. Your saved surahs are safe.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),

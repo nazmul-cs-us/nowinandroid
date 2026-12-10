@@ -66,6 +66,22 @@ to Flaticon and lists the credited creators.
 - Notifications. [Flaticon](https://www.flaticon.com/free-icon/notificaiton_17213912)
 - Settings by srip. [Flaticon](https://www.flaticon.com/free-icon/settings_900797)
 
+## Remembrance & Dhikr and Full Prayer icons
+
+- Rosary (`7190774`) by Magnific: [Flaticon source](https://www.flaticon.com/free-icon/rosary_7190774)
+  - Original PNG: https://cdn-icons-png.flaticon.com/512/7190/7190774.png
+  - Bundled file: `core/designsystem/src/main/res/drawable-nodpi/topic_remembrance_dhikr.png`
+  - The existing topic resource identity is retained; Android and iOS use the same source file.
+- Prayer rug (`7221036`) by Deylotus Creative Design: [Flaticon source](https://www.flaticon.com/free-icon/prayer-rug_7221036)
+  - Original PNG: https://cdn-icons-png.flaticon.com/512/7221/7221036.png
+  - Bundled file: `core/images/src/commonMain/composeResources/drawable/flaticon_prayer_rug_7221036.png`
+  - Used for the Full Prayer action in Salah Training, without recoloring.
+
+Both original 512 px PNGs retain their colors and transparency. The source pages
+were checked on 2026-12-10 and allow personal and commercial use with attribution
+under the Flaticon License. Credits and source links appear in Settings > About;
+the bundled notice is `app/src/main/assets/licenses/flaticon_prayer_icons.txt`.
+
 ## Shamai'l At-Tirmidhi topic icon
 
 - Asset: Quran icon (`4556746`)

@@ -78,6 +78,8 @@ class ReciterSelectionStore(context: Context) {
             .putString("audio_language", AudioLanguage.ARABIC_ONLY.name).apply()
         preferences.edit().remove("selected_id").remove("selected_server").remove("selected_surahs")
             .putString("selected_name", DEFAULT_RECITER_NAME).putBoolean("selected_matched_audio", true)
-            .putString("selected_riwayah", "Ayah-synced · Quran.com").apply()
+            .putString("selected_riwayah", "Ayah-synced · Quran.com")
+            // Choosing the source again revives its offer after a "Not now".
+            .putBoolean("matched_audio_promo_dismissed", false).apply()
     }
 }

@@ -2876,6 +2876,7 @@ private fun AlbumPlayerContent(
                                         currentProgress = currentProgress,
                                         currentVolume = currentVolume,
                                         surahName = displaySurah.nameEnglish,
+                                        surahNumber = displaySurah.number,
                                         surahNameArabic = displaySurah.nameArabic,
                                         selectedArabicFont = selectedArabicFont,
                                         onPlayPauseClick = onPlayPauseClick,
@@ -4602,6 +4603,7 @@ private fun MusicPlayerControls(
     currentProgress: Float,
     currentVolume: Float,
     surahName: String,
+    surahNumber: Int,
     surahNameArabic: String,
     selectedArabicFont: String,
     onPlayPauseClick: () -> Unit,
@@ -4651,6 +4653,11 @@ private fun MusicPlayerControls(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                com.starception.submission.feature.quran.PlaybackReciterButton(
+                    surahNumber = surahNumber, autoPlay = isPlaying,
+                    contentColor = contentColor,
+                    onPreviewStart = { if (isPlaying) onPlayPauseClick() })
+
                 // Previous button - simple icon
                 IconButton(
                     onClick = onRewindClick,

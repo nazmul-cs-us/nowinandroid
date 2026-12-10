@@ -54,10 +54,18 @@ spoken test announcements enabled. This changes runtime test preferences, not
 weights, validation status, or the tracked model version.
 
 The user can change or stop those options in **Settings → Salah Training →
-Start Data Collection → Experimental test controls**. **Stop all prayer testing**
+Start Data Collection → Testing → Test controls**. **Stop all prayer testing**
 persists the off state and restores DND changes owned by this detector. The debug
 receiver has no registration in prod/release variants, and it cannot enable a
 non-experimental model through this test command.
+
+The training page separates **Record**, **Library**, and **Testing**. Full-prayer
+recording is the primary action; pocket/participant details and posture training
+expand on demand. Library holds recordings, collection progress, 3D review, and
+sensor diagnostics. Testing keeps runtime opt-ins separate from expandable model
+metadata. The portrait scroll viewport reserves space above floating navigation;
+landscape uses the space already reserved by the app's side navigation. These
+layout changes preserve saved test options and do not change model v3.
 
 ## Export command used
 

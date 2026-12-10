@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.starception.submission.core.qurandatabase.CachedMatchedRecitation
+import com.starception.submission.core.qurandatabase.MatchedRecitationRepository
 
 /**
  * App-scoped coordinator for externally hosted reciter recordings.
@@ -38,6 +40,7 @@ class ReciterDownloadManager private constructor(private val context: Context) {
         val downloading: Boolean = false,
         val error: String? = null,
         val currentFileProgress: Float = 0f,
+        val failedSurahs: Set<Int> = emptySet(),
     ) {
         val progress: Float get() = if (totalSurahs == 0) 0f else
             ((downloadedSurahs + currentFileProgress) / totalSurahs).coerceIn(0f, 1f)
@@ -63,6 +66,7 @@ class ReciterDownloadManager private constructor(private val context: Context) {
     private fun clear(key: String) { transfers.update { it - key } }
 
     suspend fun downloadSurah(reciter: ReciterCatalog.Reciter, surah: Int): File {
+        if (reciter.qdcRecordingId != null) return downloadMatchedSurah(reciter, surah).file
         cachedFile(reciter, surah)?.let { return it }
         val key = "playback:${reciter.id}:$surah:${java.util.UUID.randomUUID()}"
         publish(key, "Downloading ${reciter.name}", 0f)
@@ -86,6 +90,30 @@ class ReciterDownloadManager private constructor(private val context: Context) {
         } finally { clear(key) }
     }
 
+    suspend fun downloadMatchedSurah(reciter: ReciterCatalog.Reciter, surah: Int,
+        onProgress: (Float) -> Unit = {}): CachedMatchedRecitation {
+        val id = requireNotNull(reciter.qdcRecordingId)
+        require(surah in reciter.surahs)
+        val key = "paired:${reciter.id}:$surah:${java.util.UUID.randomUUID()}"
+        publish(key, "Saving audio and timings · ${reciter.name}", 0f)
+        try {
+            val pair = MatchedRecitationRepository.forReciter(context, id).prepare(surah, id) {
+                publish(key, "Saving audio and timings · ${reciter.name}", it)
+                onProgress(it)
+            }
+            withContext(Dispatchers.IO) {
+                ReciterCatalog.rememberDownloaded(context, reciter)
+                val saved = snapshot(reciter)
+                states[reciter.id]?.update { current ->
+                    current.copy(downloadedSurahs = saved.downloadedSurahs, totalSurahs = saved.totalSurahs,
+                        downloadedBytes = saved.downloadedBytes)
+                }
+                contentChanged()
+            }
+            return pair
+        } finally { clear(key) }
+    }
+
     private val jobs = mutableMapOf<String, Job>()
     private val generation = mutableMapOf<String, Int>()
     private val cancelled = mutableSetOf<String>()
@@ -97,6 +125,10 @@ class ReciterDownloadManager private constructor(private val context: Context) {
 
     fun cachedFile(reciter: ReciterCatalog.Reciter, surah: Int): File? {
         if (surah !in reciter.surahs) return null
+        if (!ReciterCatalog.isSupportedId(reciter.id)) return null
+        reciter.qdcRecordingId?.let { id ->
+            return MatchedRecitationRepository.forReciter(context, id).cachedPair(surah, id)?.file
+        }
         val file = File(context.filesDir, "quran/reciters/${reciter.id}/%03d.mp3".format(java.util.Locale.US, surah))
         return file.takeIf { it.isFile && it.length() > 0 }
     }
@@ -130,21 +162,31 @@ class ReciterDownloadManager private constructor(private val context: Context) {
                 // Skip saved recordings entirely instead of stepping through
                 // every cached file and making resumed progress jump around.
                 val remaining = surahs.sorted().filter { cachedFile(reciter, it) == null }
+                val failed = mutableSetOf<Int>()
                 for ((index, surah) in remaining.withIndex()) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (reciter.id in cancelled) throw CancellationException("Cancelled")
-                    ReciterCatalog.download(context, reciter, surah) { fraction ->
-                        if (generation[reciter.id] == token) {
-                            state.update { it.copy(currentFileProgress = fraction) }
-                            publish(reciter.id,
-                                "Downloading ${reciter.name} · ${index + 1}/${remaining.size}",
-                                state.value.progress)
+                    try {
+                        ReciterCatalog.download(context, reciter, surah) { fraction ->
+                            if (generation[reciter.id] == token) {
+                                state.update { it.copy(currentFileProgress = fraction) }
+                                publish(reciter.id,
+                                    "Downloading ${reciter.name} · ${index + 1}/${remaining.size}",
+                                    state.value.progress)
+                            }
                         }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) {
+                        if (reciter.qdcRecordingId == null) throw error
+                        failed += surah
+                        continue
                     }
                     ReciterCatalog.rememberDownloaded(context, reciter)
                     if (generation[reciter.id] == token) state.value = snapshot(reciter).copy(downloading = true)
                 }
-                if (generation[reciter.id] == token) state.value = snapshot(reciter)
+                if (generation[reciter.id] == token) state.value = snapshot(reciter).copy(
+                    failedSurahs = failed,
+                    error = if (failed.isEmpty()) null else "Audio/timing verification failed for surahs ${failed.sorted().joinToString()}. Saved pairs are safe.")
             } catch (cancelled: CancellationException) {
                 if (generation[reciter.id] == token) state.value = snapshot(reciter)
                 throw cancelled
@@ -169,6 +211,7 @@ class ReciterDownloadManager private constructor(private val context: Context) {
 
     @Synchronized
     fun delete(reciter: ReciterCatalog.Reciter) {
+        require(ReciterCatalog.isSupportedId(reciter.id))
         cancel(reciter.id)
         val directory = File(context.filesDir, "quran/reciters/${reciter.id}")
         directory.deleteRecursively()

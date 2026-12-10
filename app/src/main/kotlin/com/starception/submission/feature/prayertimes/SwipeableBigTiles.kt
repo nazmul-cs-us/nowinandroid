@@ -9269,6 +9269,12 @@ private fun DailyStatsTile(
                         )
                     }
 
+                    com.starception.submission.feature.quran.PlaybackReciterButton(
+                        surahNumber = viewModel.currentSurahIndex + 1, autoPlay = viewModel.isPlaying,
+                        contentColor = tileInk,
+                        onPreviewStart = { if (viewModel.isPlaying) viewModel.togglePlayPause() },
+                        onSelectionChanged = viewModel::onReciterSelected)
+
                     // Right side: Language badge
                     Surface(
                         onClick = {

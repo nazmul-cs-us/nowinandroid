@@ -17,6 +17,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.starception.submission.core.ui.FlaticonIcon
+import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.ml.SalahExperimentalSettings
 import com.starception.submission.ml.SalahTestAnnouncementMode
 import com.starception.submission.ml.SalahTestOptions
@@ -64,15 +67,24 @@ internal fun SalahExperimentControls(options: SalahTestOptions, hasDndAccess: Bo
     onDetection: (Boolean) -> Unit, onDnd: (Boolean) -> Unit, onAnnouncements: (Boolean) -> Unit,
     onAnnouncementMode: (SalahTestAnnouncementMode) -> Unit, onGrantDnd: () -> Unit, onStop: () -> Unit) {
     Column {
-        Text("Test controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Test controls", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                Text(if (options.detection) "Enabled" else "Off", style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            }
+        }
         Text("False detections can silence your phone. Estimates are not verified prayer records.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-        ExperimentSwitch("Automatic prayer detection", "Estimate postures and rak’ahs",
-            options.detection, onDetection)
+        ExperimentSwitch("Automatic detection", "Postures and rak’ah estimates", FlaticonIcons.SALAH_TRAINING,
+            options.detection, onDetection, accessibilityLabel = "Automatic prayer detection")
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        ExperimentSwitch("Do Not Disturb", if (hasDndAccess) "Android access granted" else "Requires Android access",
+        ExperimentSwitch("Do Not Disturb", if (hasDndAccess) "Android access granted" else "Requires Android access", FlaticonIcons.DARK_THEME,
             options.dnd, onDnd, options.detection, accessibilityLabel = "Experimental Do Not Disturb")
         if (options.detection && options.dnd && !hasDndAccess) {
             OutlinedButton(onClick = onGrantDnd, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -80,9 +92,11 @@ internal fun SalahExperimentControls(options: SalahTestOptions, hasDndAccess: Bo
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        ExperimentSwitch("Announcements", "Prayer alerts only",
+        ExperimentSwitch("Announcements", "Prayer alerts only", FlaticonIcons.VOLUME,
             options.announcements, onAnnouncements, options.detection, accessibilityLabel = "Prayer test announcements")
         if (options.announcements) {
+            Text("Alert style", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (mode in SalahTestAnnouncementMode.entries) FilterChip(
                     selected = options.announcementMode == mode, enabled = options.detection,
@@ -91,8 +105,13 @@ internal fun SalahExperimentControls(options: SalahTestOptions, hasDndAccess: Bo
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
-                    modifier = Modifier.weight(1f),
-                    label = { Text(if (mode == SalahTestAnnouncementMode.SPEAK) "Speak" else "Vibrate") })
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    label = {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(if (mode == SalahTestAnnouncementMode.SPEAK) "Speak" else "Vibrate",
+                                fontWeight = if (options.announcementMode == mode) FontWeight.SemiBold else FontWeight.Normal)
+                        }
+                    })
             }
         }
         OutlinedButton(onClick = onStop,
@@ -105,18 +124,22 @@ internal fun SalahExperimentControls(options: SalahTestOptions, hasDndAccess: Bo
 }
 
 @Composable
-private fun ExperimentSwitch(label: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit,
+private fun ExperimentSwitch(label: String, detail: String, glyph: String, checked: Boolean, onChange: (Boolean) -> Unit,
     enabled: Boolean = true, accessibilityLabel: String = label) {
     Row(Modifier.fillMaxWidth()
         .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
-        .padding(vertical = 12.dp).heightIn(min = 48.dp),
+        .heightIn(min = 64.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlaticonIcon(glyph, contentDescription = null, fontSize = 20.sp,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.38f),
+            modifier = Modifier.size(24.dp).clearAndSetSemantics {})
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
             Text(detail, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled,
             modifier = Modifier.clearAndSetSemantics {})

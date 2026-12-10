@@ -36,6 +36,8 @@ private const val BRAND_GUIDELINES_URL = "https://developer.android.com/distribu
 private const val FEEDBACK_URL = "https://goo.gle/nia-app-feedback"
 private const val FLATICON_URL = "https://www.flaticon.com/uicons"
 private const val TAFSIR_ICON_URL = "https://www.flaticon.com/free-icon/quran_5452447"
+private const val ROSARY_ICON_URL = "https://www.flaticon.com/free-icon/rosary_7190774"
+private const val PRAYER_RUG_ICON_URL = "https://www.flaticon.com/free-icon/prayer-rug_7221036"
 private const val OPEN_METEO_URL = "https://open-meteo.com/"
 private const val METEOCONS_URL = "https://meteocons.com/"
 
@@ -80,6 +82,7 @@ fun AboutSection(
         Text(
             text = "Interface, location, and weather PNG icons by Flaticon creators. " +
                 "Tafsir Quran icon by smashingstocks from Flaticon. " +
+                "Remembrance rosary by Magnific and prayer rug by Deylotus Creative Design, from Flaticon. " +
                 "Animated weather icons by Meteocons. Weather data by Open-Meteo.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,6 +137,14 @@ fun AboutSection(
 
             TextButton(onClick = { uriHandler.openUri(TAFSIR_ICON_URL) }) {
                 Text(text = "Tafsir icon by smashingstocks")
+            }
+
+            TextButton(onClick = { uriHandler.openUri(ROSARY_ICON_URL) }) {
+                Text(text = "Rosary icon by Magnific")
+            }
+
+            TextButton(onClick = { uriHandler.openUri(PRAYER_RUG_ICON_URL) }) {
+                Text(text = "Prayer rug by Deylotus Creative Design")
             }
 
             TextButton(

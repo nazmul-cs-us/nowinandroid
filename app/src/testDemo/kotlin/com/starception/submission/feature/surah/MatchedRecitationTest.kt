@@ -115,4 +115,68 @@ class MatchedRecitationTest {
         assertFalse(store.current().matchedAudio)
         assertEquals("1-2", store.current().id)
     }
+
+    @Test fun audioAndTimingsReopenOfflineForANonDefaultQdcRecording() = runTest {
+        val directory = files.newFolder()
+        val repository = MatchedRecitationRepository(directory, { url ->
+            assertTrue(url.contains("/reciters/97/"))
+            metadata()
+        }, expectedAyahs = { 2 }, probeDuration = { 4000 }) { _, audio, _ -> audio.writeText("fixture audio") }
+        val downloaded = repository.prepare(1, 97)
+        val offline = MatchedRecitationRepository(directory, { error("Must use saved timestamp JSON") },
+            expectedAyahs = { 2 }, probeDuration = { 4000 }) { _, _, _ -> error("Must use saved MP3") }
+        assertEquals(downloaded, offline.prepare(1, 97))
+        assertEquals(97, offline.cachedPair(1, 97)?.source?.reciter)
+        assertNull(offline.cachedPair(1, 7))
+    }
+
+    @Test fun missingAyahsOrWrongMeasuredAudioNeverCreateACompletedPair() = runTest {
+        val incomplete = files.newFolder()
+        val noAyah = MatchedRecitationRepository(incomplete, { metadata() }, expectedAyahs = { 7 }) { _, _, _ ->
+            fail("Incomplete timestamp coverage must fail before downloading")
+        }
+        try { noAyah.prepare(1, 97); fail("Incomplete timings accepted") }
+        catch (_: IllegalArgumentException) { }
+        assertNull(noAyah.cachedPair(1, 97))
+        val wrong = files.newFolder()
+        val badAudio = MatchedRecitationRepository(wrong, { metadata() }, probeDuration = { 20_000L }) { _, file, _ ->
+            file.writeText("a different length recording")
+        }
+        try { badAudio.prepare(1, 97); fail("Mismatched audio accepted") }
+        catch (_: IllegalStateException) { }
+        assertNull(badAudio.cachedPair(1, 97))
+        assertTrue(wrong.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun missingProviderFileSizeStillUsesVerifiedActualTransferBytes() = runTest {
+        val directory = files.newFolder()
+        val json = metadata().replace("\"file_size\":999", "\"file_size\":null")
+        val pair = MatchedRecitationRepository(directory, { json }, probeDuration = { 4000 }) { _, file, _ ->
+            file.writeText("measured transfer")
+        }.prepare(1, 168)
+        assertEquals(0L, pair.source.bytes)
+        assertEquals("measured transfer", pair.file.readText())
+        val saved = JSONObject(java.io.File(directory, "168-1.json").readText())
+        assertEquals(pair.file.length(), saved.getLong("audio_bytes"))
+        assertEquals(64, saved.getString("audio_sha256").length)
+    }
+
+    @Test fun plausibleCachedTimingCorruptionIsDetectedWithoutRedownloadingGoodAudio() = runTest {
+        val directory = files.newFolder()
+        var metadataRequests = 0
+        var downloads = 0
+        val repository = MatchedRecitationRepository(directory, { metadataRequests++; metadata() }) { _, audio, _ ->
+            downloads++; audio.writeText("audio")
+        }
+        repository.prepare(1, 97)
+        val manifest = java.io.File(directory, "97-1.json")
+        val corrupted = JSONObject(manifest.readText())
+        corrupted.getJSONObject("provider_response").getJSONArray("audio_files").getJSONObject(0)
+            .getJSONArray("verse_timings").getJSONObject(0).put("timestamp_to", 1800)
+        manifest.writeText(corrupted.toString())
+        assertNull(repository.cachedPair(1, 97))
+        assertEquals(2000L, repository.prepare(1, 97).source.timings.first().endMs)
+        assertEquals(2, metadataRequests)
+        assertEquals(1, downloads)
+    }
 }

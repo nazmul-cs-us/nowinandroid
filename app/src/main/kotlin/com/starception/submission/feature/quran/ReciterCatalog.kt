@@ -9,8 +9,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import com.starception.submission.core.qurandatabase.MatchedRecitationRepository
 
-/** MP3Quran catalog; keeps the bundled/CDN recitation as a separate default option. */
+/** MP3Quran and Quran.com catalogs, with distinct recording/cache identities. */
 object ReciterCatalog {
     private val downloadLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     private const val OFFLINE_RECITER_PREFIX = "offline_reciter_"
@@ -20,19 +22,25 @@ object ReciterCatalog {
         val name: String,
         val server: String,
         val surahs: Set<Int>,
-        val riwaya: String
-    )
+        val riwaya: String,
+        val audioUrls: Map<Int, String> = emptyMap(),
+    ) {
+        val qdcRecordingId: Int? get() = QdcReciterCatalog.recordingId(id)
+    }
+
+    fun isSupportedId(id: String): Boolean = id.matches(Regex("[0-9]+-[0-9]+")) || QdcReciterCatalog.recordingId(id) != null
 
     /** Let the picker display saved voices immediately while refreshing the catalog. */
     suspend fun cached(context: Context): List<Reciter>? = withContext(Dispatchers.IO) {
-        val json = context.getSharedPreferences("quran_reciter", Context.MODE_PRIVATE)
-            .getString("catalog_json", null) ?: return@withContext null
-        try { parse(json) } catch (_: org.json.JSONException) { null }
+        val json = context.getSharedPreferences("quran_reciter", Context.MODE_PRIVATE).getString("catalog_json", null)
+        val legacy = json?.let { runCatching { parse(it) }.getOrNull() }
+        val qdc = QdcReciterCatalog.cached(context)
+        if (legacy == null && qdc == null) null else legacy.orEmpty() + qdc.orEmpty()
     }
 
     /** Preserve names and supported surahs independently of the changing online catalog. */
     internal fun rememberDownloaded(context: Context, reciter: Reciter) {
-        if (!reciter.id.matches(Regex("[0-9]+-[0-9]+"))) return
+        if (!isSupportedId(reciter.id)) return
         val metadata = JSONObject()
             .put("id", reciter.id)
             .put("name", reciter.name)
@@ -57,7 +65,7 @@ object ReciterCatalog {
         fun fromFields(id: String, name: String, server: String, surahs: String, riwaya: String): Reciter? {
             val offered = surahs.split(',').mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..114 }.toSet()
-            return if (id in savedIds && id.matches(Regex("[0-9]+-[0-9]+")) &&
+            return if (id in savedIds && isSupportedId(id) &&
                 server.startsWith("https://") && offered.isNotEmpty()
             ) Reciter(id, name, server, offered, riwaya) else null
         }
@@ -101,14 +109,23 @@ object ReciterCatalog {
     }
 
     suspend fun fetch(context: Context? = null, forceRefresh: Boolean = false): List<Reciter> = withContext(Dispatchers.IO) {
-        if (context == null) return@withContext parse(downloadCatalog())
-        persistentCache(context).load(forceRefresh) {
-            val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-            val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
-            check(capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) {
-                "Connect to load the reciter catalogue."
+        var failure: Exception? = null
+        val legacy = try {
+            if (context == null) parse(downloadCatalog()) else persistentCache(context).load(forceRefresh) {
+                val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+                val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+                check(capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) {
+                    "Connect to load the reciter catalogue."
+                }
+                downloadCatalog()
             }
-            downloadCatalog()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { failure = error; emptyList() }
+        val qdc = try { QdcReciterCatalog.fetch(context, forceRefresh) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { failure = error; emptyList() }
+        (legacy + qdc).distinctBy(Reciter::id).also {
+            if (it.isEmpty() && failure != null) throw failure!!
         }
     }
 
@@ -164,11 +181,24 @@ object ReciterCatalog {
     }
 
     suspend fun download(context: Context, reciter: Reciter, surah: Int, onProgress: (Float) -> Unit = {}): File {
-        require(reciter.id.matches(Regex("[0-9]+-[0-9]+"))) { "Invalid reciter identifier" }
+        require(isSupportedId(reciter.id)) { "Invalid reciter identifier" }
+        require(surah in reciter.surahs) { "Surah not offered by this reciter" }
+        reciter.qdcRecordingId?.let { id ->
+            return MatchedRecitationRepository.forReciter(context, id).prepare(surah, id, onProgress).file
+        }
         require(reciter.server.startsWith("https://")) { "Invalid reciter server" }
         val lock = downloadLocks.getOrPut("${reciter.id}/$surah") { kotlinx.coroutines.sync.Mutex() }
         lock.lock()
         try { return downloadUnlocked(context, reciter, surah, onProgress) } finally { lock.unlock() }
+    }
+
+    fun previewUrl(context: Context, reciter: Reciter, surah: Int): String? {
+        ReciterDownloadManager.get(context).cachedFile(reciter, surah)?.let { return it.absolutePath }
+        if (reciter.qdcRecordingId != null) {
+            return reciter.audioUrls[surah] ?: QdcReciterCatalog.cached(context)
+                ?.firstOrNull { it.id == reciter.id }?.audioUrls?.get(surah)
+        }
+        return reciter.server.trimEnd('/') + "/%03d.mp3".format(java.util.Locale.US, surah)
     }
 
     private suspend fun downloadUnlocked(context: Context, reciter: Reciter, surah: Int, onProgress: (Float) -> Unit): File =
