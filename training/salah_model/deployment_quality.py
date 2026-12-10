@@ -1,17 +1,27 @@
 """Fail-closed quality gates for deploying a Salah posture model."""
 
 import json
+import math
 from pathlib import Path
 
 from feature_engineering import POSTURE_LABELS as TRAINING_POSTURE_LABELS
+from import_wisdm_motion import ARCHIVE_SHA256 as WISDM_ARCHIVE_SHA256
 
 
-MIN_DEPLOY_TEST_ACCURACY = 0.80
+MIN_DEPLOY_TEST_ACCURACY = 0.90
 MIN_DEPLOY_CLASS_F1 = 0.60
 MIN_DEPLOY_TEST_SEQUENCES_PER_CLASS = 10
 # Use the training pipeline's canonical order so a newly appended output class
 # cannot be trained while silently escaping the deployment quality gate.
 POSTURE_LABELS = tuple(TRAINING_POSTURE_LABELS)
+
+
+def bounded_score(value) -> float:
+    try:
+        result = float(value)
+        return result if math.isfinite(result) and 0 <= result <= 1 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def deployment_quality_issues(report_path: Path) -> list[str]:
@@ -28,15 +38,15 @@ def deployment_quality_issues(report_path: Path) -> list[str]:
     if dataset.get("split_strategy") != "session_isolated":
         issues.append("evaluation was not split by independent recording session")
 
-    test_accuracy = float(metrics.get("test_accuracy", 0.0))
-    if test_accuracy < MIN_DEPLOY_TEST_ACCURACY:
+    test_accuracy = bounded_score(metrics.get("test_accuracy", 0.0))
+    if test_accuracy <= MIN_DEPLOY_TEST_ACCURACY:
         issues.append(
-            f"test accuracy {test_accuracy:.1%} is below {MIN_DEPLOY_TEST_ACCURACY:.0%}"
+            f"test accuracy {test_accuracy:.1%} must exceed {MIN_DEPLOY_TEST_ACCURACY:.0%}"
         )
 
     f1_scores = metrics.get("per_class_f1_test", {})
     for label in POSTURE_LABELS:
-        f1 = float(f1_scores.get(label, 0.0))
+        f1 = bounded_score(f1_scores.get(label, 0.0))
         if f1 < MIN_DEPLOY_CLASS_F1:
             issues.append(f"{label} test F1 {f1:.1%} is below {MIN_DEPLOY_CLASS_F1:.0%}")
 
@@ -47,4 +57,19 @@ def deployment_quality_issues(report_path: Path) -> list[str]:
             issues.append(
                 f"{label} has only {count}/{MIN_DEPLOY_TEST_SEQUENCES_PER_CLASS} test sequences"
             )
+    if report.get("public_sources"):
+        for source in report["public_sources"]:
+            if (source.get("dataset_id") != "wisdm_507" or source.get("license_status") != "CC-BY-4.0" or
+                    source.get("split_strategy") != "participant_isolated" or
+                    source.get("archive_sha256") != WISDM_ARCHIVE_SHA256):
+                issues.append("public training source has unapproved license/provenance or participant leakage risk")
+        if bounded_score(metrics.get("local_test_accuracy", 0.0)) <= MIN_DEPLOY_TEST_ACCURACY:
+            issues.append("local prayer/negative test accuracy is below the deployment threshold")
+        local_f1 = metrics.get("local_per_class_f1_test", {})
+        local_counts = dataset.get("local_test_sequences", {})
+        for label in POSTURE_LABELS:
+            if bounded_score(local_f1.get(label, 0.0)) < MIN_DEPLOY_CLASS_F1:
+                issues.append(f"{label} local test F1 is below the deployment threshold")
+            if int(local_counts.get(label, 0)) < MIN_DEPLOY_TEST_SEQUENCES_PER_CLASS:
+                issues.append(f"{label} has too few local test sequences; public negatives cannot replace prayer evaluation")
     return issues

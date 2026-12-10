@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.designsystem.animation.NiaMotion
+import com.starception.submission.core.designsystem.theme.arabicContentText
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.flaticon_open_email_5804404
 import org.jetbrains.compose.resources.painterResource
@@ -303,7 +304,7 @@ fun FurtherReadingListItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            inlinePassage ?: title,
+                            arabicContentText(inlinePassage ?: title),
                             style = headlineStyle,
                             color = ink,
                             maxLines = if (inlinePassage == null) 3 else 7,
@@ -315,7 +316,7 @@ fun FurtherReadingListItem(
                             transitionSpec = { (fadeIn(NiaMotion.gentleTween(300)) togetherWith fadeOut(NiaMotion.gentleTween(180))).using(null) },
                             label = "furtherReadingExcerpt",
                         ) { text ->
-                            Text(text.orEmpty(), style = bodyStyle, color = colors.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                            Text(arabicContentText(text.orEmpty()), style = bodyStyle, color = colors.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(

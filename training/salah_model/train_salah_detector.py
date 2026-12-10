@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,7 @@ from feature_engineering import (
 )
 from data_augmentation import augment_dataset, balance_classes
 from dataset_report import build_report, write_report
+from public_background import append_public_background
 
 # Small splits can miss rare classes entirely; passing explicit labels keeps
 # report/confusion-matrix shapes fixed at all model classes either way.
@@ -191,6 +193,10 @@ def evaluate_leave_one_session_out(args, X, y, groups):
 
 def train(args):
     print("=" * 60)
+
+    if args.loso and args.public_data_dir:
+        raise ValueError("Public background is not enabled for --loso; use the normal fixed-participant evaluation")
+    keras.utils.set_random_seed(args.seed)
     print("Salah Posture Detection - Model Training")
     print("=" * 60)
 
@@ -267,6 +273,18 @@ def train(args):
     if len(X_train) == 0 or len(X_val) == 0 or len(X_test) == 0:
         print("Session split produced an empty partition. Collect more sessions per posture.")
         return
+
+    local_test_count = len(y_test)
+    public_sources = []
+    if args.public_data_dir:
+        merged, public_samples, public_summary = append_public_background(
+            {"train": (X_train, y_train), "val": (X_val, y_val), "test": (X_test, y_test)},
+            Path(args.public_data_dir), sequence_length=args.seq_length, stride=args.stride)
+        X_train, y_train = merged["train"]
+        X_val, y_val = merged["val"]
+        X_test, y_test = merged["test"]
+        samples.extend(public_samples)
+        public_sources.append(public_summary)
 
     # Snapshot the real (pre-balancing/augmentation) split for the dataset report.
     y_train_raw = y_train.copy()
@@ -415,6 +433,24 @@ def train(args):
         test_report=test_report_dict,
         model_version=norm_params["model_version"],
     )
+    report["training_config"] = {
+        "seed": args.seed, "epochs_requested": args.epochs, "stride": args.stride,
+        "augment": args.augment, "batch_size": args.batch_size,
+        "tensorflow": tf.__version__, "keras": keras.__version__, "numpy": np.__version__,
+        "trainer_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    }
+    if public_sources:
+        # Public negatives must not inflate the apparent quality of prayer detection.
+        # Keep the untouched local held-out domain visible and deployment-gated too.
+        local_y, local_pred = y_test[:local_test_count], y_test_pred[:local_test_count]
+        local_report = classification_report(local_y, local_pred, labels=ALL_CLASS_IDS,
+            target_names=POSTURE_LABELS, output_dict=True, zero_division=0)
+        report["public_sources"] = public_sources
+        report["metrics"]["local_test_accuracy"] = float(np.mean(local_y == local_pred))
+        report["metrics"]["local_per_class_f1_test"] = {
+            label: float(local_report[label]["f1-score"]) for label in POSTURE_LABELS}
+        report["dataset"]["local_test_sequences"] = {
+            label: int(np.sum(local_y == index)) for index, label in enumerate(POSTURE_LABELS)}
     write_report(report, output_dir)
 
     # Save model
@@ -435,8 +471,11 @@ def main():
                         help="Directory containing JSONL training data")
     parser.add_argument("--output_dir", type=str, default="../output",
                         help="Directory to save model and artifacts")
+    parser.add_argument("--public_data_dir", type=str, default=None,
+                        help="Optional verified WISDM background export; uses fixed participant splits, never mixed into local recording splits")
     parser.add_argument("--epochs", type=int, default=100,
                         help="Maximum training epochs")
+    parser.add_argument("--seed", type=int, default=42, help="Reproducible model and augmentation seed")
     parser.add_argument("--batch_size", type=int, default=32,
                         help="Training batch size")
     parser.add_argument("--lr", type=float, default=0.001,

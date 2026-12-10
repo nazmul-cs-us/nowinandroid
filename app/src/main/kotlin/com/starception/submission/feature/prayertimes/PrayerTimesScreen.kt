@@ -555,11 +555,7 @@ private fun rememberCurrentWeatherLoadState(
  */
 @Composable
 private fun getSelectedArabicFontFamily(context: Context): androidx.compose.ui.text.font.FontFamily {
-    // Read directly from SharedPreferences with observable state
-    val prefs = context.getSharedPreferences("quran_prefs", Context.MODE_PRIVATE)
-
-    // Re-read every time this composable recomposes
-    val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
+    val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
 
     return com.starception.submission.feature.surah.getArabicFontFamilyForSelection(selectedFont)
 }
@@ -4970,16 +4966,8 @@ fun PrayerTimesScreen(
                                                                     // Get selected Arabic font if location contains Arabic
                                                                     val context = androidx.compose.ui.platform.LocalContext.current
                                                                     val arabicFontFamily = if (containsArabic) {
-                                                                        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-                                                                        val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
-                                                                        when (selectedFont) {
-                                                                            "pdms_saleem" -> QuranFonts.PDMSSaleem
-                                                                            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-                                                                            "thabit" -> QuranFonts.Thabit
-                                                                            "uthmani_script" -> QuranFonts.UthmanicScript
-                                                                            "indopak_script" -> QuranFonts.IndoPakScript
-                                                                            else -> QuranFonts.PDMSSaleem
-                                                                        }
+                                                                        val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
+                                                                        QuranFonts.familyFor(selectedFont)
                                                                     } else {
                                                                         null
                                                                     }

@@ -29,6 +29,7 @@ import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -108,6 +109,7 @@ fun NiaTheme(
     disableDynamicTheming: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val selectedArabicFont by rememberArabicFontSelection()
     val colorScheme = niaColorScheme(
         context = LocalContext.current,
         darkTheme = darkTheme,
@@ -174,6 +176,7 @@ fun NiaTheme(
     // Composition locals
     CompositionLocalProvider(
         LocalDarkTheme provides darkTheme,
+        LocalArabicContentFont provides QuranFonts.familyFor(selectedArabicFont),
         LocalGradientColors provides gradientColors,
         LocalBackgroundTheme provides backgroundTheme,
         LocalTintTheme provides tintTheme,

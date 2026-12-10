@@ -181,6 +181,16 @@ class TrainingContractTest(unittest.TestCase):
         self.assertEqual(X.shape, (0, 20, 30))
         self.assertEqual(len(y), 0)
 
+    def test_loader_does_not_treat_a_reviewed_full_prayer_without_sujud_as_trusted_ground_truth(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            bad = {**make_sample("suspect", "QIYAM", 1000), "collection_mode": "live",
+                   "human_reviewed": True, "label_source": "human_reviewed", "target_rakah_count": 2}
+            (root / "salah_reviewed_suspect.jsonl").write_text(json.dumps(bad) + "\n")
+            (root / "salah_guided_valid.jsonl").write_text(json.dumps(make_sample("guided", "QIYAM", 1000)) + "\n")
+            loaded = load_jsonl_files(str(root))
+            self.assertEqual({row["session_id"] for row in loaded}, {"guided"})
+
     def test_deployment_gate_rejects_current_model_and_accepts_qualified_report(self):
         current_report = Path(__file__).parent / "output" / "dataset_report.json"
         current_issues = deployment_quality_issues(current_report)
@@ -192,7 +202,7 @@ class TrainingContractTest(unittest.TestCase):
                 "sequences": {"test": {label: 10 for label in DEPLOY_LABELS}},
             },
             "metrics": {
-                "test_accuracy": 0.9,
+                "test_accuracy": 0.95,
                 "per_class_f1_test": {label: 0.8 for label in DEPLOY_LABELS},
             },
         }
@@ -200,6 +210,12 @@ class TrainingContractTest(unittest.TestCase):
             report_path = Path(temp_dir) / "dataset_report.json"
             report_path.write_text(json.dumps(qualified), encoding="utf-8")
             self.assertEqual(deployment_quality_issues(report_path), [])
+            qualified["metrics"]["test_accuracy"] = 0.9
+            report_path.write_text(json.dumps(qualified), encoding="utf-8")
+            self.assertTrue(any("must exceed 90%" in issue for issue in deployment_quality_issues(report_path)))
+            qualified["metrics"]["test_accuracy"] = float("nan")
+            report_path.write_text(json.dumps(qualified), encoding="utf-8")
+            self.assertTrue(any("test accuracy" in issue for issue in deployment_quality_issues(report_path)))
 
 
 if __name__ == "__main__":

@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -383,32 +384,13 @@ private fun SwipeEdgeIndicator(
  * Helper function to convert font name to FontFamily
  */
 internal fun getArabicFontFamilyForSelection(selectedFont: String): androidx.compose.ui.text.font.FontFamily {
-    val fontFamily = when (selectedFont) {
-        "pdms_saleem" -> QuranFonts.PDMSSaleem
-        "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-        "thabit" -> QuranFonts.Thabit
-        "uthmani_script" -> QuranFonts.UthmanicScript
-        "indopak_script" -> QuranFonts.IndoPakScript
-        else -> {
-            android.util.Log.w("FontSelection", "⚠️ Unknown font: $selectedFont, using default PDMSSaleem")
-            QuranFonts.PDMSSaleem
-        }
-    }
-    android.util.Log.d("FontSelection", "🔤 Mapping '$selectedFont' -> ${fontFamily::class.simpleName}")
-    return fontFamily
+    return QuranFonts.familyFor(selectedFont)
 }
 
 /** Normal-weight font resource for [selectedFont] — must stay in sync with
  *  [getArabicFontFamilyForSelection]; used to measure glyph ink bounds with
  *  android.graphics.Paint (Compose text layout only exposes advance widths). */
-internal fun getArabicFontResId(selectedFont: String): Int = when (selectedFont) {
-    "pdms_saleem" -> R.font.pdms_saleem_quran
-    "noor_e_hidayat" -> R.font.noor_hidayat_quran
-    "thabit" -> R.font.thabit_quran
-    "uthmani_script" -> R.font.amiri_quran
-    "indopak_script" -> R.font.indopak_quran
-    else -> R.font.pdms_saleem_quran
-}
+internal fun getArabicFontResId(selectedFont: String): Int = QuranFonts.normalResourceFor(selectedFont)
 
 /**
  * Surah Detail Screen - Compose version
@@ -486,6 +468,24 @@ fun SurahDetailScreen(
     var showMusicPlayer by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playbackService by remember { mutableStateOf<QuranPlaybackService?>(null) }
+    val matchedDownloads = remember(playbackService) {
+        playbackService?.matchedAudioDownload ?: kotlinx.coroutines.flow.MutableStateFlow(
+            com.starception.submission.feature.quran.MatchedAudioDownloadState())
+    }
+    val matchedDownload by matchedDownloads.collectAsState()
+    var requestedMatchedChapter by remember { mutableStateOf<Int?>(null) }
+    requestedMatchedChapter?.let { chapter ->
+        AlertDialog(onDismissRequest = { requestedMatchedChapter = null },
+            title = { Text("Enable ayah highlighting?") },
+            text = { Text("Download one full-Surah Mishary recording from Quran.com with its matching ayah timings. " +
+                "When ready, playback switches to that recording and restarts from the beginning. " +
+                "Your existing recordings are kept. Future Arabic playback uses this matched source until you choose another reciter.") },
+            confirmButton = { TextButton(onClick = {
+                playbackService?.enableMatchedAudio(chapter - 1)
+                requestedMatchedChapter = null
+            }) { Text("Download and switch") } },
+            dismissButton = { TextButton(onClick = { requestedMatchedChapter = null }) { Text("Keep current audio") } })
+    }
     var currentProgress by remember { mutableStateOf(0f) }
 
     // Track current playing surah number for updating AlbumInfoCard when next/previous is pressed
@@ -838,33 +838,24 @@ fun SurahDetailScreen(
         mutableStateOf<Int?>(if (scrollToAyah > 0) scrollToAyah else null)
     }
 
-    // Scroll to specific ayah when content is loaded (if scrollToAyah > 0)
-    LaunchedEffect(uiState, scrollToAyah, showBismillahRow) {
-        if (scrollToAyah > 0 && uiState is SurahDetailUiState.Success) {
-            val state = uiState as SurahDetailUiState.Success
-            // Calculate the index in LazyColumn:
-            // Index 0: AlbumHeader + InfoCard/Controls container
-            // Index 1 (optional): Bismillah row (if showBismillahRow is true)
-            // Index 2+: Ayah items (starting from ayah 1)
-            val bismillahOffset = if (showBismillahRow) 1 else 0
-            val ayahIndex = 1 + bismillahOffset + (scrollToAyah - 1)
-
-            // Ensure index is valid
-            val totalItems = 1 + bismillahOffset + state.ayahs.size
-            if (ayahIndex in 0 until totalItems) {
-                android.util.Log.d("QuranAlbumPlayer", "📜 Scrolling to Ayah $scrollToAyah at index $ayahIndex")
-                scrollState.animateScrollToItem(
-                    ayahIndex,
-                )
-            }
-        }
-    }
-
     // Keep the toolbar transparent over the artwork, then smoothly add its
     // surface as the header scrolls away.
     val toolbarCollapseDistancePx = with(LocalDensity.current) { 112.dp.toPx() }
     val toolbarDensity = LocalDensity.current
     var toolbarHeight by remember { mutableStateOf(SurahToolbarHeight) }
+    val jumpTopInsetPx = with(LocalDensity.current) { toolbarHeight.roundToPx() }
+    var readerJumpConsumed by remember(surahNumber, scrollToAyah) { mutableStateOf(false) }
+    // Mushaf has ONE lazy-list row containing its pager, not one row per ayah.
+    // Reveal that row here; the pager resolves the exact ayah after pagination.
+    LaunchedEffect(uiState, surahNumber, scrollToAyah, showBismillahRow, continuousReadingMode, jumpTopInsetPx) {
+        val loaded = uiState as? SurahDetailUiState.Success ?: return@LaunchedEffect
+        if (readerJumpConsumed || scrollToAyah <= 0 || loaded.surah.number != surahNumber) return@LaunchedEffect
+        val target = readerAyahJumpIndex(loaded.ayahs, scrollToAyah, continuousReadingMode, showBismillahRow)
+            ?: return@LaunchedEffect
+        snapshotFlow { scrollState.layoutInfo.totalItemsCount }.first { it > target }
+        scrollState.scrollToItem(target, if (continuousReadingMode) 0 else -jumpTopInsetPx)
+        readerJumpConsumed = true
+    }
     val collapseProgress = remember(scrollState, toolbarCollapseDistancePx) {
         derivedStateOf {
             if (scrollState.firstVisibleItemIndex > 0) {
@@ -1242,6 +1233,10 @@ fun SurahDetailScreen(
                             onNavigateToNextSurah = navigateToNextSurah,
                              currentRecitingAyah = pageRecitation.ayah,
                              recitationSyncMessage = pageRecitation.message.takeIf { isPlaying },
+                            matchedDownload = matchedDownload.takeIf { it.surah == pageSurah.number }
+                                ?: com.starception.submission.feature.quran.MatchedAudioDownloadState(),
+                            onEnableMatchedAudio = { requestedMatchedChapter = pageSurah.number },
+                            onCancelMatchedAudio = { playbackService?.cancelMatchedAudioDownload() },
                             tafsirNarration = if (num == currentPlayingSurahNumber) tafsirNarration else null,
                             // Highlight + Mushaf snap only on the originating surah —
                             // swiping to a neighbour surah shouldn't drag the tint or
@@ -2551,6 +2546,10 @@ private fun AlbumPlayerContent(
     /** numberInSurah of the ayah currently being recited (audio sync), or null. */
     currentRecitingAyah: Int? = null,
     recitationSyncMessage: String? = null,
+    matchedDownload: com.starception.submission.feature.quran.MatchedAudioDownloadState =
+        com.starception.submission.feature.quran.MatchedAudioDownloadState(),
+    onEnableMatchedAudio: () -> Unit = {},
+    onCancelMatchedAudio: () -> Unit = {},
     tafsirNarration: IntRange? = null,
     /** numberInSurah to softly tint after a search-driven scrollToAyah jump,
      *  so the user can see which verse the link picked. */
@@ -2589,6 +2588,9 @@ private fun AlbumPlayerContent(
 
     // Bottom sheet state for ayah options
     var selectedAyahForOptions by remember { mutableStateOf<Int?>(null) }
+    var selectedWordForMeaning by remember(displaySurah.number) { mutableStateOf<ReaderWordSelection?>(null) }
+    LaunchedEffect(scrollState.firstVisibleItemIndex, scrollState.firstVisibleItemScrollOffset,
+        selectedArabicFont, arabicFontSize, currentTranslation) { selectedWordForMeaning = null }
     val sheetState = rememberModalBottomSheetState()
     var showBottomSheet by remember { mutableStateOf(false) }
 
@@ -2606,6 +2608,17 @@ private fun AlbumPlayerContent(
 
     // Bottom sheet mode - supports menu, notes, tafseer, word study
     var bottomSheetMode by remember { mutableStateOf("menu") } // "menu", "notes", "tafseer", "wordstudy"
+    fun openAyahOptions(ayahNumber: Int) {
+        ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
+        selectedAyahForOptions = ayahNumber
+        selectedWordForMeaning = null
+        bottomSheetMode = "menu"
+        showBottomSheet = true
+    }
+    fun showWordMeaning(word: ReaderWordSelection) {
+        ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
+        selectedWordForMeaning = word
+    }
     var noteText by remember { mutableStateOf("") }
     var editingNote by remember { mutableStateOf<com.starception.submission.core.qurandatabase.AyahNoteEntity?>(null) }
     var existingNotes by remember { mutableStateOf<List<com.starception.submission.core.qurandatabase.AyahNoteEntity>>(emptyList()) }
@@ -2950,10 +2963,6 @@ private fun AlbumPlayerContent(
                          }
                      }
                  }
-                 recitationSyncMessage?.let {
-                     Text(it, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                 }
                 }
             }
 
@@ -2979,10 +2988,11 @@ private fun AlbumPlayerContent(
                          recitingAyah = currentRecitingAyah,
                          followRecitation = isPlaying,
                         onAyahLongPress = { ayahNumber ->
-                            selectedAyahForOptions = ayahNumber
-                            showBottomSheet = true
+                            openAyahOptions(ayahNumber)
                         },
+                        onWordTap = ::showWordMeaning,
                         onPageChange = { current, _ ->
+                            selectedWordForMeaning = null
                             onMushafPageChange(current)
                         },
                         onNavigateToPreviousSurah = onNavigateToPreviousSurah,
@@ -3014,10 +3024,7 @@ private fun AlbumPlayerContent(
                             tafsirNarration?.contains(ayah.numberInSurah) == true, studyMode = inlineTafsirContent != null) {
                         AyahTrackItem(
                             ayah = ayah,
-                            meaningLanguage = currentTranslation,
-                            onWordLongPress = {
-                                ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
-                            },
+                            onWordTap = ::showWordMeaning,
                             arabicFont = selectedArabicFont,
                             arabicFontSize = arabicFontSize,
                             textAlignment = textAlignment,
@@ -3031,9 +3038,7 @@ private fun AlbumPlayerContent(
                              isHighlighted = (currentRecitingAyah ?: highlightedAyahNumber) == ayah.numberInSurah,
                             onClick = { onAyahClick(ayah) },
                             onLongPress = {
-                                ayahScrollGuide.manualScroll(narrating = followingNarration != null, longAyah = false)
-                                selectedAyahForOptions = ayah.numberInSurah
-                                showBottomSheet = true
+                                openAyahOptions(ayah.numberInSurah)
                             },
                             onDoubleTap = {
                                 val ayahNumber = ayah.numberInSurah
@@ -3063,6 +3068,9 @@ private fun AlbumPlayerContent(
             ayahScrollGuide, followingNarration != null,
             Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp).navigationBarsPadding())
 
+        RecitationSyncStatus(recitationSyncMessage, matchedDownload, onEnableMatchedAudio, onCancelMatchedAudio,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(vertical = 16.dp))
+
         // Draggable scrollbar - matches ForYou tab and other pages
         val thumbScroller = scrollState.rememberDraggableScroller(itemsAvailable = totalItems)
         scrollState.DraggableScrollbar(
@@ -3080,6 +3088,14 @@ private fun AlbumPlayerContent(
                 thumbScroller(position)
             },
         )
+
+        selectedWordForMeaning?.let { word ->
+            displayAyahs.firstOrNull { it.numberInSurah == word.ayah }?.let { ayah ->
+                WordMeaningOverlay(displaySurah.number, word.ayah, ayah.text.substringBefore("\n\n"),
+                    word.index, currentTranslation, word.anchor, onDismiss = { selectedWordForMeaning = null },
+                    arabicStyle = getArabicFontStyle(selectedArabicFont, 24f))
+            }
+        }
 
         // Material Design 3 Expressive Bottom Sheet for Ayah options (with integrated notes)
         if (showBottomSheet && selectedAyahForOptions != null) {
@@ -3217,12 +3233,13 @@ private fun AlbumPlayerContent(
                                             }
                                         }
                                          "wordstudy" -> {
-                                             WordByWordContent(displaySurah.number, selectedAyahForOptions!!,
-                                                 currentTranslation, onBack = { bottomSheetMode = "menu" })
+                                              WordByWordContent(displaySurah.number, selectedAyahForOptions!!,
+                                                  currentTranslation, onBack = { bottomSheetMode = "menu" },
+                                                  arabicStyle = getArabicFontStyle(selectedArabicFont, 28f))
                                         }
                                         else -> {
                                             // Actions list (menu mode)
-                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                                                 BottomSheetOption(
                                                     icon = Icons.Default.PlayArrow,
                                                     title = "Play Ayah",
@@ -5851,7 +5868,7 @@ private fun MushafPageWithFrame(
     showBismillah: Boolean,
     onAyahLongPress: (Int) -> Unit,
     ayahRanges: List<Pair<Int, IntRange>>,
-    onWordLongPress: ((ReaderWordSelection) -> Unit)? = null,
+    onWordTap: ((ReaderWordSelection) -> Unit)? = null,
     highlightedAyahNumber: Int? = null,
     /** Double-tap on an ayah — toggles its translation inline in the page text. */
     onAyahDoubleTap: (Int) -> Unit = {},
@@ -5945,6 +5962,7 @@ private fun MushafPageWithFrame(
     val pageLayout = remember(pageText) {
         androidx.compose.runtime.mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
     }
+    var wordTextOrigin by remember(pageText) { mutableStateOf(Offset.Zero) }
     val cloudDensity = LocalDensity.current
     val selectionCloud = remember(pageLayout.value, highlightRange, inkGeometries) {
         val laid = pageLayout.value ?: return@remember null
@@ -6268,6 +6286,7 @@ private fun MushafPageWithFrame(
                         top = topPadding + bismillahHeightDp,
                         bottom = bottomPadding,
                     )
+                    .onGloballyPositioned { wordTextOrigin = it.localToWindow(Offset.Zero) }
                     // Attached only on the live page — an off-page detector is still
                     // a hit-test target, and the topmost one wins, so leaving it on
                     // every page let the curled-away previous page resolve the tap
@@ -6334,21 +6353,21 @@ private fun MushafPageWithFrame(
                                         } while (event.changes.any { it.pressed })
                                     }
                                 }
-                                .pointerInput(ayahRanges, pageText, onAyahDoubleTap, onAyahLongPress, onWordLongPress) {
+                                .pointerInput(ayahRanges, pageText, onAyahDoubleTap, onAyahLongPress, onWordTap) {
                                     detectTapGestures(
-                                        onDoubleTap = { pos -> ayahAt(pos)?.let(onAyahDoubleTap) },
-                                        // Word annotations retain the original word index even
-                                        // when an ayah or word continues onto the next page.
-                                        onLongPress = { pos ->
+                                        onTap = { pos ->
                                             val offset = wordOffsetAt(pageLayout.value, pos)
                                             val word = offset?.let { pageText.getStringAnnotations(QURAN_WORD_TAG, it, it)
                                                 .firstOrNull { annotation -> it >= annotation.start && it < annotation.end } }
-                                            if (word != null && onWordLongPress != null) {
+                                            if (word != null && onWordTap != null) {
                                                 val (verse, index) = word.item.split(':').map(String::toInt)
-                                                onWordLongPress(ReaderWordSelection(verse, index))
-                                            } else {
-                                                (ayahAt(pos) ?: ayahRanges.firstOrNull()?.first)?.let(onAyahLongPress)
+                                                val bounds = pageLayout.value!!.getBoundingBox(offset!!).translate(wordTextOrigin)
+                                                onWordTap(ReaderWordSelection(verse, index, bounds))
                                             }
+                                        },
+                                        onDoubleTap = { pos -> ayahAt(pos)?.let(onAyahDoubleTap) },
+                                        onLongPress = { pos ->
+                                            (ayahAt(pos) ?: ayahRanges.firstOrNull()?.first)?.let(onAyahLongPress)
                                         },
                                     )
                                 }
@@ -6529,17 +6548,10 @@ internal fun MushafPagerView(
     requestedPage: Int? = null,
     onPinchZoom: ((Float) -> Unit)? = null,
     onContentBottom: ((Float) -> Unit)? = null,
-    wordMeaningSource: com.starception.submission.core.qurandatabase.QuranWordByWordRepository? = null,
+    onWordTap: ((ReaderWordSelection) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (ayahs.isEmpty()) return
-    var selectedWord by remember(ayahs.first().surahNumber) { mutableStateOf<ReaderWordSelection?>(null) }
-    selectedWord?.let { selection ->
-        ayahs.firstOrNull { it.numberInSurah == selection.ayah }?.let { ayah ->
-            WordMeaningDialog(ayah.surahNumber, selection.ayah, ayah.text.substringBefore("\n\n"),
-                selection.index, translationCode, onDismiss = { selectedWord = null }, source = wordMeaningSource)
-        }
-    }
     val currentPinchZoom by rememberUpdatedState(onPinchZoom)
     val recitationGuide = remember(ayahs.first().surahNumber) { com.starception.submission.feature.quran.AyahScrollGuide() }
     val playingForFollow by rememberUpdatedState(followRecitation)
@@ -6562,6 +6574,7 @@ internal fun MushafPagerView(
         state.animateScrollToPage(page)
     }
     var initialPageRestored by remember(ayahs) { mutableStateOf(false) }
+    var consumedScrollToAyah by remember(ayahs) { mutableIntStateOf(0) }
 
     // Pinch streams a new font size every frame; re-measuring the whole surah at
     // that rate janks the gesture and dumps the reader onto a different page.
@@ -7339,12 +7352,19 @@ internal fun MushafPagerView(
                 pages
             }
 
-            LaunchedEffect(paginatedPages.size, initialPage, requestedPage) {
+            LaunchedEffect(paginatedPages, initialPage, requestedPage, scrollToAyah) {
                 pagerPageCount = paginatedPages.size.coerceAtLeast(1)
                 // Let Pager observe the new count before restoring a saved page that may
                 // be outside the one-page bootstrap count used during pagination.
                 androidx.compose.runtime.withFrameNanos { }
-                if (paginatedPages.isNotEmpty() && requestedPage != null) {
+                val requestedAyahPage = if (scrollToAyah > 0 && scrollToAyah != consumedScrollToAyah)
+                    paginatedPages.indexOfFirst { page -> page.ayahRanges.any { it.first == scrollToAyah } } else -1
+                if (requestedAyahPage >= 0) {
+                    snapshotFlow { state.pageCount }.first { it > requestedAyahPage }
+                    state.scrollToPage(requestedAyahPage)
+                    consumedScrollToAyah = scrollToAyah
+                    initialPageRestored = true
+                } else if (paginatedPages.isNotEmpty() && requestedPage != null) {
                     val target = requestedPage.coerceIn(0, paginatedPages.lastIndex)
                     if (state.currentPage != target) state.scrollToPage(target)
                     initialPageRestored = true
@@ -7538,27 +7558,6 @@ internal fun MushafPagerView(
                 }
             }
 
-            // Consumed once per search jump. The effect below is keyed on
-            // paginatedPages because the target page only exists after the first
-            // measure — but the surah also re-paginates whenever a double-tapped
-            // translation is inlined or dismissed, and without this latch every
-            // reveal re-ran the jump and hauled the reader back to the searched
-            // ayah's page (open 18:1 from search, read to page 7, double-tap an
-            // ayah → thrown back to page 1).
-            var consumedScrollToAyah by remember(ayahs) { mutableStateOf(0) }
-            LaunchedEffect(paginatedPages, scrollToAyah) {
-                if (scrollToAyah > 0 && scrollToAyah != consumedScrollToAyah &&
-                    paginatedPages.isNotEmpty()
-                ) {
-                    val targetIndex = paginatedPages.indexOfFirst { page ->
-                        page.ayahRanges.any { it.first == scrollToAyah }
-                    }
-                    if (targetIndex >= 0) {
-                        consumedScrollToAyah = scrollToAyah
-                        if (targetIndex != state.currentPage) state.scrollToPage(targetIndex)
-                    }
-                }
-            }
             LaunchedEffect(paginatedPages, recitingAyah, followRecitation, recitationGuide.following, parentScrollState) {
                 val verse = recitingAyah ?: return@LaunchedEffect
                 if (followRecitation && recitationGuide.following) {
@@ -7671,7 +7670,9 @@ internal fun MushafPagerView(
                     lineHeightSp = page.lineHeightSp,
                     showBismillah = page.showBismillah,
                     onAyahLongPress = { verse -> pauseRecitationFollow(); onAyahLongPress(verse) },
-                    onWordLongPress = { word -> pauseRecitationFollow(); selectedWord = word },
+                    onWordTap = onWordTap?.let { showMeaning ->
+                        { word -> pauseRecitationFollow(); showMeaning(word) }
+                    },
                     ayahRanges = page.ayahRanges,
                     // A revealed ayah is also the selected one, so the verse the
                     // gloss belongs to lights up under the words — otherwise, on a
@@ -8230,9 +8231,7 @@ private fun AyahOrnamentMarker(
 @Composable
 internal fun AyahTrackItem(
     ayah: Ayah,
-    meaningLanguage: String = "en",
-    onWordLongPress: () -> Unit = {},
-    wordMeaningSource: com.starception.submission.core.qurandatabase.QuranWordByWordRepository? = null,
+    onWordTap: ((ReaderWordSelection) -> Unit)? = null,
     arabicFont: String = "default",
     arabicFontSize: Float = 22f,
     textAlignment: String = "start",
@@ -8257,26 +8256,27 @@ internal fun AyahTrackItem(
         splitTrailingPauseMark(rawArabicText)
     }
     val translationText = parts.getOrNull(1)
-    var selectedWord by remember(ayah.surahNumber, ayah.numberInSurah, arabicText) { mutableStateOf<Int?>(null) }
+    var wordTextOrigin by remember { mutableStateOf(Offset.Zero) }
     var arabicLayout by remember(arabicText) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val words = remember(arabicText) { readerWords(arabicText) }
-    selectedWord?.let { index ->
-        WordMeaningDialog(ayah.surahNumber, ayah.numberInSurah, arabicText, index, meaningLanguage,
-            onDismiss = { selectedWord = null }, source = wordMeaningSource)
-    }
-    val wordGesture = Modifier.pointerInput(arabicText, onClick, onLongPress, onDoubleTap, onWordLongPress) {
+    val wordGesture = Modifier.pointerInput(arabicText, onClick, onLongPress, onDoubleTap, onWordTap) {
         detectTapGestures(
-            onTap = { onClick() },
-            onDoubleTap = { onDoubleTap() },
-            onLongPress = { position ->
+            onTap = { position ->
                 val offset = wordOffsetAt(arabicLayout, position)
                 val index = words.indexOfFirst { offset != null && offset in it.range }
-                if (index >= 0) {
-                    onWordLongPress()
-                    selectedWord = index
-                } else onLongPress()
+                if (index >= 0 && onWordTap != null) {
+                    val anchor = arabicLayout!!.getBoundingBox(offset!!).translate(wordTextOrigin)
+                    onWordTap(ReaderWordSelection(ayah.numberInSurah, index, anchor))
+                } else onClick()
             },
+            onDoubleTap = { onDoubleTap() },
+            onLongPress = { onLongPress() },
         )
+    }
+
+    val wordPosition = Modifier.onGloballyPositioned {
+        val origin = it.localToWindow(Offset.Zero)
+        wordTextOrigin = origin
     }
 
     // Soft tint when this ayah is the one currently being recited, OR was
@@ -8361,7 +8361,7 @@ internal fun AyahTrackItem(
                         onTextLayout = { arabicLayout = it },
                         style = MaterialTheme.typography.bodyLarge.merge(arabicTextStyle),
                         textAlign = textAlign,
-                        modifier = Modifier.fillMaxWidth().then(wordGesture),
+                        modifier = Modifier.fillMaxWidth().then(wordPosition).then(wordGesture),
                     )
                 } else {
                     Text(
@@ -8370,7 +8370,7 @@ internal fun AyahTrackItem(
                         style = MaterialTheme.typography.bodyLarge.merge(arabicTextStyle),
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = textAlign,
-                        modifier = Modifier.fillMaxWidth().then(wordGesture),
+                        modifier = Modifier.fillMaxWidth().then(wordPosition).then(wordGesture),
                     )
                 }
 
@@ -8405,50 +8405,18 @@ internal fun AyahTrackItem(
 @Composable
 private fun getArabicFontStyle(fontName: String, fontSize: Float = 22f): androidx.compose.ui.text.TextStyle {
     val lineHeightMultiplier = 1.6f // Line height is 1.6x font size
-    return when (fontName) {
-        "pdms_saleem" -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.PDMSSaleem,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.5.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-        "noor_e_hidayat" -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.NoorEHidayat,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.4.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-        "thabit" -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.Thabit,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.3.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-        "uthmani_script" -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.UthmanicScript,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.6.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-        "indopak_script" -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.IndoPakScript,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.7.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-        else -> androidx.compose.ui.text.TextStyle(
-            fontFamily = QuranFonts.PDMSSaleem,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.5.sp,
-            lineHeight = (fontSize * lineHeightMultiplier).sp,
-        )
-    }
+    return androidx.compose.ui.text.TextStyle(
+        fontFamily = QuranFonts.familyFor(fontName), fontSize = fontSize.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = when (fontName) {
+            "noor_e_hidayat" -> 0.4.sp
+            "thabit" -> 0.3.sp
+            "uthmani_script" -> 0.6.sp
+            "indopak_script" -> 0.7.sp
+            else -> 0.5.sp
+        },
+        lineHeight = (fontSize * lineHeightMultiplier).sp,
+    )
 }
 
 @Composable

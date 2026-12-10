@@ -85,6 +85,7 @@ fun InlineTafsirCommentary(surah: Int, ayah: Int, book: String, revision: Int = 
             catch (_: Exception) { failed = true }
         }
         val language = PublishedTafsirs.forBook(book)?.languageCode ?: "ar"
+        val selectedArabicFont = com.starception.submission.core.designsystem.theme.LocalArabicContentFont.current
         val playback: @Composable () -> Unit = {
             if (body != null) Box(Modifier.widthIn(max = 144.dp)) {
                 TafsirPlaybackControls(body.orEmpty(), language, compact = true, speechPlayerFactory)
@@ -107,7 +108,8 @@ fun InlineTafsirCommentary(surah: Int, ayah: Int, book: String, revision: Int = 
                                 onTextLayout = { if (embedded && !expanded && !narrating) overflows = it.hasVisualOverflow },
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = (18f * fontScale).sp, lineHeight = ((if (embedded) 28f else 30f) * fontScale).sp,
-                                    fontFamily = if (embedded) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
+                                    fontFamily = if (language == "ar" && selectedArabicFont != null) selectedArabicFont
+                                        else if (embedded) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
                                     textDirection = TextDirection.Content),
                                 textAlign = if (language == "ar" || language == "ur") TextAlign.Right else TextAlign.Start)
                         }
@@ -169,7 +171,8 @@ fun InlineTafsirCommentary(surah: Int, ayah: Int, book: String, revision: Int = 
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Tafsir · Ayah $ayah", style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold, color = colors.primary)
-                            Text(PublishedTafsirs.forBook(book)?.languageName ?: "العربية", style = MaterialTheme.typography.labelSmall,
+                            Text(com.starception.submission.core.designsystem.theme.arabicContentText(
+                                PublishedTafsirs.forBook(book)?.languageName ?: "العربية"), style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant)
                         }
                         playback()

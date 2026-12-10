@@ -5002,19 +5002,8 @@ private fun QuranReadingExpandedStage(
     playback: DailyReadingPlaybackState,
 ) {
     val context = LocalContext.current
-    val arabicFontFamily = remember(context) {
-        val selectedFont = context
-            .getSharedPreferences("quran_prefs", Context.MODE_PRIVATE)
-            .getString("arabic_font", "indopak_script")
-            ?: "pdms_saleem"
-        when (selectedFont) {
-            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-            "thabit" -> QuranFonts.Thabit
-            "uthmani_script" -> QuranFonts.UthmanicScript
-            "indopak_script" -> QuranFonts.IndoPakScript
-            else -> QuranFonts.PDMSSaleem
-        }
-    }
+    val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
+    val arabicFontFamily = QuranFonts.familyFor(selectedFont)
     val repository = remember(context) { QuranRepository(context) }
     var openingAyahs by remember(surah.number) { mutableStateOf<List<Ayah>>(emptyList()) }
     LaunchedEffect(surah.number) {
@@ -5471,7 +5460,7 @@ private fun EditorialQuranReadingStage(
     val translationCode = quranPrefs.getString("quran_translation", "en") ?: "en"
     val showTranslation = quranPrefs.getBoolean("show_translation", true)
     val showTajweed = quranPrefs.getBoolean("show_tajweed", false)
-    val selectedArabicFont = quranPrefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
+    val selectedArabicFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
     val textAlignment = quranPrefs.getString("text_alignment", "start") ?: "start"
     val preferredArabicFontSize = quranPrefs.getFloat("arabic_font_size", 41f).coerceIn(14f, 80f)
     val useIndoPakEdition = selectedArabicFont == "indopak_script" || selectedArabicFont == "pdms_saleem"
@@ -5490,15 +5479,7 @@ private fun EditorialQuranReadingStage(
             assetRepository,
         )
     }
-    val arabicFontFamily = remember(context, quranPreferenceVersion) {
-        when (selectedArabicFont) {
-            "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-            "thabit" -> QuranFonts.Thabit
-            "uthmani_script" -> QuranFonts.UthmanicScript
-            "indopak_script" -> QuranFonts.IndoPakScript
-            else -> QuranFonts.PDMSSaleem
-        }
-    }
+    val arabicFontFamily = QuranFonts.familyFor(selectedArabicFont)
     var sourceAyahs by remember(surah.number) { mutableStateOf<List<Ayah>>(emptyList()) }
     var ayahs by remember(surah.number) { mutableStateOf<List<Ayah>>(emptyList()) }
     var isLoadingAyahs by remember(surah.number) { mutableStateOf(true) }
@@ -8946,16 +8927,8 @@ private fun DailyStatsTile(
 
             // Get selected Arabic font from SharedPreferences
             val context = androidx.compose.ui.platform.LocalContext.current
-            val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-            val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
-            val arabicFontFamily = when (selectedFont) {
-                "pdms_saleem" -> QuranFonts.PDMSSaleem
-                "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-                "thabit" -> QuranFonts.Thabit
-                "uthmani_script" -> QuranFonts.UthmanicScript
-                "indopak_script" -> QuranFonts.IndoPakScript
-                else -> QuranFonts.PDMSSaleem
-            }
+            val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
+            val arabicFontFamily = QuranFonts.familyFor(selectedFont)
 
             // LIST VIEW - Show scrollable Surah list with Material 3 expressive design
             Column(
@@ -9249,16 +9222,8 @@ private fun DailyStatsTile(
         } else {
             // Get selected Arabic font from SharedPreferences for player view
             val context = androidx.compose.ui.platform.LocalContext.current
-            val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-            val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
-            val arabicFontFamily = when (selectedFont) {
-                "pdms_saleem" -> QuranFonts.PDMSSaleem
-                "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-                "thabit" -> QuranFonts.Thabit
-                "uthmani_script" -> QuranFonts.UthmanicScript
-                "indopak_script" -> QuranFonts.IndoPakScript
-                else -> QuranFonts.PDMSSaleem
-            }
+            val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
+            val arabicFontFamily = QuranFonts.familyFor(selectedFont)
 
             // PLAYER VIEW
             Column(

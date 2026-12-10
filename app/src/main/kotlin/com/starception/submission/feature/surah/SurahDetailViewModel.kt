@@ -72,9 +72,24 @@ class SurahDetailViewModel @Inject constructor(
     val currentTranslation: StateFlow<String> = _currentTranslation.asStateFlow()
 
     private val _selectedArabicFont = MutableStateFlow(
-        prefs.getString("arabic_font", "indopak_script") ?: "indopak_script",
+        com.starception.submission.core.designsystem.theme.ArabicFontSettings.current(context),
     )
     val selectedArabicFont: StateFlow<String> = _selectedArabicFont.asStateFlow()
+    private val arabicFontListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == com.starception.submission.core.designsystem.theme.ArabicFontSettings.KEY) {
+            _selectedArabicFont.value = com.starception.submission.core.designsystem.theme.ArabicFontSettings.current(context)
+        }
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(arabicFontListener)
+        _selectedArabicFont.value = com.starception.submission.core.designsystem.theme.ArabicFontSettings.current(context)
+    }
+
+    override fun onCleared() {
+        prefs.unregisterOnSharedPreferenceChangeListener(arabicFontListener)
+        super.onCleared()
+    }
 
     private val _arabicFontSize = MutableStateFlow(
         prefs.getFloat("arabic_font_size", 41f),
@@ -442,8 +457,8 @@ class SurahDetailViewModel @Inject constructor(
 
     fun changeArabicFont(fontName: String) {
         viewModelScope.launch {
+            com.starception.submission.core.designsystem.theme.ArabicFontSettings.select(context, fontName)
             _selectedArabicFont.value = fontName
-            prefs.edit().putString("arabic_font", fontName).apply()
             PrayerWidgetUpdater.refresh(context)
         }
     }
@@ -503,13 +518,7 @@ class SurahDetailViewModel @Inject constructor(
 
     fun getTranslationName(code: String): String = QuranTranslationHelper.getTranslationName(code)
 
-    fun getAvailableArabicFonts(): List<String> = listOf(
-        "pdms_saleem",
-        "noor_e_hidayat",
-        "thabit",
-        "uthmani_script",
-        "indopak_script",
-    )
+    fun getAvailableArabicFonts(): List<String> = com.starception.submission.core.designsystem.theme.QuranFonts.selections
 
     fun getArabicFontDisplayName(font: String): String = when (font) {
         "pdms_saleem" -> "PDMS Saleem"
@@ -517,6 +526,8 @@ class SurahDetailViewModel @Inject constructor(
         "thabit" -> "Thabit"
         "uthmani_script" -> "Uthmani Script"
         "indopak_script" -> "IndoPak Script"
+        "amiri" -> "Amiri"
+        "scheherazade" -> "Scheherazade"
         else -> "PDMS Saleem"
     }
 

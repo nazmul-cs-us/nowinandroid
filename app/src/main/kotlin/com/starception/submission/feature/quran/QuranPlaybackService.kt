@@ -44,14 +44,28 @@ import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import com.starception.submission.core.qurandatabase.MatchedRecitationRepository
+import com.starception.submission.core.qurandatabase.CachedMatchedRecitation
+import com.starception.submission.core.qurandatabase.recitationTimingMatchesDuration
+
+data class MatchedAudioDownloadState(val surah: Int? = null, val downloading: Boolean = false,
+    val progress: Float = 0f, val error: String? = null)
 
 @AndroidEntryPoint
 class QuranPlaybackService : Service() {
 
     private val reciterScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var reciterJob: Job? = null
+    private val matchedDownload = MutableStateFlow(MatchedAudioDownloadState())
+    val matchedAudioDownload = matchedDownload.asStateFlow()
+    private var matchedRequest = 0L
     private val binder = QuranBinder()
     private var mediaPlayer: MediaPlayer? = null
+    // Querying duration/position while MediaPlayer is preparing can emit an
+    // asynchronous -38 error on Samsung, even inside runCatching.
+    private var playerReady = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var mediaSession: MediaSessionCompat? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -85,6 +99,7 @@ class QuranPlaybackService : Service() {
         internal fun pauseActive() {
             activeService?.get()?.let {
                 it.wasPlayingBeforeChange = false
+                it.cancelMatchedAudioDownload()
                 it.reciterJob?.cancel()
                 it.reciterJob = null
                 if (it.isPlaying()) it.togglePlayPause()
@@ -164,20 +179,22 @@ class QuranPlaybackService : Service() {
 
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    if (mediaPlayer?.isPlaying == false) {
+                    if (!isPlaying()) {
                         togglePlayPause()
                     }
                 }
 
                 override fun onPause() {
                     com.starception.submission.media.TravelDuaInterruption.controller.cancel(this@QuranPlaybackService)
-                    if (mediaPlayer?.isPlaying == true) {
+                    if (isPlaying()) {
                         togglePlayPause()
                     }
                 }
 
                 override fun onSkipToNext() {
-                    playNext()
+                    if (recitationTrack?.matchedSource != null) {
+                        playSurah((currentSurahIndex + 1) % QuranData.surahs.size, shouldAutoPlay = true)
+                    } else playNext()
                 }
 
                 override fun onSkipToPrevious() {
@@ -198,6 +215,7 @@ class QuranPlaybackService : Service() {
     }
 
     private fun initializePlayer() {
+        playerReady = false
         mediaPlayer = MediaPlayer().apply {
             setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
             setOnCompletionListener {
@@ -221,6 +239,19 @@ class QuranPlaybackService : Service() {
                 }
             }
             setOnPreparedListener { mp ->
+                if (mediaPlayer !== mp) return@setOnPreparedListener
+                playerReady = true
+                recitationTrack?.matchedSource?.let { source ->
+                    if (!recitationTimingMatchesDuration(source.timings, mp.duration.toLong())) {
+                        recitationTrack = null
+                        matchedDownload.value = MatchedAudioDownloadState(source.surah,
+                            error = "The downloaded recording's duration doesn't match its ayah timings.")
+                        onPlaybackStateChanged?.invoke(false)
+                        onGlobalPlaybackStateChanged?.invoke(false)
+                        updatePlaybackState(PlaybackStateCompat.STATE_ERROR)
+                        return@setOnPreparedListener
+                    }
+                }
                 // Only auto-start if we were playing before the track change
                 if (wasPlayingBeforeChange) {
                     if (deferForTravelDua(mp)) return@setOnPreparedListener
@@ -240,7 +271,9 @@ class QuranPlaybackService : Service() {
                 updateMediaSessionMetadata() // Update with actual duration
                 updateNotification()
             }
-            setOnErrorListener { _, what, extra ->
+            setOnErrorListener { failedPlayer, what, extra ->
+                if (mediaPlayer !== failedPlayer) return@setOnErrorListener true
+                playerReady = false
                 recitationTrack = null
                 Log.e("QuranService", "MediaPlayer error: what=$what, extra=$extra")
                 true
@@ -256,14 +289,15 @@ class QuranPlaybackService : Service() {
     fun getRecitationSnapshot(): com.starception.submission.core.qurandatabase.QuranRecitationSnapshot? {
         val track = recitationTrack ?: return null
         return com.starception.submission.core.qurandatabase.QuranRecitationSnapshot(track,
-            runCatching { mediaPlayer?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L),
-            runCatching { mediaPlayer?.duration?.toLong() ?: 0L }.getOrDefault(0L))
+            getCurrentPosition().toLong(), getDuration().toLong())
     }
 
     fun playSurah(index: Int, shouldAutoPlay: Boolean = true) {
         if (shouldAutoPlay) com.starception.submission.feature.quran.SurahTafsirPlayback.owner.stop()
         reciterJob?.cancel()
         reciterJob = null
+        matchedRequest++
+        matchedDownload.value = MatchedAudioDownloadState()
         try {
             Log.d("PlaybackTrace", "🎵 playSurah(index=$index, shouldAutoPlay=$shouldAutoPlay) | mediaPlayer=${mediaPlayer != null} | lang=$audioLanguage")
             // Save the current playing state before changing tracks
@@ -273,6 +307,11 @@ class QuranPlaybackService : Service() {
             val reciterPreferences = getSharedPreferences("quran_reciter", Context.MODE_PRIVATE)
             val selectedId = if (audioLanguage == AudioLanguage.ARABIC_ONLY)
                 reciterPreferences.getString("selected_id", null) else null
+            if (audioLanguage == AudioLanguage.ARABIC_ONLY && selectedId == null &&
+                reciterPreferences.getBoolean("selected_matched_audio", false)) {
+                prepareMatchedAudio(index, shouldAutoPlay, selectSource = false)
+                return
+            }
             val selectedFile = selectedId?.takeIf { it.matches(Regex("[0-9]+-[0-9]+")) }
                 ?.let { id ->
                     File(filesDir, "quran/reciters/$id/%03d.mp3".format(java.util.Locale.US, index + 1))
@@ -282,7 +321,7 @@ class QuranPlaybackService : Service() {
             val selectedSurahs = reciterPreferences.getString("selected_surahs", "").orEmpty()
                 .split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..114 }.toSet()
             if (selectedFile == null && selectedId != null && selectedId.matches(Regex("[0-9]+-[0-9]+"))) {
-                runCatching { mediaPlayer?.pause() }
+                if (isPlaying()) mediaPlayer?.pause()
                 onPlaybackStateChanged?.invoke(false)
                 onGlobalPlaybackStateChanged?.invoke(false)
                 reciterJob = reciterScope.launch {
@@ -308,7 +347,6 @@ class QuranPlaybackService : Service() {
                 }
                 return
             }
-            var effectiveLanguage = audioLanguage
             var audioFile = selectedFile ?: resolveAudioFile(index)
             Log.d("PlaybackTrace", "🎵 audioFile=${audioFile?.absolutePath} | exists=${audioFile?.exists()} | size=${audioFile?.length()}")
 
@@ -327,7 +365,6 @@ class QuranPlaybackService : Service() {
                             "Audio for $audioLanguage not found; falling back to Arabic for surah $index",
                         )
                         audioFile = arabicFile
-                        effectiveLanguage = AudioLanguage.ARABIC_ONLY
                     }
                 }
             }
@@ -373,9 +410,7 @@ class QuranPlaybackService : Service() {
                     setDataSource(audioFile.absolutePath)
                 }
                 recitationTrack = com.starception.submission.core.qurandatabase.QuranRecitationTrack(index + 1,
-                    ++recitationGeneration, timingReciterId =
-                        if (selectedFile == null && effectiveLanguage == AudioLanguage.ARABIC_ONLY)
-                            com.starception.submission.core.qurandatabase.AyahTimingRepository.DEFAULT_RECITER_ID else null)
+                    ++recitationGeneration)
                 prepareAsync()
             } ?: Log.e("PlaybackTrace", "🎵 mediaPlayer is NULL after init!")
 
@@ -386,6 +421,78 @@ class QuranPlaybackService : Service() {
         } catch (e: Exception) {
             Log.e("QuranService", "Failed to play surah", e)
         }
+    }
+
+    /** User explicitly requests switching recordings; keep current audio until the pair is ready. */
+    fun enableMatchedAudio(index: Int) {
+        require(index in QuranData.surahs.indices)
+        reciterJob?.cancel()
+        reciterJob = null
+        prepareMatchedAudio(index, shouldAutoPlay = true, selectSource = true)
+    }
+
+    private fun prepareMatchedAudio(index: Int, shouldAutoPlay: Boolean, selectSource: Boolean) {
+        val request = ++matchedRequest
+        matchedDownload.value = MatchedAudioDownloadState(index + 1, downloading = true)
+        if (!selectSource) {
+            if (isPlaying()) mediaPlayer?.pause()
+            onPlaybackStateChanged?.invoke(false)
+            onGlobalPlaybackStateChanged?.invoke(false)
+        }
+        reciterJob = reciterScope.launch {
+            try {
+                val recording = MatchedRecitationRepository.get(this@QuranPlaybackService).prepare(index + 1) { progress ->
+                    if (matchedRequest == request) matchedDownload.value =
+                        MatchedAudioDownloadState(index + 1, downloading = true, progress = progress)
+                }
+                ensureActive()
+                if (matchedRequest != request) return@launch
+                reciterJob = null
+                if (selectSource) {
+                    audioLanguage = AudioLanguage.ARABIC_ONLY
+                    ReciterSelectionStore(this@QuranPlaybackService).selectMatchedAudio()
+                }
+                matchedDownload.value = MatchedAudioDownloadState()
+                playMatchedRecording(index, recording, shouldAutoPlay)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                if (matchedRequest == request) {
+                    reciterJob = null
+                    matchedDownload.value = MatchedAudioDownloadState(index + 1,
+                        error = "Matched audio couldn't be downloaded. Check your connection and retry.")
+                    Log.e("QuranService", "Matched audio download failed for ${index + 1}", error)
+                }
+            }
+        }
+    }
+
+    fun cancelMatchedAudioDownload() {
+        if (!matchedDownload.value.downloading) return
+        matchedRequest++
+        reciterJob?.cancel()
+        reciterJob = null
+        matchedDownload.value = MatchedAudioDownloadState()
+    }
+
+    private fun playMatchedRecording(index: Int, recording: CachedMatchedRecitation, autoPlay: Boolean) {
+        stopCoursePositionUpdates()
+        isPlayingForCourse = false
+        stopProgressUpdates()
+        currentSurahIndex = index
+        currentReciterName = "$DEFAULT_RECITER_NAME · Ayah-synced"
+        wasPlayingBeforeChange = autoPlay
+        runCatching { mediaPlayer?.release() }
+        initializePlayer()
+        mediaPlayer?.apply {
+            java.io.FileInputStream(recording.file).use { setDataSource(it.fd) }
+            recitationTrack = com.starception.submission.core.qurandatabase.QuranRecitationTrack(index + 1,
+                ++recitationGeneration, timingReciterId = recording.source.reciter, matchedSource = recording.source)
+            prepareAsync()
+        }
+        onSurahChanged?.invoke(index)
+        onGlobalSurahChanged?.invoke(index)
+        updateMediaSessionMetadata()
+        startForeground(NOTIFICATION_ID, createNotification())
     }
 
     /**
@@ -403,6 +510,8 @@ class QuranPlaybackService : Service() {
         require(file.isFile && file.length() > 0L)
         reciterJob?.cancel()
         reciterJob = null
+        matchedRequest++
+        matchedDownload.value = MatchedAudioDownloadState()
         audioLanguage = AudioLanguage.ARABIC_ONLY
         currentReciterName = reciterName
         currentSurahIndex = index
@@ -424,8 +533,15 @@ class QuranPlaybackService : Service() {
 
     fun togglePlayPause() {
         if (reciterJob?.isActive == true) {
+            val controlExistingAudio = matchedDownload.value.downloading && isPlaying()
             reciterJob?.cancel()
             reciterJob = null
+            matchedRequest++
+            matchedDownload.value = MatchedAudioDownloadState()
+            if (!controlExistingAudio) return
+        }
+        if (!playerReady) {
+            wasPlayingBeforeChange = !wasPlayingBeforeChange
             return
         }
         mediaPlayer?.let { player ->
@@ -457,7 +573,7 @@ class QuranPlaybackService : Service() {
 
     fun playNext() {
         // Preserve the current playing state
-        val shouldAutoPlay = mediaPlayer?.isPlaying ?: false
+        val shouldAutoPlay = isPlaying()
         currentSurahIndex = (currentSurahIndex + 1) % QuranData.surahs.size
         playSurah(currentSurahIndex, shouldAutoPlay)
     }
@@ -469,24 +585,26 @@ class QuranPlaybackService : Service() {
 
     fun playPrevious() {
         // Preserve the current playing state
-        val shouldAutoPlay = mediaPlayer?.isPlaying ?: false
+        val shouldAutoPlay = isPlaying()
         currentSurahIndex = if (currentSurahIndex > 0) currentSurahIndex - 1 else QuranData.surahs.size - 1
         playSurah(currentSurahIndex, shouldAutoPlay)
     }
 
     fun setAudioLanguage(language: AudioLanguage) {
+        if (audioLanguage != language) cancelMatchedAudioDownload()
         audioLanguage = language
     }
 
     fun getAudioLanguage(): AudioLanguage = audioLanguage
 
-    fun isPlaying(): Boolean = mediaPlayer?.isPlaying ?: false
+    fun isPlaying(): Boolean = playerReady && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)
 
-    fun getCurrentPosition(): Int = mediaPlayer?.currentPosition ?: 0
+    fun getCurrentPosition(): Int = if (playerReady) runCatching { mediaPlayer?.currentPosition ?: 0 }.getOrDefault(0) else 0
 
-    fun getDuration(): Int = mediaPlayer?.duration ?: 0
+    fun getDuration(): Int = if (playerReady) runCatching { mediaPlayer?.duration ?: 0 }.getOrDefault(0) else 0
 
     fun seekTo(position: Int) {
+        if (!playerReady) return
         mediaPlayer?.seekTo(position)
         onProgressChanged?.invoke(getCurrentPosition(), getDuration())
     }
@@ -513,6 +631,10 @@ class QuranPlaybackService : Service() {
         surahNumber: Int? = null,
     ) {
         try {
+            reciterJob?.cancel()
+            reciterJob = null
+            matchedRequest++
+            matchedDownload.value = MatchedAudioDownloadState()
             stopCoursePositionUpdates()
             isPlayingForCourse = false
             // Save the current playing state
@@ -520,8 +642,10 @@ class QuranPlaybackService : Service() {
 
             Log.d("QuranService", "Playing ayah from URL: $audioUrl")
 
+            stopProgressUpdates()
+            runCatching { mediaPlayer?.release() }
+            initializePlayer()
             mediaPlayer?.apply {
-                reset()
                 setDataSource(audioUrl)
                 recitationTrack = surahNumber?.takeIf { it in 1..114 }?.let {
                     currentSurahIndex = it - 1
@@ -565,6 +689,7 @@ class QuranPlaybackService : Service() {
         forCourse: Boolean = true,
     ) {
         try {
+            cancelMatchedAudioDownload()
             isPlayingForCourse = forCourse
             wasPlayingBeforeChange = true // Always auto-play for course
             currentSurahIndex = surahIndex
@@ -586,15 +711,18 @@ class QuranPlaybackService : Service() {
 
             Log.i("QuranService", "🕌 Playing for course: Surah ${surahIndex + 1}, resuming at ${startPosition / 1000}s")
 
+            stopProgressUpdates()
+            runCatching { mediaPlayer?.release() }
+            initializePlayer()
             mediaPlayer?.apply {
-                reset()
                 setDataSource(audioFile.absolutePath)
 
                 // Custom prepared listener for course mode with seek
                 recitationTrack = com.starception.submission.core.qurandatabase.QuranRecitationTrack(surahIndex + 1,
-                    ++recitationGeneration, timingReciterId = if (audioLanguage == AudioLanguage.ARABIC_ONLY)
-                        com.starception.submission.core.qurandatabase.AyahTimingRepository.DEFAULT_RECITER_ID else null)
+                    ++recitationGeneration)
                 setOnPreparedListener { mp ->
+                    if (mediaPlayer !== mp) return@setOnPreparedListener
+                    playerReady = true
                     if (startPosition > 0 && startPosition < mp.duration) {
                         mp.seekTo(startPosition)
                         Log.d("QuranService", "🕌 Seeked to position: ${startPosition / 1000}s")
@@ -649,8 +777,8 @@ class QuranPlaybackService : Service() {
         stopCoursePositionUpdates()
         coursePositionUpdateRunnable = object : Runnable {
             override fun run() {
-                if (mediaPlayer?.isPlaying == true && isPlayingForCourse) {
-                    val position = mediaPlayer?.currentPosition ?: 0
+                if (isPlaying() && isPlayingForCourse) {
+                    val position = getCurrentPosition()
                     onPositionChanged?.invoke(position)
                     handler.postDelayed(this, 5000) // Update every 5 seconds
                 }
@@ -720,18 +848,18 @@ class QuranPlaybackService : Service() {
         stopProgressUpdates()
         progressUpdateRunnable = object : Runnable {
             override fun run() {
-                if (mediaPlayer?.isPlaying == true) {
+                if (isPlaying()) {
                     updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
                     onProgressChanged?.invoke(
-                        mediaPlayer?.currentPosition ?: 0,
-                        mediaPlayer?.duration ?: 0,
+                        getCurrentPosition(),
+                        getDuration(),
                     )
                     handler.postDelayed(this, 1000) // Update every second
                 } else {
                     // Still update once while paused to keep UI in sync
                     onProgressChanged?.invoke(
-                        mediaPlayer?.currentPosition ?: 0,
-                        mediaPlayer?.duration ?: 0,
+                        getCurrentPosition(),
+                        getDuration(),
                     )
                 }
             }
@@ -763,7 +891,7 @@ class QuranPlaybackService : Service() {
 
     private fun createNotification(): Notification {
         val surah = QuranData.surahs[currentSurahIndex]
-        val isPlaying = mediaPlayer?.isPlaying ?: false
+        val isPlaying = isPlaying()
 
         // Create intent for opening the app
         val contentIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -859,7 +987,7 @@ class QuranPlaybackService : Service() {
             ACTION_RESUME -> handleHandsFreeControl(ACTION_RESUME)
             ACTION_PAUSE -> {
                 com.starception.submission.media.TravelDuaInterruption.controller.cancel(this)
-                if (mediaPlayer?.isPlaying == true) togglePlayPause()
+                if (isPlaying()) togglePlayPause()
             }
             ACTION_NEXT -> playNext()
             ACTION_PREVIOUS -> playPrevious()
@@ -869,10 +997,12 @@ class QuranPlaybackService : Service() {
     }
 
     private fun stopPlayback() {
+        cancelMatchedAudioDownload()
         reciterJob?.cancel()
         reciterJob = null
         wasPlayingBeforeChange = false
         runCatching { mediaPlayer?.stop() }
+        playerReady = false
         recitationTrack = null
         stopProgressUpdates()
         stopCoursePositionUpdates()
@@ -885,6 +1015,7 @@ class QuranPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        playerReady = false
         recitationTrack = null
         if (activeService?.get() === this) activeService = null
         com.starception.submission.media.TravelDuaInterruption.controller.unregister(this)

@@ -720,7 +720,8 @@ internal fun HomeReflectionPrompt(
                             val evidence = passage
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (reading != null) {
-                                    Text(reading.text, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                    Text(com.starception.submission.core.designsystem.theme.arabicContentText(reading.text),
+                                        style = HomeTypography.body, color = ink.copy(alpha = .88f),
                                         maxLines = 7, overflow = TextOverflow.Ellipsis)
                                     Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
                                 }
@@ -730,7 +731,8 @@ internal fun HomeReflectionPrompt(
                                     val (preview, citation) = evidence
                                     if (preview != null) {
                                         Text(
-                                            preview, style = HomeTypography.body, color = ink.copy(alpha = .88f),
+                                            com.starception.submission.core.designsystem.theme.arabicContentText(preview),
+                                            style = HomeTypography.body, color = ink.copy(alpha = .88f),
                                             maxLines = 3, overflow = TextOverflow.Ellipsis,
                                         )
                                     }

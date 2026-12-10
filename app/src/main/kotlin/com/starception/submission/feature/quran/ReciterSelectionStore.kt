@@ -11,6 +11,7 @@ data class ReciterSelection(
     val id: String? = null,
     val name: String = DEFAULT_RECITER_NAME,
     val riwayah: String = "",
+    val matchedAudio: Boolean = false,
 )
 
 const val DEFAULT_RECITER_NAME = "Mishary Rashid Al-Alafasy"
@@ -21,7 +22,8 @@ class ReciterSelectionStore(context: Context) {
     private val quranPreferences = context.applicationContext.getSharedPreferences("quran_prefs", Context.MODE_PRIVATE)
 
     fun current(): ReciterSelection {
-        val id = preferences.getString("selected_id", null) ?: return ReciterSelection()
+        val id = preferences.getString("selected_id", null)
+        val matched = id == null && preferences.getBoolean("selected_matched_audio", false)
         val legacyName = preferences.getString("selected_name", null).orEmpty()
         return ReciterSelection(
             id = id,
@@ -29,6 +31,7 @@ class ReciterSelectionStore(context: Context) {
                 ?: DEFAULT_RECITER_NAME,
             riwayah = preferences.getString("selected_riwayah", null)
                 ?: legacyName.substringAfter(" · ", ""),
+            matchedAudio = matched,
         )
     }
 
@@ -52,6 +55,7 @@ class ReciterSelectionStore(context: Context) {
             .putString("audio_language", AudioLanguage.ARABIC_ONLY.name)
             .apply()
         preferences.edit().apply {
+            putBoolean("selected_matched_audio", false)
             if (reciter == null) {
                 remove("selected_id")
                 remove("selected_server")
@@ -66,5 +70,14 @@ class ReciterSelectionStore(context: Context) {
                 putString("selected_surahs", reciter.surahs.joinToString(","))
             }
         }.apply()
+    }
+
+    /** Explicit source selection, not an inference from a reciter's name. */
+    fun selectMatchedAudio() {
+        quranPreferences.edit().putString("quran_translation", "ar")
+            .putString("audio_language", AudioLanguage.ARABIC_ONLY.name).apply()
+        preferences.edit().remove("selected_id").remove("selected_server").remove("selected_surahs")
+            .putString("selected_name", DEFAULT_RECITER_NAME).putBoolean("selected_matched_audio", true)
+            .putString("selected_riwayah", "Ayah-synced · Quran.com").apply()
     }
 }

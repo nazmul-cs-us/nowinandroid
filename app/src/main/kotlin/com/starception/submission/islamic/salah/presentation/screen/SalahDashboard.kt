@@ -468,8 +468,7 @@ private fun LocationCard(location: com.starception.submission.prayer.model.Locat
     // Get selected Arabic font from SharedPreferences if location name contains Arabic
     val context = androidx.compose.ui.platform.LocalContext.current
     val arabicFontFamily = if (containsArabic) {
-        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-        val selectedFont = prefs.getString("arabic_font", "indopak_script") ?: "indopak_script"
+        val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
         getArabicFontFamilyForLocationCard(selectedFont)
     } else {
         null
@@ -522,14 +521,7 @@ private fun LocationCard(location: com.starception.submission.prayer.model.Locat
 
 @Composable
 private fun getArabicFontFamilyForLocationCard(selectedFont: String): androidx.compose.ui.text.font.FontFamily {
-    return when (selectedFont) {
-        "pdms_saleem" -> com.starception.submission.core.designsystem.theme.QuranFonts.PDMSSaleem
-        "noor_e_hidayat" -> com.starception.submission.core.designsystem.theme.QuranFonts.NoorEHidayat
-        "thabit" -> com.starception.submission.core.designsystem.theme.QuranFonts.Thabit
-        "uthmani_script" -> com.starception.submission.core.designsystem.theme.QuranFonts.UthmanicScript
-        "indopak_script" -> com.starception.submission.core.designsystem.theme.QuranFonts.IndoPakScript
-        else -> com.starception.submission.core.designsystem.theme.QuranFonts.PDMSSaleem
-    }
+    return com.starception.submission.core.designsystem.theme.QuranFonts.familyFor(selectedFont)
 }
 
 /**

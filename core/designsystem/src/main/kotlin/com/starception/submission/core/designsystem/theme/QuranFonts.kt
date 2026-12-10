@@ -33,6 +33,29 @@ import com.starception.submission.core.designsystem.R
  * - Poppins: Modern, clean font for English UI text
  */
 object QuranFonts {
+    val selections = listOf("pdms_saleem", "noor_e_hidayat", "thabit", "uthmani_script", "indopak_script", "amiri", "scheherazade")
+
+    fun familyFor(selection: String): FontFamily = when (selection) {
+        "noor_e_hidayat" -> NoorEHidayat
+        "thabit" -> Thabit
+        "uthmani_script" -> UthmanicScript
+        "indopak_script" -> IndoPakScript
+        "amiri" -> Amiri
+        "scheherazade" -> Scheherazade
+        else -> PDMSSaleem
+    }
+
+    /** Native measurement must use the same face as Compose rendering. */
+    fun normalResourceFor(selection: String): Int = when (selection) {
+        "noor_e_hidayat" -> R.font.noor_hidayat_quran
+        "thabit" -> R.font.thabit_quran
+        "uthmani_script" -> R.font.amiri_quran
+        "indopak_script" -> R.font.indopak_quran
+        "amiri" -> R.font.amiri_regular
+        "scheherazade" -> R.font.scheherazade_regular
+        else -> R.font.pdms_saleem_quran
+    }
+
     /**
      * PDMS Saleem - Traditional Quranic font
      * Uses Lateef font (SIL Open Font License)

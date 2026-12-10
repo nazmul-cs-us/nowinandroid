@@ -12,6 +12,7 @@ import json
 import math
 import numpy as np
 import os
+from prepare_dataset import recording_quality_issues
 from itertools import combinations
 from pathlib import Path
 from typing import List, Tuple, Dict, Optional
@@ -96,6 +97,7 @@ def load_jsonl_files(data_dir: str) -> List[dict]:
         line_count = 0
         invalid_count = 0
         provenance_count = 0
+        file_samples = []
         with open(filepath, 'r') as f:
             for line_number, line in enumerate(f, start=1):
                 line = line.strip()
@@ -136,8 +138,14 @@ def load_jsonl_files(data_dir: str) -> List[dict]:
                 # Tag provenance for the dataset report (underscore key so it
                 # cannot collide with recorded sensor fields).
                 sample["_source_file"] = filepath.name
-                samples.append(sample)
+                file_samples.append(sample)
                 line_count += 1
+        quality = recording_quality_issues(file_samples) if file_samples else []
+        if quality:
+            print(f"  Skipping file pending source review: {'; '.join(quality)}")
+            line_count = 0
+        else:
+            samples.extend(file_samples)
         skipped_parts = []
         if invalid_count:
             skipped_parts.append(f"{invalid_count} invalid")

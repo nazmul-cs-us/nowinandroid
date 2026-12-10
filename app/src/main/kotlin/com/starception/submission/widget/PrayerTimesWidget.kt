@@ -1337,19 +1337,11 @@ internal fun arabicFontFor(context: Context): WidgetFontWeight {
 
 /** Bundled face for drawing Arabic before it crosses the RemoteViews process boundary. */
 @FontRes
-internal fun arabicFontResourceFor(context: Context): Int = when (selectedArabicFont(context)) {
-    "noor_e_hidayat" -> R.font.noor_hidayat_quran
-    "thabit" -> R.font.thabit_quran
-    "uthmani_script" -> R.font.amiri_quran
-    "indopak_script" -> R.font.indopak_quran
-    "amiri" -> R.font.amiri_regular
-    "scheherazade" -> R.font.scheherazade_regular
-    else -> R.font.pdms_saleem_quran
-}
+internal fun arabicFontResourceFor(context: Context): Int =
+    com.starception.submission.core.designsystem.theme.QuranFonts.normalResourceFor(selectedArabicFont(context))
 
-private fun selectedArabicFont(context: Context): String? = context
-    .getSharedPreferences("quran_prefs", Context.MODE_PRIVATE)
-    .getString("arabic_font", "indopak_script")
+private fun selectedArabicFont(context: Context): String =
+    com.starception.submission.core.designsystem.theme.ArabicFontSettings.current(context)
 
 /**
  * The same context with night mode forced one way, for resolving a colour in both.

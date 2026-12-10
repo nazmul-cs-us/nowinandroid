@@ -108,10 +108,7 @@ fun TwoRakahDuaPanel(
     var automaticAudioUrl by remember { mutableStateOf<String?>(null) }
     val latestAutomaticAudioUrl by rememberUpdatedState(automaticAudioUrl)
     val context = LocalContext.current
-    val selectedFont = remember(context) {
-        context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-            .getString("arabic_font", "indopak_script") ?: "indopak_script"
-    }
+    val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
     val arabicFont = remember(selectedFont) { getArabicFontFamilyForDua(selectedFont) }
     val density = LocalDensity.current
     val panelShape = RoundedCornerShape(20.dp)

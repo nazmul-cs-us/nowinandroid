@@ -48,7 +48,8 @@ internal fun rememberReaderRecitationSelection(
                             SystemClock.elapsedRealtime() - lastTimingAttempt >= 30_000L)) {
                         lastTimingAttempt = SystemClock.elapsedRealtime()
                         value = SurahRecitationSelection()
-                        timings = snapshot.track.timingReciterId?.let { timingLoader(surah, it) }.orEmpty()
+                        timings = snapshot.track.matchedSource?.timings
+                            ?: snapshot.track.timingReciterId?.let { timingLoader(surah, it) }.orEmpty()
                         loadedTrack = snapshot.track
                     }
                     val current = currentSnapshot()?.takeIf { it.track == snapshot.track }

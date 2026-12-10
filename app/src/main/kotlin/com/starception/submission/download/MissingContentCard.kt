@@ -17,6 +17,9 @@
 package com.starception.submission.download
 
 import android.util.Log
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -125,6 +128,50 @@ fun MissingContentCard(
         }
     }
 
+    MissingContentCard(
+        resourceName = resourceName,
+        description = description,
+        downloadState = downloadState,
+        onDownload = {
+            downloadState = DownloadCardState.Downloading(0f)
+            scope.launch {
+                try {
+                    val manifest = withContext(Dispatchers.IO) { downloadManager.loadManifest() }
+                    if (manifest == null) {
+                        downloadState = DownloadCardState.Failed("No manifest available")
+                        return@launch
+                    }
+                    downloadManager.launchCategoryDownload(category, manifest)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (e: Exception) {
+                    Log.e("MissingContentCard", "Download failed", e)
+                    downloadState = DownloadCardState.Failed(e.message ?: "Download failed")
+                }
+            }
+        },
+        onRetry = { downloadState = DownloadCardState.Idle },
+        categorySize = categorySize,
+        onCellularData = downloadManager.isOnCellularData(),
+        modifier = modifier,
+        compact = compact,
+    )
+}
+
+/** Shared missing-asset presentation for app-owned transfers outside the CDN manifest too. */
+@Composable
+internal fun MissingContentCard(
+    resourceName: String,
+    description: String,
+    downloadState: DownloadCardState,
+    onDownload: () -> Unit,
+    onRetry: () -> Unit = onDownload,
+    onCancel: (() -> Unit)? = null,
+    categorySize: Long = 0L,
+    onCellularData: Boolean = false,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val latestState by rememberUpdatedState(downloadState)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -210,7 +257,7 @@ fun MissingContentCard(
                                 ""
                             }
 
-                            if (downloadManager.isOnCellularData()) {
+                            if (onCellularData) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -231,28 +278,7 @@ fun MissingContentCard(
                             }
 
                             NiaOutlinedButton(
-                                onClick = {
-                                    downloadState = DownloadCardState.Downloading(0f)
-                                    scope.launch {
-                                        try {
-                                            val manifest = withContext(Dispatchers.IO) {
-                                                downloadManager.loadManifest()
-                                            }
-                                            if (manifest == null) {
-                                                downloadState = DownloadCardState.Failed("No manifest available")
-                                                return@launch
-                                            }
-                                            downloadManager.launchCategoryDownload(category, manifest)
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (e: Exception) {
-                                            Log.e("MissingContentCard", "Download failed", e)
-                                            downloadState = DownloadCardState.Failed(
-                                                e.message ?: "Download failed",
-                                            )
-                                        }
-                                    }
-                                },
+                                onClick = onDownload,
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                             ) {
                                 Icon(
@@ -266,11 +292,11 @@ fun MissingContentCard(
                         }
 
                         is DownloadCardState.Downloading -> {
-                            val progress = (downloadState as? DownloadCardState.Downloading)?.progress
+                            val progress = (latestState as? DownloadCardState.Downloading)?.progress
                                 ?: state.progress
                             if (compact) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(if (progress >= 1f) "Verifying model files" else "Downloading",
+                                    Text(if (progress >= 1f) "Verifying files" else "Downloading",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium,
@@ -288,6 +314,9 @@ fun MissingContentCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            onCancel?.let { cancel ->
+                                androidx.compose.material3.TextButton(onClick = cancel) { Text("Cancel download") }
+                            }
                         }
 
                         is DownloadCardState.Completed -> {
@@ -301,12 +330,12 @@ fun MissingContentCard(
 
                         is DownloadCardState.Failed -> {
                             Text(
-                                text = (downloadState as? DownloadCardState.Failed)?.error ?: state.error,
+                                text = (latestState as? DownloadCardState.Failed)?.error ?: state.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
                             NiaOutlinedButton(
-                                onClick = { downloadState = DownloadCardState.Idle },
+                                onClick = onRetry,
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                             ) {
                                 Icon(
@@ -325,11 +354,19 @@ fun MissingContentCard(
     }
 }
 
-private sealed class DownloadCardState {
+internal sealed class DownloadCardState {
     data object Idle : DownloadCardState()
     data class Downloading(val progress: Float) : DownloadCardState()
     data object Completed : DownloadCardState()
     data class Failed(val error: String) : DownloadCardState()
+}
+
+internal fun isMissingContentDownloadMetered(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+        !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 }
 
 private fun formatSize(bytes: Long): String = when {

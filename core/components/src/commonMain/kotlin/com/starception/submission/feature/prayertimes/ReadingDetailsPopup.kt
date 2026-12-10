@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starception.submission.core.designsystem.component.NiaButton
+import com.starception.submission.core.designsystem.theme.arabicContentText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -95,7 +96,7 @@ fun ReadingDetailsPopup(
                     Icon(Icons.Outlined.KeyboardArrowDown, "Close reading preview")
                 }
             }
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(arabicContentText(title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(listOfNotNull(source, reference).filter(String::isNotBlank).joinToString(" · "),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             translationStatus?.takeIf(String::isNotBlank)?.let {
@@ -106,13 +107,13 @@ fun ReadingDetailsPopup(
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     passage.arabic?.takeIf(String::isNotBlank)?.let {
-                        Text(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall.copy(
+                        Text(arabicContentText(it), Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall.copy(
                             lineHeight = 42.sp, textDirection = TextDirection.ContentOrRtl))
                     }
-                    if (passage.text.isNotBlank()) Text(passage.text,
+                    if (passage.text.isNotBlank()) Text(arabicContentText(passage.text),
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp))
                     passage.notes?.takeIf(String::isNotBlank)?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium,
+                        Text(arabicContentText(it), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

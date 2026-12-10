@@ -288,7 +288,7 @@ class DuaDetailViewModel(private val context: Context) : ViewModel() {
     private val prefs: SharedPreferences = context.getSharedPreferences("quran_prefs", Context.MODE_PRIVATE)
 
     private val _selectedArabicFont = MutableStateFlow(
-        prefs.getString("arabic_font", "indopak_script") ?: "indopak_script",
+        com.starception.submission.core.designsystem.theme.ArabicFontSettings.current(context),
     )
     val selectedArabicFont: StateFlow<String> = _selectedArabicFont.asStateFlow()
 
@@ -415,15 +415,7 @@ class DuaDetailViewModel(private val context: Context) : ViewModel() {
      * Get list of available Arabic fonts
      */
     fun getAvailableArabicFonts(): List<String> {
-        return listOf(
-            "pdms_saleem",
-            "noor_e_hidayat",
-            "thabit",
-            "uthmani_script",
-            "indopak_script",
-            "amiri",
-            "scheherazade",
-        )
+        return com.starception.submission.core.designsystem.theme.QuranFonts.selections
     }
 
     /**
@@ -446,7 +438,7 @@ class DuaDetailViewModel(private val context: Context) : ViewModel() {
      * Change the Arabic font
      */
     fun changeArabicFont(fontName: String) {
-        prefs.edit().putString("arabic_font", fontName).apply()
+        com.starception.submission.core.designsystem.theme.ArabicFontSettings.select(context, fontName)
         _selectedArabicFont.value = fontName
         com.starception.submission.widget.PrayerWidgetUpdater.refresh(context)
     }
@@ -776,16 +768,7 @@ class DuaDetailViewModel(private val context: Context) : ViewModel() {
  * Helper function to get the appropriate FontFamily based on user selection
  */
 fun getArabicFontFamilyForDua(selectedFont: String): FontFamily {
-    return when (selectedFont) {
-        "pdms_saleem" -> QuranFonts.PDMSSaleem
-        "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-        "thabit" -> QuranFonts.Thabit
-        "uthmani_script" -> QuranFonts.UthmanicScript
-        "indopak_script" -> QuranFonts.IndoPakScript
-        "amiri" -> QuranFonts.Amiri
-        "scheherazade" -> QuranFonts.Scheherazade
-        else -> QuranFonts.PDMSSaleem
-    }
+    return com.starception.submission.core.designsystem.theme.QuranFonts.familyFor(selectedFont)
 }
 
 /**

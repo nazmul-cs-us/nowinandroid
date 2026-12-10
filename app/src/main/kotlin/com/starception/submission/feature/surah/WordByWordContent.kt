@@ -16,6 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,7 +28,7 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun WordByWordContent(surah: Int, ayah: Int, language: String, onBack: () -> Unit,
-    source: QuranWordByWordRepository? = null) {
+    source: QuranWordByWordRepository? = null, arabicStyle: TextStyle = TextStyle.Default) {
     val context = LocalContext.current
     val repository = source ?: remember(context) { QuranWordByWordRepository.getInstance(context) }
     var retry by remember(surah, ayah, language) { mutableIntStateOf(0) }
@@ -37,16 +40,17 @@ internal fun WordByWordContent(surah: Int, ayah: Int, language: String, onBack: 
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to ayah options") }
-            Column {
-                Text("Word-by-word meanings", style = MaterialTheme.typography.titleLarge)
-                Text("Ayah $surah:$ayah", style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.weight(1f)) {
+                Text("Word-by-word meanings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Ayah $surah:$ayah" + (result?.let { " · ${it.words.size} words" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         when {
-            result != null -> WordByWordGrid(result!!)
+            result != null -> WordByWordGrid(result!!, arabicStyle)
             error -> {
                 Text("Word meanings couldn't be loaded. Connect to the internet to download this ayah; downloaded meanings work offline.")
                 OutlinedButton(onClick = { retry++ }) { Text("Retry") }
@@ -56,31 +60,44 @@ internal fun WordByWordContent(surah: Int, ayah: Int, language: String, onBack: 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WordByWordGrid(verse: QuranVerseWords) {
+internal fun WordByWordGrid(verse: QuranVerseWords, arabicStyle: TextStyle = TextStyle.Default) {
+    val selectedFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection().value
+    val wordStyle = arabicStyle.copy(fontFamily = arabicStyle.fontFamily
+        ?: com.starception.submission.core.designsystem.theme.QuranFonts.familyFor(selectedFont))
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("${verse.languageName.replaceFirstChar(Char::titlecase)} meanings · Quran.com",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            FlowRow(Modifier.fillMaxWidth().testTag("wordByWordGrid"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                verse.words.forEach { word ->
-                    SelectionContainer {
-                        Column(Modifier.widthIn(min = 88.dp, max = 220.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
-                            .padding(12.dp).testTag("word-${word.position}"),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(word.arabic, fontSize = 28.sp, lineHeight = 40.sp, textAlign = TextAlign.Center)
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(word.meaning, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            BoxWithConstraints(Modifier.fillMaxWidth().testTag("wordByWordGrid")) {
+                val minimumWidth = 100.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val columns = (maxWidth / minimumWidth).toInt().coerceIn(1, 4)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    verse.words.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { word ->
+                                SelectionContainer(Modifier.weight(1f).fillMaxHeight()) {
+                                    Column(Modifier.fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 8.dp, vertical = 10.dp).testTag("word-${word.position}"),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                                        Text(word.arabic, style = wordStyle.copy(fontSize = 28.sp, lineHeight = 42.sp),
+                                            textAlign = TextAlign.Center)
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Text(word.meaning, style = MaterialTheme.typography.bodySmall,
+                                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
                             }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
             }
         }
-        Text("Meanings are aligned to individual Arabic words, not a complete verse translation.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Individual word meanings · not a full ayah translation",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

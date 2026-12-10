@@ -16,10 +16,7 @@
 
 package com.starception.submission.feature.surah
 
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import com.starception.submission.R
+import com.starception.submission.core.designsystem.theme.QuranFonts as SharedQuranFonts
 
 /**
  * Font families for Quran display
@@ -38,30 +35,21 @@ object QuranFonts {
      * Uses Lateef font (SIL Open Font License)
      * Professional Arabic typeface designed for Quranic text with full diacritical support
      */
-    val PDMSSaleem = FontFamily(
-        Font(R.font.pdms_saleem_quran, FontWeight.Normal),
-        Font(R.font.pdms_saleem_quran_bold, FontWeight.Bold),
-    )
+    val PDMSSaleem get() = SharedQuranFonts.PDMSSaleem
 
     /**
      * Noor-e-Hidayat - Clean, readable Naskh style
      * Uses Noto Naskh Arabic (Google Fonts)
      * Modern, professional Arabic Naskh font optimized for digital Quran display
      */
-    val NoorEHidayat = FontFamily(
-        Font(R.font.noor_hidayat_quran, FontWeight.Normal),
-        Font(R.font.noor_hidayat_quran_bold, FontWeight.Bold),
-    )
+    val NoorEHidayat get() = SharedQuranFonts.NoorEHidayat
 
     /**
      * Thabit - Traditional Arabic script
      * Uses Lateef Medium/SemiBold (SIL Open Font License)
      * Professional Arabic font with excellent readability for Quranic text
      */
-    val Thabit = FontFamily(
-        Font(R.font.thabit_quran, FontWeight.Normal),
-        Font(R.font.thabit_quran_bold, FontWeight.Bold),
-    )
+    val Thabit get() = SharedQuranFonts.Thabit
 
     /**
      * Uthmanic Script - Authentic Quranic manuscript style
@@ -69,27 +57,19 @@ object QuranFonts {
      * Official font designed by Khaled Hosny specifically for Quranic text
      * Matches the traditional Mushaf Uthmani style used in most printed Qurans
      */
-    val UthmanicScript = FontFamily(
-        Font(R.font.amiri_quran, FontWeight.Normal),
-    )
+    val UthmanicScript get() = SharedQuranFonts.UthmanicScript
 
     /**
      * Amiri - Classical Arabic typeface
      * Elegant font for Quranic and classical Arabic text
      */
-    val Amiri = FontFamily(
-        Font(R.font.amiri_regular, FontWeight.Normal),
-        Font(R.font.amiri_bold, FontWeight.Bold),
-    )
+    val Amiri get() = SharedQuranFonts.Amiri
 
     /**
      * Scheherazade - New Testament style Arabic font
      * Alternative name for UthmanicScript
      */
-    val Scheherazade = FontFamily(
-        Font(R.font.scheherazade_regular, FontWeight.Normal),
-        Font(R.font.scheherazade_bold, FontWeight.Bold),
-    )
+    val Scheherazade get() = SharedQuranFonts.Scheherazade
 
     /**
      * IndoPak Script - Traditional Indo-Pakistani Quran style
@@ -98,18 +78,11 @@ object QuranFonts {
      * Professional Quranic font optimized for word-by-word (QWBW) layouts
      * Source: https://islamicstudies.info/quran/arabic/fonts/
      */
-    val IndoPakScript = FontFamily(
-        Font(R.font.indopak_quran, FontWeight.Normal),
-    )
+    val IndoPakScript get() = SharedQuranFonts.IndoPakScript
 
     /**
      * Poppins - Modern UI font for English text
      * Used for UI elements, buttons, and English translations
      */
-    val Poppins = FontFamily(
-        Font(R.font.poppins_regular, FontWeight.Normal),
-        Font(R.font.poppins_medium, FontWeight.Medium),
-        Font(R.font.poppins_semibold, FontWeight.SemiBold),
-        Font(R.font.poppins_bold, FontWeight.Bold),
-    )
+    val Poppins get() = SharedQuranFonts.Poppins
 }

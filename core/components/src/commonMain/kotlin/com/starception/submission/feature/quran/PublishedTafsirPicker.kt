@@ -54,13 +54,16 @@ fun TafsirBookPicker(selectedBook: String, onSelect: (String) -> Unit, includeWo
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             contentPadding = PaddingValues(vertical = 4.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (!compact) Text(edition?.languageName ?: "العربية · Arabic", style = MaterialTheme.typography.labelMedium)
-                Text(edition?.title ?: arabic.firstOrNull { it.first == selectedBook }?.second ?: "Choose commentary",
+                if (!compact) Text(com.starception.submission.core.designsystem.theme.arabicContentText(
+                    edition?.languageName ?: "العربية · Arabic"), style = MaterialTheme.typography.labelMedium)
+                Text(com.starception.submission.core.designsystem.theme.arabicContentText(
+                    edition?.title ?: arabic.firstOrNull { it.first == selectedBook }?.second ?: "Choose commentary"),
                     style = if (compact) MaterialTheme.typography.titleSmall else
                         MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif),
                     maxLines = if (compact) 1 else 3,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                if (compact) Text(edition?.let { "${it.languageName} · ${it.attribution}" } ?: "العربية · Arabic",
+                if (compact) Text(com.starception.submission.core.designsystem.theme.arabicContentText(
+                    edition?.let { "${it.languageName} · ${it.attribution}" } ?: "العربية · Arabic"),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
@@ -70,7 +73,8 @@ fun TafsirBookPicker(selectedBook: String, onSelect: (String) -> Unit, includeWo
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 440.dp)) {
             arabic.forEach { (key, title) ->
                 DropdownMenuItem(text = { Column {
-                    Text(title); Text("العربية · Arabic", style = MaterialTheme.typography.bodySmall)
+                    Text(title); Text(com.starception.submission.core.designsystem.theme.arabicContentText("العربية · Arabic"),
+                        style = MaterialTheme.typography.bodySmall)
                 } }, leadingIcon = { RadioButton(selectedBook == key, onClick = null) },
                     onClick = { expanded = false; onSelect(key) })
             }

@@ -443,8 +443,7 @@ fun NewsResourceTitle(
     // Get selected Arabic font from SharedPreferences if title contains Arabic
     val context = androidx.compose.ui.platform.LocalContext.current
     val arabicFontFamily = if (containsArabic) {
-        val prefs = context.getSharedPreferences("quran_prefs", android.content.Context.MODE_PRIVATE)
-        val selectedFont = prefs.getString("arabic_font", "pdms_saleem") ?: "pdms_saleem"
+        val selectedFont by com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context)
         getArabicFontFamilyForSelection(selectedFont)
     } else {
         null
@@ -474,14 +473,7 @@ fun NewsResourceTitle(
 // Helper function to get Arabic font family
 @Composable
 private fun getArabicFontFamilyForSelection(selectedFont: String): androidx.compose.ui.text.font.FontFamily {
-    return when (selectedFont) {
-        "pdms_saleem" -> QuranFonts.PDMSSaleem
-        "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-        "thabit" -> QuranFonts.Thabit
-        "uthmani_script" -> QuranFonts.UthmanicScript
-        "indopak_script" -> QuranFonts.IndoPakScript
-        else -> QuranFonts.PDMSSaleem
-    }
+    return QuranFonts.familyFor(selectedFont)
 }
 
 @Composable

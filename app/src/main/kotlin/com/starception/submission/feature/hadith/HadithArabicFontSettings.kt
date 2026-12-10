@@ -54,19 +54,11 @@ import com.starception.submission.core.designsystem.component.NiaBottomSheetFram
 import com.starception.submission.core.designsystem.component.NiaBottomSheetTheme
 import com.starception.submission.feature.surah.QuranFonts
 
-internal const val HADITH_ARABIC_FONT_PREFS = "quran_prefs"
-internal const val HADITH_ARABIC_FONT_KEY = "arabic_font"
-internal const val DEFAULT_HADITH_ARABIC_FONT = "pdms_saleem"
+internal const val HADITH_ARABIC_FONT_PREFS = com.starception.submission.core.designsystem.theme.ArabicFontSettings.PREFERENCES
+internal const val HADITH_ARABIC_FONT_KEY = com.starception.submission.core.designsystem.theme.ArabicFontSettings.KEY
+internal const val DEFAULT_HADITH_ARABIC_FONT = com.starception.submission.core.designsystem.theme.ArabicFontSettings.DEFAULT
 
-internal val hadithArabicFonts = listOf(
-    "pdms_saleem",
-    "noor_e_hidayat",
-    "thabit",
-    "uthmani_script",
-    "indopak_script",
-    "amiri",
-    "scheherazade",
-)
+internal val hadithArabicFonts = com.starception.submission.core.designsystem.theme.QuranFonts.selections
 
 internal fun hadithArabicFontName(font: String): String = when (font) {
     "pdms_saleem" -> "PDMS Saleem"
@@ -79,45 +71,16 @@ internal fun hadithArabicFontName(font: String): String = when (font) {
     else -> "PDMS Saleem"
 }
 
-internal fun hadithArabicFontFamily(font: String): FontFamily = when (font) {
-    "noor_e_hidayat" -> QuranFonts.NoorEHidayat
-    "thabit" -> QuranFonts.Thabit
-    "uthmani_script" -> QuranFonts.UthmanicScript
-    "indopak_script" -> QuranFonts.IndoPakScript
-    "amiri" -> QuranFonts.Amiri
-    "scheherazade" -> QuranFonts.Scheherazade
-    else -> QuranFonts.PDMSSaleem
-}
+internal fun hadithArabicFontFamily(font: String): FontFamily =
+    com.starception.submission.core.designsystem.theme.QuranFonts.familyFor(font)
 
 @Composable
 internal fun rememberHadithArabicFont(context: Context): State<String> {
-    val preferences = remember(context) {
-        context.getSharedPreferences(HADITH_ARABIC_FONT_PREFS, Context.MODE_PRIVATE)
-    }
-    val selected = remember(preferences) {
-        mutableStateOf(
-            preferences.getString(HADITH_ARABIC_FONT_KEY, DEFAULT_HADITH_ARABIC_FONT)
-                ?: DEFAULT_HADITH_ARABIC_FONT,
-        )
-    }
-    DisposableEffect(preferences) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
-            if (key == HADITH_ARABIC_FONT_KEY) {
-                selected.value = prefs.getString(key, DEFAULT_HADITH_ARABIC_FONT)
-                    ?: DEFAULT_HADITH_ARABIC_FONT
-            }
-        }
-        preferences.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    return selected
+    return com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context)
 }
 
 internal fun saveHadithArabicFont(context: Context, font: String) {
-    context.getSharedPreferences(HADITH_ARABIC_FONT_PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .putString(HADITH_ARABIC_FONT_KEY, font)
-        .apply()
+    com.starception.submission.core.designsystem.theme.ArabicFontSettings.select(context, font)
     com.starception.submission.widget.PrayerWidgetUpdater.refresh(context)
 }
 

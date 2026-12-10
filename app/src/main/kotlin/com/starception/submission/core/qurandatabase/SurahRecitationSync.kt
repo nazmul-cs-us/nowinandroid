@@ -9,6 +9,7 @@ data class QuranRecitationTrack(
     val generation: Long,
     val singleAyah: Int? = null,
     val timingReciterId: Int? = null,
+    val matchedSource: MatchedRecitationSource? = null,
 )
 
 data class QuranRecitationSnapshot(val track: QuranRecitationTrack, val positionMs: Long, val durationMs: Long)
@@ -21,6 +22,9 @@ fun recitationTimingMatchesDuration(timings: List<AyahTiming>, durationMs: Long)
 fun recitingAyah(snapshot: QuranRecitationSnapshot, displayedSurah: Int, timings: List<AyahTiming>): Int? {
     if (snapshot.track.surah != displayedSurah || snapshot.positionMs < 0) return null
     snapshot.track.singleAyah?.takeIf { it > 0 }?.let { return it }
+    snapshot.track.matchedSource?.let {
+        if (it.surah != displayedSurah || it.reciter != snapshot.track.timingReciterId || it.timings != timings) return null
+    }
     if (snapshot.track.timingReciterId == null || !recitationTimingMatchesDuration(timings, snapshot.durationMs)) return null
     return AyahTimingRepository.findAyahAt(timings, snapshot.positionMs)
 }

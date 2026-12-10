@@ -140,7 +140,7 @@ def decimate_to_window_period(rows: list[dict]) -> tuple[list[dict], int]:
 _output_dir_cleaned = False
 
 
-def ensure_clean_output_dir() -> None:
+def ensure_clean_output_dir(output_dir: Path = OUTPUT_DIR) -> None:
     """Empty train_ready once per run, before the first file is written.
 
     Recordings get renamed as their contents are re-derived (a session can go
@@ -149,15 +149,32 @@ def ensure_clean_output_dir() -> None:
     in more than one split and the test score reads high for the wrong reason.
     """
     global _output_dir_cleaned
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     if not _output_dir_cleaned:
-        for stale in OUTPUT_DIR.glob("*.jsonl"):
+        for stale in output_dir.glob("*.jsonl"):
             stale.unlink()
         _output_dir_cleaned = True
 
 
-def main(dry_run: bool) -> None:
-    sources = sorted(p for p in DATA_ROOT.rglob("*.jsonl") if OUTPUT_DIR not in p.parents)
+def recording_quality_issues(rows: list[dict]) -> list[str]:
+    """Flag implausible reviewed prayer labels without modifying raw ground truth."""
+    if not rows:
+        return ["empty file"]
+    if any(row.get("collection_mode") == "public_dataset" for row in rows):
+        return ["public motion data must use its own verified participant-split loader"]
+    targets = {row.get("target_rakah_count") for row in rows} & {2, 3, 4}
+    reviewed_prayer = all(row.get("collection_mode") == "live" and row.get("human_reviewed") is True for row in rows)
+    if reviewed_prayer and targets and "SUJUD" not in {row.get("posture") for row in rows}:
+        return ["reviewed prayer with a target rak'ah count contains no SUJUD labels; re-review the original recording"]
+    return []
+
+
+def main(dry_run: bool, output_dir: Path = OUTPUT_DIR) -> None:
+    output_dir = output_dir.resolve()
+    if not dry_run and output_dir != OUTPUT_DIR.resolve() and output_dir.exists():
+        raise FileExistsError(f"Refusing to overwrite an existing experiment dataset: {output_dir}")
+    excluded_roots = {OUTPUT_DIR.resolve(), output_dir, (DATA_ROOT / "public").resolve()}
+    sources = sorted(p for p in DATA_ROOT.rglob("*.jsonl") if not (set(p.resolve().parents) & excluded_roots))
 
     seen: dict[str, Path] = {}
     kept: list[tuple[Path, str, int, str]] = []
@@ -173,6 +190,10 @@ def main(dry_run: bool) -> None:
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
         if not rows:
             skipped.append((path, "empty file"))
+            continue
+        quality = recording_quality_issues(rows)
+        if quality:
+            skipped.append((path, "; ".join(quality)))
             continue
 
         # Checked against the ids actually present in the file, so a renamed copy of a
@@ -204,15 +225,15 @@ def main(dry_run: bool) -> None:
         out_name = descriptive_name(path.name, rows)
         kept.append((path, out_name, len(rows), note))
         if not dry_run:
-            ensure_clean_output_dir()
+            ensure_clean_output_dir(output_dir)
             # Copying only stays correct while the rows are untouched; a rewritten
             # provenance or a thinned recording has to be written out.
             if rows[0].get("label_source") == "manual_selection" or dropped:
-                (OUTPUT_DIR / out_name).write_text(
+                (output_dir / out_name).write_text(
                     "".join(json.dumps(r) + "\n" for r in rows)
                 )
             else:
-                shutil.copy2(path, OUTPUT_DIR / out_name)
+                shutil.copy2(path, output_dir / out_name)
 
     print(f"{'Would keep' if dry_run else 'Kept'} {len(kept)} files:")
     for _, out_name, count, note in kept:
@@ -239,10 +260,13 @@ def main(dry_run: bool) -> None:
         print(f"  {mark} {posture:16s} {len(ids)}")
 
     if not dry_run:
-        print(f"\nWrote {OUTPUT_DIR}")
+        print(f"\nWrote {output_dir}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="report decisions only")
-    main(parser.parse_args().dry_run)
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR,
+                        help="Use a NEW experiment directory to preserve the existing train_ready dataset")
+    args = parser.parse_args()
+    main(args.dry_run, args.output_dir)

@@ -7,6 +7,15 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TypefaceSpan
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.platform.LocalContext
+import com.starception.submission.core.designsystem.theme.QuranFonts
+import com.starception.submission.core.designsystem.theme.arabicContentRanges
+import com.starception.submission.core.designsystem.theme.rememberArabicFontSelection
 import androidx.core.view.isVisible
 import androidx.core.view.ViewCompat
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +67,11 @@ internal fun MaterialFurtherReadingListItem(
     saveEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val selectedArabicFont by rememberArabicFontSelection(context)
+    val arabicTypeface = remember(context, selectedArabicFont) {
+        ResourcesCompat.getFont(context, QuranFonts.normalResourceFor(selectedArabicFont))
+    }
     val currentOpen = rememberUpdatedState(onOpen)
     val currentExpanded = rememberUpdatedState(onExpandedChange)
     val currentDelete = rememberUpdatedState(onDelete)
@@ -164,27 +178,30 @@ internal fun MaterialFurtherReadingListItem(
         update = { layout ->
             layout.tag = title
             layout.findViewById<TextView>(R.id.reading_title).apply {
-                text = inlinePassage ?: title
+                text = readingTextWithArabicFont(inlinePassage ?: title, arabicTypeface)
                 maxLines = if (inlinePassage == null) 3 else 7
                 setTextColor(colors.onSurface.toArgb())
             }
-            layout.findViewById<TextView>(R.id.reading_source).apply { text = source; setTextColor(colors.onSurfaceVariant.toArgb()) }
+            layout.findViewById<TextView>(R.id.reading_source).apply {
+                text = readingTextWithArabicFont(source, arabicTypeface)
+                setTextColor(colors.onSurfaceVariant.toArgb())
+            }
             layout.findViewById<TextView>(R.id.reading_reference).apply {
-                text = details
+                text = details?.let { readingTextWithArabicFont(it, arabicTypeface) }
                 isVisible = !details.isNullOrBlank()
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }
             layout.findViewById<TextView>(R.id.reading_type).apply {
-                text = itemType
+                text = readingTextWithArabicFont(itemType, arabicTypeface)
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }
             layout.findViewById<TextView>(R.id.reading_translation_status).apply {
-                text = translationStatus
+                text = translationStatus?.let { readingTextWithArabicFont(it, arabicTypeface) }
                 isVisible = !translationStatus.isNullOrBlank()
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }
             layout.findViewById<TextView>(R.id.reading_excerpt).apply {
-                text = excerpt.orEmpty()
+                text = readingTextWithArabicFont(excerpt.orEmpty(), arabicTypeface)
                 isVisible = inlinePassage == null && !excerpt.isNullOrBlank()
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }
@@ -254,4 +271,14 @@ internal fun MaterialFurtherReadingListItem(
     )
     if (previewVisible) ReadingDetailsPopup(title, source, details, translationStatus, previewContent,
         onDismiss = { previewVisible = false }, onOpen = onOpen, loadContent = loadPreviewContent)
+}
+
+/** Keep English typography and source text untouched; span only the Arabic runs. */
+internal fun readingTextWithArabicFont(text: String, typeface: Typeface?): CharSequence {
+    if (typeface == null) return text
+    val ranges = arabicContentRanges(text)
+    if (ranges.isEmpty()) return text
+    return SpannableString(text).apply {
+        for (range in ranges) setSpan(TypefaceSpan(typeface), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
 }

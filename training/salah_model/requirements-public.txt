@@ -1,0 +1,6 @@
+# Verified development environment for public motion imports and training (Python 3.11).
+numpy==1.26.4
+tensorflow==2.16.2
+keras==3.3.3
+scikit-learn==1.9.1
+matplotlib==3.11.2
