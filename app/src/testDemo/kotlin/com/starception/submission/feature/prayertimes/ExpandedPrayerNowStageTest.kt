@@ -31,6 +31,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +49,10 @@ class ExpandedPrayerNowStageTest {
     private val times = DayPrayerTimes(date.atStartOfDay(), LocalTime.of(5, 30), LocalTime.of(6, 45),
         LocalTime.of(12, 10), LocalTime.of(15, 9), LocalTime.of(17, 29), LocalTime.of(18, 51),
         Location(25.2, 55.3, 4.0, city = "Dubai"))
+
+    @Before fun defaultDisplayStyle() {
+        PrayerArcStyles.preferences(ApplicationProvider.getApplicationContext<Application>()).edit().clear().commit()
+    }
 
     private fun render(height: Int = 852, fontScale: Float = 1f, schedule: DayPrayerTimes? = times,
         now: LocalTime = LocalTime.of(13, 33), clock: State<LocalTime>? = null, onPageSwipe: () -> Unit = {}) {
@@ -199,5 +204,25 @@ class ExpandedPrayerNowStageTest {
         assertFalse(geometry.nearArc(geometry.center, 24f))
         assertEquals(0f, geometry.fractionAt(Offset(0f, 300f)), 0f)
         assertEquals(1f, geometry.fractionAt(Offset(400f, 300f)), 0f)
+    }
+
+    @Test fun circularArcHasLevelEndpointsAndEvenRadialTicks() {
+        val geometry = PrayerArcGeometry(360f, 170f, 12f)
+        assertEquals(12f, geometry.point(0f).x, .001f)
+        assertEquals(348f, geometry.point(1f).x, .001f)
+        assertEquals(158f, geometry.point(0f).y, .001f)
+        assertEquals(geometry.point(0f).y, geometry.point(1f).y, .001f)
+        var previous = geometry.point(0f)
+        val spacing = (geometry.point(1f / PrayerArcTickIntervals) - previous).getDistance()
+        for (index in 0..PrayerArcTickIntervals) {
+            val position = index.toFloat() / PrayerArcTickIntervals
+            val point = geometry.point(position)
+            assertEquals("The curve must not stretch into an ellipse", geometry.radiusX,
+                (point - geometry.center).getDistance(), .001f)
+            assertEquals("Ticks must extend radially by their specified length", 8f,
+                (geometry.point(position, 8f) - point).getDistance(), .001f)
+            if (index > 0) assertEquals("Tick spacing must be uniform", spacing, (point - previous).getDistance(), .001f)
+            previous = point
+        }
     }
 }
