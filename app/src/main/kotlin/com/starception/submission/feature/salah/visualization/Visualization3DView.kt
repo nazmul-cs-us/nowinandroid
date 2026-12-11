@@ -426,7 +426,9 @@ fun Visualization3DView(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                         Text(
-                            text = if (twoRakahStep != null) {
+                            text = if (state.isSyntheticPlayback) {
+                                "SYNTHETIC SENSOR REPLAY"
+                            } else if (twoRakahStep != null) {
                                 "${state.sampleRakahCount} RAK'AH SAMPLE · STEP ${state.twoRakahStepIndex + 1} OF ${state.currentPrayerSample().size}"
                             } else {
                                 "3D POSE REVIEW"
@@ -445,6 +447,8 @@ fun Visualization3DView(
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFF1F7F4),
                         )
+                        if (state.isSyntheticPlayback) Text("Scripted pose · not a real recording",
+                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFDEA3))
                         if (dualFigure) {
                             Text(
                                 text = if (prediction?.predicted == null) {
@@ -478,7 +482,7 @@ fun Visualization3DView(
                         text = if (twoRakahStep != null) {
                             "RAK'AH ${twoRakahStep.rakah} · ${twoRakahStep.label.uppercase()}"
                         } else {
-                            "LABEL · ${recorded?.displayName ?: "—"}"
+                            "${if (state.isSyntheticPlayback) "SCRIPTED" else "LABEL"} · ${recorded?.displayName ?: "—"}"
                         },
                         isError = false,
                         modifier = Modifier.weight(1f),

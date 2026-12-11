@@ -97,6 +97,10 @@ fun VisualizationControls(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (state.isSyntheticPlayback) {
+            Text("Synthetic motion · scripted poses, not a real recording. Model agreement here is not real-world accuracy.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+        }
         if (state.mode == VisualizationMode.PHONE_MODEL) {
             SectionHeader("Pose sample")
             FlowRow(
@@ -116,7 +120,7 @@ fun VisualizationControls(
                             ),
                         )
                     },
-                    label = { Text("Recorded") },
+                    label = { Text(if (state.syntheticReplayName != null) "Simulated" else "Recorded") },
                 )
                 (2..4).forEach { rakahCount ->
                     FilterChip(
@@ -755,6 +759,8 @@ fun VisualizationPlaybackDeck(
                     Text(
                         text = if (currentStep != null) {
                             "RAK'AH ${currentStep.rakah}"
+                        } else if (state.isSyntheticPlayback) {
+                            "SCRIPTED POSE"
                         } else {
                             "RECORDED POSE"
                         },

@@ -77,4 +77,9 @@ data class VisualizationState(
     /** Fraction of the 30-D variance captured by the 3 components. */
     val pcaVariance: Float? = null,
     val isComputingPca: Boolean = false,
+    /** Loaded synthetic source, not captured human motion. Kept outside recording/training data. */
+    val syntheticReplayName: String? = null,
 )
+
+val VisualizationState.isSyntheticPlayback: Boolean
+    get() = syntheticReplayName != null && posePlaybackSource == PosePlaybackSource.RECORDED

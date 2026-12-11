@@ -333,6 +333,46 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     private val _allSamples = MutableStateFlow<List<SalahDataSample>>(emptyList())
     val allSamples: StateFlow<List<SalahDataSample>> = _allSamples.asStateFlow()
 
+    private val syntheticStore = com.starception.submission.feature.salah.visualization.SyntheticMotionReplayStore(
+        java.io.File(application.filesDir, com.starception.submission.feature.salah.visualization.SYNTHETIC_REPLAY_DIRECTORY))
+    private val _syntheticSessions = MutableStateFlow<List<com.starception.submission.feature.salah.visualization.SyntheticReplayInfo>>(emptyList())
+    internal val syntheticSessions = _syntheticSessions.asStateFlow()
+    private val _syntheticReplayError = MutableStateFlow<String?>(null)
+    val syntheticReplayError = _syntheticReplayError.asStateFlow()
+    @Volatile private var vizLoadGeneration = 0L
+
+    fun refreshSyntheticSessions() {
+        if (!com.starception.submission.BuildConfig.DEBUG) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { syntheticStore.list() }
+                .onSuccess { _syntheticSessions.value = it }
+                .onFailure { _syntheticReplayError.value = "Could not list simulation files" }
+        }
+    }
+
+    fun loadSyntheticReplay(fileName: String, onLoaded: () -> Unit = {}) {
+        if (!com.starception.submission.BuildConfig.DEBUG) return
+        val request = ++vizLoadGeneration
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val samples = syntheticStore.load(fileName)
+                if (request != vizLoadGeneration) return@launch
+                _allSamples.value = samples
+                _uiState.update { it.copy(vizSourceFile = "Synthetic · $fileName") }
+                _syntheticReplayError.value = null
+                _vizState.value = VisualizationState(mode = VisualizationMode.PHONE_MODEL,
+                    bodyShapeStyle = _vizState.value.bodyShapeStyle, totalSamples = samples.size,
+                    currentPosture = samples.first().posture, syntheticReplayName = fileName,
+                    currentPitch = samples.first().pitch, currentRoll = samples.first().roll,
+                    currentAccelMag = samples.first().accelMagnitude, currentGyroMag = samples.first().gyroMagnitude)
+                kotlinx.coroutines.withContext(Dispatchers.Main) { if (request == vizLoadGeneration) onLoaded() }
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (request == vizLoadGeneration) _syntheticReplayError.value = error.message ?: "Could not load simulation"
+            }
+        }
+    }
+
     // Per-file model-vs-label quality, keyed by file name. Backed by a
     // SharedPreferences cache keyed on name+mtime so results survive restarts
     // and invalidate automatically when a file is relabeled.
@@ -386,6 +426,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     init {
         loadDeployedModelReport()
         loadTwoRakahDuas()
+        refreshSyntheticSessions()
         // Set up callbacks
         collectionService.onSampleRecorded = { sample ->
             _uiState.update { state ->
@@ -1106,6 +1147,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         sourceFile: String?,
         files: () -> List<java.io.File>,
     ) {
+        val request = ++vizLoadGeneration
         viewModelScope.launch(Dispatchers.IO) {
             val samples = mutableListOf<SalahDataSample>()
             files().forEach { file ->
@@ -1120,6 +1162,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
                 }
             }
             val sorted = samples.sortedBy { it.timestamp }
+            if (request != vizLoadGeneration) return@launch
             _allSamples.value = sorted
             _uiState.update { it.copy(vizSourceFile = sourceFile) }
             // Data changed — previous model analysis and PCA projection are stale.
@@ -1129,6 +1172,9 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
                     playbackIndex = 0,
                     isPlaying = false,
                     posePlaybackSource = PosePlaybackSource.RECORDED,
+                    syntheticReplayName = null,
+                    isAnalyzingPredictions = false,
+                    isComputingPca = false,
                     predictions = null,
                     flaggedIndices = emptySet(),
                     pcaPositions = null,
@@ -1210,6 +1256,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 val result = SalahBatchInference(getApplication()).use { it.analyzeSamples(samples) }
+                if (_allSamples.value !== samples) return@launch
                 val flagged = buildSet {
                     result.flaggedSegments.forEach { f -> addAll(f.startIndex..f.endIndex) }
                 }
@@ -1237,6 +1284,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 val result = FeatureSpacePCA.project(samples)
+                if (_allSamples.value !== samples) return@launch
                 _vizState.update {
                     it.copy(
                         isComputingPca = false,

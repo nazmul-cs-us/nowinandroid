@@ -156,13 +156,18 @@ fun SalahDataCollectionScreen(
     val vizState by viewModel.vizState.collectAsState()
     val twoRakahDuas by viewModel.twoRakahDuas.collectAsState()
     val allSamples by viewModel.allSamples.collectAsState()
+    val syntheticSessions by viewModel.syntheticSessions.collectAsState()
+    val syntheticReplayError by viewModel.syntheticReplayError.collectAsState()
     val fileQuality by viewModel.fileQuality.collectAsState()
     val deployedModel by viewModel.deployedModel.collectAsState()
     val installedModelStatus by rememberSalahModelStatus()
     val recordingLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(recordingLifecycle, viewModel) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.refreshRecordings()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshRecordings()
+                viewModel.refreshSyntheticSessions()
+            }
         }
         recordingLifecycle.addObserver(observer)
         onDispose { recordingLifecycle.removeObserver(observer) }
@@ -335,6 +340,16 @@ fun SalahDataCollectionScreen(
                             item("session-stats") { SessionStats(uiState) }
                             item("training-progress") { TrainingProgress(uiState) }
                         }
+                        if (com.starception.submission.BuildConfig.DEBUG) item("synthetic-motion") {
+                            com.starception.submission.feature.salah.visualization.SyntheticMotionReplayCard(
+                                sessions = syntheticSessions, error = syntheticReplayError,
+                                onRefresh = viewModel::refreshSyntheticSessions,
+                                onReplay = { fileName -> viewModel.loadSyntheticReplay(fileName) {
+                                    showVisualization = true
+                                    isVizFullscreen = true
+                                } },
+                            )
+                        }
                         item("visualization") {
                             Visualization3DCard(
                                 allSamples = allSamples,
@@ -348,7 +363,7 @@ fun SalahDataCollectionScreen(
                                 showVisualization = showVisualization,
                                 onToggleVisualization = {
                                     showVisualization = it
-                                    if (it) viewModel.loadAllSamples()
+                                    if (it && vizState.syntheticReplayName == null) viewModel.loadAllSamples()
                                 },
                                 onVizStateChange = viewModel::updateVizState,
                                 isFullscreen = isVizFullscreen,
