@@ -107,3 +107,14 @@ data class MediaControllerUiState(
     val hasLanguageToggle: Boolean = false,
     val currentLanguage: AudioLanguage = AudioLanguage.ARABIC_ONLY,
 )
+
+/** Positions belong to the banner's draw scope, not its screen-wide metadata subscription. */
+internal fun MediaControllerUiState.withoutPlaybackProgress(): MediaControllerUiState =
+    copy(playback = playback.copy(currentPosition = 0, duration = 0))
+
+internal fun MediaControllerUiState.playbackFraction(): Float =
+    if (playback.duration > 0) {
+        (playback.currentPosition.toFloat() / playback.duration).coerceIn(0f, 1f)
+    } else {
+        0f
+    }

@@ -220,6 +220,11 @@ class QuranPlaybackService : Service() {
         playerReady = false
         mediaPlayer = MediaPlayer().apply {
             setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+            setOnSeekCompleteListener { player ->
+                if (mediaPlayer !== player || !playerReady) return@setOnSeekCompleteListener
+                onProgressChanged?.invoke(getCurrentPosition(), getDuration())
+                updatePlaybackState(if (player.isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED)
+            }
             setOnCompletionListener {
                 if (recitationTrack?.singleAyah != null) {
                     recitationTrack = null
@@ -626,7 +631,9 @@ class QuranPlaybackService : Service() {
 
     fun seekTo(position: Int) {
         if (!playerReady) return
-        mediaPlayer?.seekTo(position)
+        val duration = getDuration()
+        if (duration <= 0) return
+        mediaPlayer?.seekTo(position.coerceIn(0, duration))
         onProgressChanged?.invoke(getCurrentPosition(), getDuration())
     }
 

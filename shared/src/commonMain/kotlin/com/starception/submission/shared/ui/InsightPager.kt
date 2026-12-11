@@ -162,7 +162,7 @@ import androidx.compose.ui.unit.sp
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.insight_prayer_background
 import com.starception.submission.core.images.resources.insight_prayer_foreground
-import com.starception.submission.core.images.resources.insight_qibla_background
+import com.starception.submission.core.images.resources.home_cover_qibla_red_sea
 import com.starception.submission.core.images.resources.insight_quran_background
 import com.starception.submission.core.images.resources.insight_quran_foreground_v2
 import com.starception.submission.core.images.resources.insight_suggestion
@@ -987,7 +987,7 @@ fun InsightPager(
                             ArtworkTile(
                                 fluidFullBleed = immersiveHome,
                                 backgroundPageOffset = { pageOffset },
-                                artwork = if (useHomeArtwork) homeCoverArtwork(3, false) else Res.drawable.insight_qibla_background,
+                                artwork = if (useHomeArtwork) homeCoverArtwork(3, false) else Res.drawable.home_cover_qibla_red_sea,
                                 onlinePage = if (useHomeArtwork) 3 else null,
                                 // The compact card already has a live heading
                                 // arrow. Omitting the decorative compass avoids

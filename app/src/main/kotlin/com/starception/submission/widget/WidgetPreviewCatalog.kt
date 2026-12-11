@@ -111,8 +111,9 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerDevotionalWidgetReceiver::class.java.name,
             PrayerDevotionalWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
-            R.drawable.prayer_widget_preview_devotional_image,
+            WidgetPreviewSource.HOST_LAYOUT,
+            R.drawable.prayer_widget_devotional_lantern_v2,
+            R.layout.prayer_widget_preview_devotional,
         ),
         WidgetPreviewSpec(
             "prayer_tiny",

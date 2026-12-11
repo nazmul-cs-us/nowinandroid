@@ -13,6 +13,7 @@ internal class ForegroundVoiceCaptureObserver(private val stopCapture: () -> Uni
             SearchPrefillBus.setListening(false)
             SearchPrefillBus.setProcessing(false)
             SearchPrefillBus.setVoiceLevel(0f)
+            SearchPrefillBus.cancelVoiceCaptureFeedback()
         }
     }
 }

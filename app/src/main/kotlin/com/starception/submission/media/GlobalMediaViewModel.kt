@@ -31,8 +31,11 @@ import com.starception.submission.services.DrivingAudioService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -102,6 +105,13 @@ class GlobalMediaViewModel(
 
     private val _controllerState = MutableStateFlow(MediaControllerUiState())
     val controllerState: StateFlow<MediaControllerUiState> = _controllerState.asStateFlow()
+
+    // The full state remains available for seek/time controls. Screen-sized
+    // banner consumers see only metadata; the sweep observes position in draw.
+    val bannerState = controllerState.map { it.withoutPlaybackProgress() }
+        .stateIn(scope, SharingStarted.Eagerly, MediaControllerUiState())
+    val playbackProgress = controllerState.map { it.playbackFraction() }
+        .stateIn(scope, SharingStarted.Eagerly, 0f)
 
     // --- Quran service connection ---
     private var quranService: QuranPlaybackService? = null
@@ -719,16 +729,16 @@ class GlobalMediaViewModel(
             while (isActive) {
                 if (activeSource is MediaSource.Quran && quranService != null) {
                     val service = quranService!!
-                    if (service.isPlaying()) {
-                        _controllerState.update { current ->
-                            current.copy(
-                                playback = current.playback.copy(
-                                    currentPosition = service.getCurrentPosition(),
-                                    duration = service.getDuration(),
-                                    isPlaying = true,
-                                ),
-                            )
-                        }
+                    // A paused recording can still be sought. StateFlow's
+                    // equality check suppresses unchanged paused positions.
+                    _controllerState.update { current ->
+                        current.copy(
+                            playback = current.playback.copy(
+                                currentPosition = service.getCurrentPosition(),
+                                duration = service.getDuration(),
+                                isPlaying = service.isPlaying(),
+                            ),
+                        )
                     }
                 }
                 delay(500)

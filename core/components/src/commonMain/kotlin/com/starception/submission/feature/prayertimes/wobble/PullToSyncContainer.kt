@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,6 +92,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,7 +126,16 @@ data class SyncBarRow(
     val progress: Float = 0f,
     /** Height needed by the hosted content, including multiline media metadata. */
     val minimumHeight: Dp = MiniBarRowHeight,
+    /** Hot playback updates are read only while drawing, not while laying out the page. */
+    val progressProvider: (() -> Float)? = null,
     val content: @Composable (statusText: String?) -> Unit,
+)
+
+/** Foreground interaction feedback takes the row immediately, even during offline playback. */
+data class SyncBarFeedback(
+    val text: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
 )
 
 /**
@@ -206,6 +218,8 @@ fun PullToSyncContainer(
     onIslamicEventClick: (IslamicEventState) -> Unit = {},
     /** Fills the bar row while a Mushaf page is open. */
     mushafBar: SyncBarRow? = null,
+    /** Never rotates or scrolls behind media metadata; its action is separate from navigation. */
+    foregroundFeedback: SyncBarFeedback? = null,
     content: @Composable (syncState: SyncContainerState) -> Unit,
 ) {
     val resolvedIdleContainerColor = if (idleContainerColor == Color.Unspecified) {
@@ -390,7 +404,12 @@ fun PullToSyncContainer(
         mushafBar?.isVisible == true -> mushafBar.minimumHeight
         else -> MiniBarRowHeight
     }
-    val barRowDp = maxOf(activeRowMinimum, with(bannerDensity) { 17.sp.toDp() } + 13.dp)
+    val feedbackMinimum = if (foregroundFeedback != null) {
+        maxOf(44.dp, with(bannerDensity) { MaterialTheme.typography.labelLarge.lineHeight.toDp() * 2 } + 4.dp)
+    } else {
+        0.dp
+    }
+    val barRowDp = maxOf(activeRowMinimum, feedbackMinimum, with(bannerDensity) { 17.sp.toDp() } + 13.dp)
     val standardBarHeightDp = barTopInsetPadding + barRowDp + barBottomPadding
     val isMushafActive = mushafBar?.isVisible == true
 
@@ -399,7 +418,7 @@ fun PullToSyncContainer(
     val hasSyncResult = !syncResultText.isNullOrBlank()
     val hasStatus = isOffline || isPrayerAlert || isForbiddenPrayerTime || isWeatherWarning ||
         isIslamicEvent || isSilentMode || hasSyncResult ||
-        isRefreshing || isDownloading || isTtsPreparing
+        isRefreshing || isDownloading || isTtsPreparing || foregroundFeedback != null
     // Dismiss the visual strip, not its underlying download, sync or media task.
     // Keys identify source episodes, never percentage/countdown text: routine updates
     // must not reopen a strip that the user just hid.
@@ -416,6 +435,7 @@ fun PullToSyncContainer(
         if (isIslamicEvent) add("event:${islamicEventState.eventKey}")
         if (isSilentMode) add("silent")
         if (hasSyncResult) add("result:$syncResultText")
+        if (foregroundFeedback != null) add("feedback:${foregroundFeedback.text}")
     }
     LaunchedEffect(bannerSources) { bannerDismissed = false }
     val dismissBanner: () -> Unit = {
@@ -525,8 +545,8 @@ fun PullToSyncContainer(
 
     // This container is mounted on every destination. Only run a frame clock
     // while a visible status actually needs a spinning indicator.
-    val spinAngle = if (isDownloading || isRefreshing || isTtsPreparing || isPrayerAlert) {
-        val angle by rememberInfiniteTransition(label = "sync_spinner").animateFloat(
+    val spinAngle: () -> Float = if (isDownloading || isRefreshing || isTtsPreparing || isPrayerAlert) {
+        val angle = rememberInfiniteTransition(label = "sync_spinner").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -535,9 +555,10 @@ fun PullToSyncContainer(
             ),
             label = "spin_angle",
         )
-        angle
+        val readAngle = { angle.value }
+        readAngle
     } else {
-        0f
+        { 0f }
     }
 
     // Every status line that is live right now, most urgent first. They all
@@ -552,7 +573,7 @@ fun PullToSyncContainer(
             add(SyncBarStatus("offline", offlineText, SyncBarIcon.NoInternet))
         }
         if (isDownloading) {
-            val pct = (animatedDownloadProgress * 100).toInt()
+            val pct = (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
             val label = downloadLabel.ifEmpty { "Downloading" }
             add(SyncBarStatus("download", "$label  $pct%", SyncBarIcon.Spinner))
         }
@@ -622,7 +643,7 @@ fun PullToSyncContainer(
             add(SyncBarStatus("silent", silentModeState.displayText, SyncBarIcon.DoNotDisturb))
         }
     }
-    val activeStatusIndex = rememberCyclingStatusIndex(statuses)
+    val activeStatusIndex = rememberCyclingStatusIndex(if (foregroundFeedback == null) statuses else emptyList())
     val activeStatus = statuses.getOrNull(activeStatusIndex)
 
     val heldContentInsetTop = (refreshingOffset.value * maxRevealDpForBanners).dp
@@ -692,32 +713,26 @@ fun PullToSyncContainer(
                 isMushafActive
             ) && wobbleIntensity > 0.01f
         if (showSweep) {
-            val fillProgress = when {
-                isDownloading -> animatedDownloadProgress
-                isRefreshing -> syncProgress.value
-                mediaBar?.isVisible == true -> {
-                    if (mediaBar.progress > 0f) {
-                        mediaBar.progress
-                            .coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                }
-                isPrayerAlert -> prayerAlertState.fillProgress
-                isMushafActive -> animatedMushafPageProgress
-                else -> 0f
-            }
-            Box(
+            Canvas(
                 modifier = Modifier
-                    .fillMaxWidth(fillProgress.coerceAtLeast(0.001f))
+                    .fillMaxWidth()
                     // Progress belongs to the revealed sync/banner strip. Keeping
                     // it out of the page body prevents a horizontal sweep from
                     // flashing behind the entire Home screen during refresh.
                     .height((contentOffsetY + cornerRadius).coerceAtLeast(1.dp))
                     .graphicsLayer { alpha = revealColorAlpha }
-                    .background(fitbitBgColor)
                     .align(Alignment.TopStart),
-            )
+            ) {
+                val fillProgress = when {
+                    isDownloading -> animatedDownloadProgress
+                    isRefreshing -> syncProgress.value
+                    mediaBar?.isVisible == true -> mediaBar.progressProvider?.invoke() ?: mediaBar.progress
+                    isPrayerAlert -> prayerAlertState.fillProgress
+                    isMushafActive -> animatedMushafPageProgress
+                    else -> 0f
+                }
+                drawRect(fitbitBgColor, size = Size(size.width * fillProgress.coerceIn(0.001f, 1f), size.height))
+            }
         }
 
         // Inner content: pushes down flat (like Fitbit). Two displacement modes on
@@ -786,6 +801,13 @@ fun PullToSyncContainer(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
+                    foregroundFeedback != null -> {
+                        // Voice input is local: sync/connectivity must not hide its
+                        // capture state. Temporarily use the full row rather than
+                        // append it to a reciter name or a media navigation target.
+                        SyncBarFeedbackRow(foregroundFeedback, indicatorColor)
+                    }
+
                     mediaBar?.isVisible == true -> {
                         // A slot rather than a direct call: the media and Mushaf
                         // bars belong to features that exist only on Android
@@ -866,10 +888,12 @@ fun PullToSyncContainer(
                             ) { status ->
                                 SyncBarStatusRow(
                                     status = status,
-                                    spinAngle = if (status.key.startsWith("pull-")) {
-                                        wobbleIntensity * 360f
-                                    } else {
-                                        spinAngle
+                                    spinAngle = {
+                                        if (status.key.startsWith("pull-")) {
+                                            wobbleIntensity * 360f
+                                        } else {
+                                            spinAngle()
+                                        }
                                     },
                                     contentColor = indicatorColor,
                                 )
@@ -877,6 +901,28 @@ fun PullToSyncContainer(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncBarFeedbackRow(feedback: SyncBarFeedback, contentColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = feedback.text,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (feedback.onAction != null && feedback.actionLabel != null) {
+            TextButton(onClick = feedback.onAction) {
+                Text(feedback.actionLabel, color = contentColor)
             }
         }
     }
@@ -944,7 +990,7 @@ private fun DrawScope.drawIndicatorArc(color: Color, startAngle: Float) {
 @OptIn(ExperimentalFoundationApi::class)
 private fun SyncBarStatusRow(
     status: SyncBarStatus,
-    spinAngle: Float,
+    spinAngle: () -> Float,
     contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -964,7 +1010,7 @@ private fun SyncBarStatusRow(
     ) {
         when (status.icon) {
             SyncBarIcon.Spinner -> Canvas(modifier = Modifier.size(18.dp)) {
-                drawIndicatorArc(contentColor, startAngle = spinAngle)
+                drawIndicatorArc(contentColor, startAngle = spinAngle())
             }
 
             SyncBarIcon.Sparkle -> Text(

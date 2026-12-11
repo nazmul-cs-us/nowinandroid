@@ -72,7 +72,7 @@
             android:clipToOutline="true"
             android:contentDescription="@null"
             android:scaleType="centerCrop"
-            android:src="@drawable/insight_qibla" />
+            android:src="@drawable/prayer_insight_isha" />
 
         <LinearLayout
             android:layout_width="0dp"

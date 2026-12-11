@@ -16,15 +16,13 @@
 
 package com.starception.submission.ui.search
 
+import com.starception.submission.feature.search.VoiceBannerFeedback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.launch
 
 /**
  * Process-wide bus for "open the search bar pre-filled with this query" requests.
@@ -63,6 +61,7 @@ object SearchPrefillBus {
     val voiceRequests: SharedFlow<Unit> = _voiceRequests.asSharedFlow()
 
     fun requestVoiceSearch() {
+        if (!_listening.value && !_processing.value) voiceBanner.starting()
         _voiceRequests.tryEmit(Unit)
     }
 
@@ -70,24 +69,22 @@ object SearchPrefillBus {
     // other app statuses, rather than in a short-lived Android Toast. The
     // prompt remains long enough to act on, can be dismissed by the strip, and
     // expires so it never leaves the page held down indefinitely.
-    private val _voiceFeedback = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    val voiceFeedback: kotlinx.coroutines.flow.StateFlow<String?> = _voiceFeedback
-    private var voiceFeedbackDismissJob: Job? = null
+    private val voiceBanner = VoiceBannerFeedback(scope)
+    val voiceFeedbackState = voiceBanner.state
 
     fun showVoiceRetryPrompt() {
-        _voiceFeedback.value = "Didn’t catch that · Try again"
-        voiceFeedbackDismissJob?.cancel()
-        voiceFeedbackDismissJob = scope.launch {
-            delay(10_000L)
-            _voiceFeedback.value = null
-        }
+        voiceBanner.retry()
     }
 
     fun clearVoiceFeedback() {
-        voiceFeedbackDismissJob?.cancel()
-        voiceFeedbackDismissJob = null
-        _voiceFeedback.value = null
+        voiceBanner.clear()
     }
+
+    fun beginVoiceCaptureFeedback() = voiceBanner.starting()
+    fun beginVoiceProcessingFeedback() = voiceBanner.processing()
+    fun cancelVoiceCaptureFeedback() = voiceBanner.cancelActive()
+    fun showVoiceInputError() = voiceBanner.failed()
+    fun showVoiceCommandResult(message: String) = voiceBanner.result(message)
 
     // Whether the search overlay (AppTopSearchBar's SearchView) is currently
     // open — ambient surfaces like the home Ask bar hide themselves while the
@@ -108,6 +105,7 @@ object SearchPrefillBus {
 
     fun setListening(value: Boolean) {
         _listening.value = value
+        if (value) voiceBanner.listening() else voiceBanner.captureStopped()
     }
 
     // Whisper stops recording before it begins its comparatively expensive
@@ -118,6 +116,7 @@ object SearchPrefillBus {
 
     fun setProcessing(value: Boolean) {
         _processing.value = value
+        if (value) voiceBanner.processing()
     }
 
     private val _voiceLevel = kotlinx.coroutines.flow.MutableStateFlow(0f)

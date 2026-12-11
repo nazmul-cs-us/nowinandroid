@@ -559,7 +559,9 @@ class WhisperVoiceService(
             // Then level the volume: this device has no hardware AGC, so words
             // spoken from a distance arrive ~5x quieter than close speech and
             // Whisper misses them without software gain.
-            val audioData = applySoftwareAgc(trimSilence(decoded))
+            val audioData = withContext(Dispatchers.Default) {
+                applySoftwareAgc(trimSilence(decoded))
+            }
             Log.i(
                 TAG,
                 "Audio decoded: ${decoded.size} samples (${decoded.size / 16000.0}s), " +

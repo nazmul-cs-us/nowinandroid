@@ -2462,7 +2462,7 @@ private fun NiaMainContent(
 
         // Global media controller state
         val mediaState = if (mainViewModel != null) {
-            val state by mainViewModel.globalMedia.controllerState.collectAsStateWithLifecycle()
+            val state by mainViewModel.globalMedia.bannerState.collectAsStateWithLifecycle()
             state
         } else {
             MediaControllerUiState()
@@ -2518,7 +2518,7 @@ private fun NiaMainContent(
         // Home renders its own PullToSyncContainer — suppress the app-level
         // strip there like media/prayer alerts, or two strips stack.
         val isTtsPreparing = if (isOnHome) false else rawTtsPreparing
-        val rawVoiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedback
+        val rawVoiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedbackState
             .collectAsStateWithLifecycle()
         val appLevelVoiceFeedback = if (isOnHome) null else rawVoiceFeedback
         PullToSyncContainer(
@@ -2528,15 +2528,14 @@ private fun NiaMainContent(
             // still-true VM state, so the banner persists across the transition.
             isRefreshing = if (isOnHome) false else isRefreshing,
             onRefresh = { mainViewModel?.setSyncing(true) },
-            syncResultText = appLevelVoiceFeedback,
-            onSyncResultClick = appLevelVoiceFeedback?.let {
-                {
-                    com.starception.submission.ui.search.SearchPrefillBus.clearVoiceFeedback()
-                    com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch()
-                }
-            },
-            onSyncResultDismiss = {
-                com.starception.submission.ui.search.SearchPrefillBus.clearVoiceFeedback()
+            foregroundFeedback = appLevelVoiceFeedback?.message?.let { message ->
+                com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback(
+                    text = message,
+                    actionLabel = if (rawVoiceFeedback.canRetry) "Try again" else null,
+                    onAction = if (rawVoiceFeedback.canRetry) {
+                        { com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch() }
+                    } else null,
+                )
             },
             idleContainerColor = Color.Transparent,
             enabled = !isOnHome,
@@ -2545,6 +2544,7 @@ private fun NiaMainContent(
             isTtsPreparing = isTtsPreparing,
             mediaBar = mediaSyncBarRow(
                 state = appLevelMediaState,
+                playbackProgress = mainViewModel?.globalMedia?.playbackProgress,
                 onAction = { action -> mainViewModel?.globalMedia?.handleAction(action) },
                 onTitleClick = {
                     // Route by playback source so every mini-bar title opens its

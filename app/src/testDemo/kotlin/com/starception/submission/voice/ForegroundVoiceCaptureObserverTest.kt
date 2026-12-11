@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.starception.submission.ui.search.SearchPrefillBus
+import com.starception.submission.feature.search.VoiceBannerPhase
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +21,7 @@ class ForegroundVoiceCaptureObserverTest {
         SearchPrefillBus.setListening(false)
         SearchPrefillBus.setProcessing(false)
         SearchPrefillBus.setVoiceLevel(0f)
+        SearchPrefillBus.clearVoiceFeedback()
     }
 
     @Test fun closingTheUiStopsInteractiveCaptureAndUnblocksBackgroundWakeListening() {
@@ -33,6 +35,7 @@ class ForegroundVoiceCaptureObserverTest {
         assertFalse(SearchPrefillBus.listening.value)
         assertFalse(SearchPrefillBus.processing.value)
         assertEquals(0f, SearchPrefillBus.voiceLevel.value, 0f)
+        assertEquals(VoiceBannerPhase.IDLE, SearchPrefillBus.voiceFeedbackState.value.phase)
     }
 
     @Test fun aPermissionDialogPauseDoesNotCancelTheInteractiveRequest() {
@@ -51,5 +54,12 @@ class ForegroundVoiceCaptureObserverTest {
         }
         assertTrue(result.isFailure)
         assertFalse(SearchPrefillBus.listening.value)
+        assertEquals(VoiceBannerPhase.IDLE, SearchPrefillBus.voiceFeedbackState.value.phase)
+    }
+
+    @Test fun closingTheUiDoesNotEraseACompletedRetryPrompt() {
+        SearchPrefillBus.showVoiceRetryPrompt()
+        ForegroundVoiceCaptureObserver {}.onStateChanged(owner, Lifecycle.Event.ON_STOP)
+        assertTrue(SearchPrefillBus.voiceFeedbackState.value.canRetry)
     }
 }

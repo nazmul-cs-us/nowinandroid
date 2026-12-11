@@ -176,7 +176,7 @@ fun NiaNavHost(
     val homeDownloadProgress = if (homeIsDownloading) homeCdnProgress else homeTaskProgress?.progress ?: 0f
     val homeDownloadLabel = if (homeIsDownloading) homeCdnLabel else homeTaskProgress?.label.orEmpty()
     val homeMediaState = if (mainViewModel != null) {
-        val state by mainViewModel.globalMedia.controllerState.collectAsStateWithLifecycle()
+        val state by mainViewModel.globalMedia.bannerState.collectAsStateWithLifecycle()
         state
     } else {
         com.starception.submission.media.MediaControllerUiState()
@@ -583,6 +583,7 @@ fun NiaNavHost(
                 downloadProgress = homeDownloadProgress,
                 downloadLabel = homeDownloadLabel,
                 mediaState = homeMediaState,
+                mediaProgress = mainViewModel?.globalMedia?.playbackProgress,
                 onMediaAction = { action -> mainViewModel?.globalMedia?.handleAction(action) },
                 isTtsPreparing = homeTtsPreparing,
                 onPrayerAlertChanged = { state -> mainViewModel?.updatePrayerAlert(state) },

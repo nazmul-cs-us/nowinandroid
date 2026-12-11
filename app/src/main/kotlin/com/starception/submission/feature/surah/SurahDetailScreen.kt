@@ -218,7 +218,7 @@ private val MushafEdgeControlCollapsedHeight = 64.dp
  * Shows system-style edge indicator on the side being swiped from.
  */
 @Composable
-private fun SurahSwipeContainer(
+internal fun SurahSwipeContainer(
     surahNumber: Int,
     onNavigateToPreviousSurah: () -> Unit,
     onNavigateToNextSurah: () -> Unit,
@@ -486,7 +486,7 @@ fun SurahDetailScreen(
             }) { Text("Download and switch") } },
             dismissButton = { TextButton(onClick = { requestedMatchedChapter = null }) { Text("Keep current audio") } })
     }
-    var currentProgress by remember { mutableStateOf(0f) }
+    val surahPlayback = remember { SurahPlaybackState() }
 
     // Track current playing surah number for updating AlbumInfoCard when next/previous is pressed
     var currentPlayingSurahNumber by remember(surahNumber) { mutableStateOf(surahNumber) }
@@ -727,12 +727,11 @@ fun SurahDetailScreen(
 
                 playbackService?.onPlaybackStateChanged = { playing ->
                     isPlaying = playing
+                    surahPlayback.update(playbackService?.getRecitationSnapshot())
                 }
 
-                playbackService?.onProgressChanged = { position, duration ->
-                    if (duration > 0) {
-                        currentProgress = position.toFloat() / duration.toFloat()
-                    }
+                playbackService?.onProgressChanged = { _, _ ->
+                    surahPlayback.update(playbackService?.getRecitationSnapshot())
                 }
 
                 // Update current playing surah number when next/previous is pressed
@@ -763,6 +762,7 @@ fun SurahDetailScreen(
 
                 playbackService?.setAudioLanguage(currentAudioLanguage)
                 isPlaying = playbackService?.isPlaying() ?: false
+                surahPlayback.update(playbackService?.getRecitationSnapshot())
 
                 // The page always shows the surah from the route argument. We must NOT
                 // snap it to whatever the service is currently playing — otherwise
@@ -773,6 +773,8 @@ fun SurahDetailScreen(
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 playbackService = null
+                isPlaying = false
+                surahPlayback.update(null)
             }
         }
     }
@@ -946,6 +948,23 @@ fun SurahDetailScreen(
         }
     }
 
+    val toggleSurahPlayback: (Int) -> Unit = { chapter ->
+        playbackService?.let { service ->
+            val track = service.getRecitationSnapshot()?.track
+            if (track?.surah == chapter && track.singleAyah == null && service.getDuration() > 0) {
+                // Resume the current recording at its selected position, not at
+                // the beginning. This also preserves the chosen reciter/source.
+                service.togglePlayPause()
+            } else {
+                playWithPermissionCheck {
+                    showMusicPlayer = true
+                    service.setAudioLanguage(currentAudioLanguage)
+                    service.playSurah(chapter - 1, true)
+                }
+            }
+        }
+    }
+
     // In-place swipe handlers — match the mini-bar prev/next behavior. Bumping
     // currentPlayingSurahNumber drives the AnimatedContent slide; if audio is
     // playing we also advance the service so its onSurahChanged echo lines up.
@@ -956,6 +975,27 @@ fun SurahDetailScreen(
     ) {
         Scaffold(
             topBar = {},
+            bottomBar = {
+                val track = surahPlayback.track
+                if (track != null && surahPlayback.isSeekableFor(currentPlayingSurahNumber) &&
+                    !showFloatingToolbar && !showInlineTafsir) {
+                    SurahPlaybackSeekBar(
+                        track = track,
+                        position = surahPlayback.position,
+                        isPlaying = isPlaying,
+                        onSeekTo = { target ->
+                            playbackService?.let { service ->
+                                // A reciter/track switch during a drag must not
+                                // apply the old recording's position to new audio.
+                                if (service.getRecitationSnapshot()?.track == track && service.getDuration() > 0) {
+                                    service.seekTo(target.coerceIn(0, service.getDuration()))
+                                }
+                            }
+                        },
+                        onPlayPause = { toggleSurahPlayback(currentPlayingSurahNumber) },
+                    )
+                }
+            },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentWindowInsets = WindowInsets(0, 0, 0, 0), // No padding for status bar in immersive mode
         ) { paddingValues ->
@@ -982,7 +1022,9 @@ fun SurahDetailScreen(
                                 slideOutOfContainer(direction, animationSpec = tween(350, easing = FastOutSlowInEasing))
                         },
                         label = "surahPageSwipe",
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
+                            .padding(bottom = paddingValues.calculateBottomPadding())
+                            .consumeWindowInsets(PaddingValues(bottom = paddingValues.calculateBottomPadding())),
                     ) { num ->
                         // Each pane reads its surah+ayahs from the preloaded cache so the
                         // exiting page keeps its original content and the entering page
@@ -1055,7 +1097,8 @@ fun SurahDetailScreen(
                             collapseProgress = collapseProgress.value,
                             showMusicPlayer = showMusicPlayer,
                             isPlaying = isPlaying,
-                            currentProgress = currentProgress,
+                            playbackPosition = surahPlayback.position,
+                            playbackBottomInset = paddingValues.calculateBottomPadding(),
                             currentVolume = currentVolume,
                             currentPlayingSurahNumber = num,
                             currentPlayingSurah = null,
@@ -1087,22 +1130,7 @@ fun SurahDetailScreen(
                                 }
                                 viewModel.changeTextAlignment(nextAlignment)
                             },
-                            onPlayPauseClick = {
-                                val service = playbackService
-                                android.util.Log.d("PlaybackTrace", "▶️ onPlayPauseClick | route=$surahNumber | num=$num | service=${service != null} | isPlaying=${service?.isPlaying()}")
-                                if (service != null) {
-                                    if (service.isPlaying()) {
-                                        service.togglePlayPause()
-                                    } else {
-                                        playWithPermissionCheck {
-                                            showMusicPlayer = true
-                                            service.setAudioLanguage(currentAudioLanguage)
-                                            android.util.Log.d("PlaybackTrace", "▶️ calling playSurah(index=${num - 1}) for num=$num")
-                                            service.playSurah(num - 1, true)
-                                        }
-                                    }
-                                }
-                            },
+                            onPlayPauseClick = { toggleSurahPlayback(num) },
                             onRewindClick = {
                                 // Immediately update the current surah number for UI sync
                                 val prevSurahNumber = if (currentPlayingSurahNumber > 1) currentPlayingSurahNumber - 1 else 114
@@ -1120,22 +1148,7 @@ fun SurahDetailScreen(
                                 playbackService?.setVolume(volume)
                             },
                             onAyahClick = { /* TODO */ },
-                            onFabClick = {
-                                val service = playbackService
-                                android.util.Log.d("PlaybackTrace", "▶️ onFabClick | route=$surahNumber | num=$num | service=${service != null} | isPlaying=${service?.isPlaying()} | currentPlayingSurahNumber=$currentPlayingSurahNumber")
-                                if (service != null) {
-                                    if (service.isPlaying()) {
-                                        service.togglePlayPause()
-                                    } else {
-                                        playWithPermissionCheck {
-                                            showMusicPlayer = true
-                                            service.setAudioLanguage(currentAudioLanguage)
-                                            android.util.Log.d("PlaybackTrace", "▶️ FAB calling playSurah(index=${num - 1}) for num=$num")
-                                            service.playSurah(num - 1, true)
-                                        }
-                                    }
-                                }
-                            },
+                            onFabClick = { toggleSurahPlayback(num) },
                             onCollapseMusicPlayer = { showMusicPlayer = false },
                             onWordStudyClick = { ayahNumber ->
                                 viewModel.loadWordStudy(surahNumber, ayahNumber)
@@ -1364,6 +1377,11 @@ fun SurahDetailScreen(
                 },
                 onTafsirClick = openHeaderTafsir.takeIf { uiState is SurahDetailUiState.Success },
                 isTafsirVisible = showInlineTafsir,
+                reciterSurahNumber = currentPlayingSurahNumber,
+                resumeReciterPlayback = isPlaying,
+                onReciterPreviewStart = {
+                    playbackService?.let { service -> if (service.isPlaying()) service.togglePlayPause() }
+                },
                 onMoreClick = {
                     // Toggle floating toolbar visibility
                     showFloatingToolbar = !showFloatingToolbar
@@ -2360,6 +2378,9 @@ internal fun AlbumPlayerTopBar(
     onTafsirClick: (() -> Unit)? = null,
     onAllSurahsClick: () -> Unit = onBackClick,
     isTafsirVisible: Boolean = false,
+    reciterSurahNumber: Int? = null,
+    resumeReciterPlayback: Boolean = false,
+    onReciterPreviewStart: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Smooth transition based on collapseProgress (0 = transparent, 1 = solid)
@@ -2399,8 +2420,8 @@ internal fun AlbumPlayerTopBar(
         modifier = modifier
             .fillMaxWidth(),
     ) {
-        // Keep one compact row with a constrained title slot. Reciter selection
-        // remains in More; narrow windows and large text also use its language picker.
+        // Reciter selection remains visible without opening the player. Narrow
+        // windows and large text keep the language picker available in More.
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2409,7 +2430,8 @@ internal fun AlbumPlayerTopBar(
                 // peek through between the playback banner and the toolbar.
                 .padding(start = 8.dp, top = 8.dp, end = 8.dp),
         ) {
-            val showLanguage = maxWidth >= 304.dp && LocalDensity.current.fontScale <= 1.5f
+            val showLanguage = maxWidth >= (if (reciterSurahNumber != null) 352.dp else 304.dp) &&
+                LocalDensity.current.fontScale <= 1.5f
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2441,6 +2463,15 @@ internal fun AlbumPlayerTopBar(
                 ) {
                     Text(translationDisplay, style = MaterialTheme.typography.labelMedium,
                         color = contentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                reciterSurahNumber?.let { chapter ->
+                    com.starception.submission.feature.quran.PlaybackReciterButton(
+                        surahNumber = chapter,
+                        autoPlay = resumeReciterPlayback,
+                        modifier = Modifier.size(48.dp),
+                        contentColor = contentColor,
+                        onPreviewStart = onReciterPreviewStart,
+                    )
                 }
                 IconButton(
                     onClick = onBookmarkClick,
@@ -2483,7 +2514,8 @@ private fun AlbumPlayerContent(
     collapseProgress: Float,
     showMusicPlayer: Boolean,
     isPlaying: Boolean,
-    currentProgress: Float,
+    playbackPosition: androidx.compose.runtime.State<SurahPlaybackPosition>,
+    playbackBottomInset: androidx.compose.ui.unit.Dp,
     currentVolume: Float,
     currentPlayingSurahNumber: Int,
     // Passed from parent for proper recomposition
@@ -2659,7 +2691,7 @@ private fun AlbumPlayerContent(
     // filling the viewport — which pins the scroll and leaves the album header's bottom
     // (its InfoCard chips) peeking above the page.
     val mushafBannerRevealDp = if (isLandscape) 130f else 220f
-    val mushafHeight = (screenHeightDp - (wobbleIntensity * mushafBannerRevealDp).dp)
+    val mushafHeight = (screenHeightDp - (wobbleIntensity * mushafBannerRevealDp).dp - playbackBottomInset)
         .coerceAtLeast(200.dp)
 
     // Update local state when arabicFontSize changes externally (e.g. +/- buttons)
@@ -2873,7 +2905,7 @@ private fun AlbumPlayerContent(
                                     // Music Player Controls - show current playing surah name
                                     MusicPlayerControls(
                                         isPlaying = isPlaying,
-                                        currentProgress = currentProgress,
+                                        playbackPosition = playbackPosition,
                                         currentVolume = currentVolume,
                                         surahName = displaySurah.nameEnglish,
                                         surahNumber = displaySurah.number,
@@ -4600,7 +4632,7 @@ private fun SquarePlayButton(
 @Composable
 private fun MusicPlayerControls(
     isPlaying: Boolean,
-    currentProgress: Float,
+    playbackPosition: androidx.compose.runtime.State<SurahPlaybackPosition>,
     currentVolume: Float,
     surahName: String,
     surahNumber: Int,
@@ -4634,7 +4666,7 @@ private fun MusicPlayerControls(
         ) {
             // Progress bar at top
             LinearProgressIndicator(
-                progress = { currentProgress },
+                progress = { playbackPosition.value.fraction },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),

@@ -298,7 +298,10 @@ fun AppTopSearchBar(
     val foregroundVoiceLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(whisperService) {
         com.starception.submission.family.FamilyAudioSession.state.collect { active ->
-            if (active) whisperService.cancel(reportEmptyResult = false)
+            if (active) {
+                whisperService.cancel(reportEmptyResult = false)
+                com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
+            }
         }
     }
     // Drive the listening UI (wave + glow + hidden chrome) from the service's
@@ -346,6 +349,7 @@ fun AppTopSearchBar(
             com.starception.submission.ui.search.SearchPrefillBus.setListening(false)
             com.starception.submission.ui.search.SearchPrefillBus.setProcessing(false)
             com.starception.submission.ui.search.SearchPrefillBus.setVoiceLevel(0f)
+            com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
         }
     }
     // SearchBar's bounds inside the AndroidView, used to position the
@@ -380,7 +384,10 @@ fun AppTopSearchBar(
     // the offline voice recognition model — never fall back to Google's cloud
     // recognizer.
     var showVoiceModelDownload by remember { mutableStateOf(false) }
-    val promptVoiceModelDownload: () -> Unit = remember { { showVoiceModelDownload = true } }
+    val promptVoiceModelDownload: () -> Unit = remember { {
+        com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
+        showVoiceModelDownload = true
+    } }
 
     // Stable holder so the bus collector (Composable-scope) can reach the
     // SearchView that the AndroidView factory creates exactly once.
@@ -416,6 +423,7 @@ fun AppTopSearchBar(
             val micTap = micTapHolder.value
             if (micTap != null) micTap()
             else if (!whisperService.isModelAvailable()) promptVoiceModelDownload()
+            else com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
         }
     }
 
@@ -435,6 +443,7 @@ fun AppTopSearchBar(
                 )
             }
         } else {
+            com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
             Toast.makeText(context, "Microphone permission required", Toast.LENGTH_SHORT).show()
         }
     }
@@ -2137,12 +2146,14 @@ private fun startVoiceCapture(
     if (com.starception.submission.family.FamilyAudioSession.isActive ||
         ctx.getSystemService(android.media.AudioManager::class.java).mode != android.media.AudioManager.MODE_NORMAL) {
         whisper.cancel(reportEmptyResult = false)
+        com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
         Toast.makeText(ctx, "Finish the call or other voice session before voice search.", Toast.LENGTH_SHORT).show()
         return
     }
     if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED
     ) {
+        com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
         Toast.makeText(ctx, "Microphone permission required", Toast.LENGTH_SHORT).show()
         return
     }
@@ -2151,6 +2162,7 @@ private fun startVoiceCapture(
     // while its five-bar processing ripple is visible.
     if (whisper.isTranscribing.value) {
         if (whisper.cancelTranscription()) {
+            com.starception.submission.ui.search.SearchPrefillBus.cancelVoiceCaptureFeedback()
             Toast.makeText(ctx, "Voice processing cancelled", Toast.LENGTH_SHORT).show()
         }
         return
@@ -2159,6 +2171,7 @@ private fun startVoiceCapture(
     // Second tap while listening = stop now and transcribe what was said
     // (recording also auto-stops on its own after a pause in speech).
     if (whisper.isListening.value) {
+        com.starception.submission.ui.search.SearchPrefillBus.beginVoiceProcessingFeedback()
         whisper.stopListening()
         return
     }
@@ -2168,7 +2181,7 @@ private fun startVoiceCapture(
         return
     }
 
-    com.starception.submission.ui.search.SearchPrefillBus.clearVoiceFeedback()
+    com.starception.submission.ui.search.SearchPrefillBus.beginVoiceCaptureFeedback()
 
     val handleResult: (VoiceSearchService.VoiceSearchResult) -> Unit = { result ->
         when (result) {
@@ -2179,16 +2192,20 @@ private fun startVoiceCapture(
                     val commandFeedback = com.starception.submission.voice.handsfree.executeVoicePlaybackCommand(ctx, text)
                     if (commandFeedback != null) {
                         if (searchView.isShowing) searchView.hide()
-                        Toast.makeText(ctx, commandFeedback, Toast.LENGTH_SHORT).show()
+                        com.starception.submission.ui.search.SearchPrefillBus.showVoiceCommandResult(commandFeedback)
                     } else {
                         // Other speech stays ordinary in-place search; typed queries never auto-execute.
                         if (!searchView.isShowing) searchView.show()
                         searchView.setText(text)
                         searchView.getEditText().setSelection(text.length)
+                        com.starception.submission.ui.search.SearchPrefillBus.showVoiceCommandResult("Voice search ready")
                     }
+                } else {
+                    com.starception.submission.ui.search.SearchPrefillBus.showVoiceRetryPrompt()
                 }
             }
             is VoiceSearchService.VoiceSearchResult.Error -> {
+                com.starception.submission.ui.search.SearchPrefillBus.showVoiceInputError()
                 Toast.makeText(ctx, result.message, Toast.LENGTH_SHORT).show()
             }
             VoiceSearchService.VoiceSearchResult.Cancelled -> {

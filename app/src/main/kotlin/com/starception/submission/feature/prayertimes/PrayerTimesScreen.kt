@@ -580,6 +580,7 @@ fun PrayerTimesScreen(
     downloadProgress: Float = 0f,
     downloadLabel: String = "Downloading content",
     mediaState: com.starception.submission.media.MediaControllerUiState = com.starception.submission.media.MediaControllerUiState(),
+    mediaProgress: kotlinx.coroutines.flow.StateFlow<Float>? = null,
     onMediaAction: (com.starception.submission.media.MediaAction) -> Unit = {},
     isTtsPreparing: Boolean = false,
     onPrayerAlertChanged: (com.starception.submission.feature.prayertimes.wobble.PrayerAlertState) -> Unit = {},
@@ -657,7 +658,7 @@ fun PrayerTimesScreen(
         mutableStateOf<Map<String, PrayerTileWeatherAlert>>(emptyMap())
     }
     var syncWeatherResult by remember { mutableStateOf<String?>(null) }
-    val voiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedback
+    val voiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedbackState
         .collectAsStateWithLifecycle()
 
     LaunchedEffect(syncWeatherResult) {
@@ -2999,15 +3000,14 @@ fun PrayerTimesScreen(
                 onRefresh = { onSetSyncing(true) },
                 isOffline = isOffline,
                 offlineText = offlineText,
-                syncResultText = voiceFeedback,
-                onSyncResultClick = voiceFeedback?.let {
-                    {
-                        com.starception.submission.ui.search.SearchPrefillBus.clearVoiceFeedback()
-                        com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch()
-                    }
-                },
-                onSyncResultDismiss = {
-                    com.starception.submission.ui.search.SearchPrefillBus.clearVoiceFeedback()
+                foregroundFeedback = voiceFeedback.message?.let { message ->
+                    com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback(
+                        text = message,
+                        actionLabel = if (voiceFeedback.canRetry) "Try again" else null,
+                        onAction = if (voiceFeedback.canRetry) {
+                            { com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch() }
+                        } else null,
+                    )
                 },
                 idleContainerColor = Color.Transparent,
                 idleContainerBrush = mainPageBackgroundBrush(),
@@ -3016,6 +3016,7 @@ fun PrayerTimesScreen(
                 isTtsPreparing = isTtsPreparing,
                 mediaBar = com.starception.submission.ui.mediaSyncBarRow(
                     state = mediaState,
+                    playbackProgress = mediaProgress,
                     onAction = onMediaAction,
                     onTitleClick = {
                         val source = mediaState.playback.source

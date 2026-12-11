@@ -206,6 +206,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -258,7 +259,7 @@ import com.starception.submission.core.images.resources.insight_prayer_backgroun
 import com.starception.submission.core.images.resources.insight_prayer_foreground
 import com.starception.submission.core.images.resources.prayer_now_insight_day
 import com.starception.submission.core.images.resources.prayer_now_insight_night
-import com.starception.submission.core.images.resources.insight_qibla_background
+import com.starception.submission.core.images.resources.home_cover_qibla_red_sea
 import com.starception.submission.core.images.resources.insight_qibla_foreground_v2
 import com.starception.submission.core.images.resources.insight_quran_background
 import com.starception.submission.core.images.resources.insight_quran_foreground_v2
@@ -2497,7 +2498,7 @@ internal fun SwipeableBigTiles(
                                 "Open the live compass and 3D globe"
                             },
                             backgroundPainterRes = if (useHomeArtwork) homeCoverArtwork(3, false)
-                                else ImageRes.drawable.insight_qibla_background,
+                                else ImageRes.drawable.home_cover_qibla_red_sea,
                             backgroundBitmap = if (useHomeArtwork) com.starception.submission.core.images.currentHomeArtworkBitmap(3) else null,
                             // The compact scene uses the antique compass as its
                             // subject. Expanded mode supplies a live direction
@@ -5895,7 +5896,7 @@ private fun SalahHadithExpandedStage(
 }
 
 @Composable
-private fun QiblaBearingExpandedStage(
+internal fun QiblaBearingExpandedStage(
     bearing: Int?,
     heading: Float?,
     compactProgress: Float,
@@ -5955,81 +5956,16 @@ private fun QiblaBearingExpandedStage(
         drawContent()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(vertical = 12.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "Direction to Makkah",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = qiblaForeground,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = listOfNotNull(
-                        bearing?.let { "$it°" },
-                        directionSummary,
-                    ).joinToString("  ·  ").ifBlank { "Using your location" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = qiblaForeground.copy(alpha = 0.60f),
-                )
-            }
-            if (heading != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .drawBackdrop(
-                            backdrop = glassBackdrop,
-                            shape = { CircleShape },
-                            effects = {
-                                vibrancy()
-                                lens(
-                                    with(density) { 8.dp.toPx() },
-                                    with(density) { 14.dp.toPx() },
-                                )
-                            },
-                        )
-                        .background(qiblaForeground.copy(alpha = 0.045f))
-                        .padding(horizontal = 9.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .graphicsLayer {
-                                scaleX = 1f + (0.35f * livePulse)
-                                scaleY = 1f + (0.35f * livePulse)
-                            }
-                            .background(qiblaAccent, CircleShape),
-                    )
-                    Text(
-                        text = if (isAligned) "Aligned" else "Live",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                        ),
-                        color = qiblaForeground.copy(alpha = 0.88f),
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
+    QiblaTextStageLayout {
+        QiblaBearingText(bearing, directionSummary)
 
         Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .padding(top = 8.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(vertical = 24.dp)
                 .width(radarWidth)
-                .height(radarHeight),
+                .height(radarHeight)
+                .testTag("qiblaInstrument"),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(
@@ -6379,32 +6315,16 @@ private fun QiblaBearingExpandedStage(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = turnInstruction,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (isAligned) qiblaAccent else qiblaForeground,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = heading?.let { "Phone heading ${animatedHeading.roundToInt()}°" }
-                        ?: "Open the compass for live guidance",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = qiblaForeground.copy(alpha = 0.56f),
-                    maxLines = 1,
-                )
-            }
+        QiblaFooterLayout(guidance = { guidanceModifier ->
+            QiblaGuidanceText(turnInstruction,
+                heading?.let { "Phone heading ${animatedHeading.roundToInt()}°" }
+                    ?: "Open the compass for live guidance",
+                color = if (isAligned) qiblaAccent else qiblaForeground,
+                modifier = guidanceModifier)
+        }, controls = {
             Row(
                 modifier = Modifier
+                    .testTag("qiblaGlobeStatus")
                     .clip(CircleShape)
                     .drawBackdrop(
                         backdrop = glassBackdrop,
@@ -6422,6 +6342,11 @@ private fun QiblaBearingExpandedStage(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (heading != null) {
+                    QiblaLiveStatus(true, isAligned, qiblaAccent)
+                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(14.dp)
+                        .background(qiblaForeground.copy(alpha = .2f)))
+                }
                 Text(
                     text = "3D globe",
                     style = MaterialTheme.typography.labelSmall,
@@ -6435,7 +6360,7 @@ private fun QiblaBearingExpandedStage(
                     modifier = Modifier.size(15.dp),
                 )
             }
-        }
+        })
     }
 }
 
@@ -6560,7 +6485,8 @@ internal fun RecommendationExpandedStage(
                             verticalArrangement = Arrangement.Top,
                         ) {
                             Text(
-                                text = formatInsightHadithText(translatedReading?.text ?: nudge.supportingText?.takeIf(String::isNotBlank) ?: nudge.label),
+                                text = com.starception.submission.core.designsystem.theme.arabicContentText(
+                                    formatInsightHadithText(translatedReading?.text ?: nudge.supportingText?.takeIf(String::isNotBlank) ?: nudge.label)),
                                 modifier = Modifier.fillMaxWidth(),
                                 style = insightReaderBodyStyle(compression),
                                 color = Color.White,
@@ -6609,7 +6535,7 @@ internal fun RecommendationExpandedStage(
                                 maxLines = 1,
                             )
                             Text(
-                                text = groundedNudge.label,
+                                text = com.starception.submission.core.designsystem.theme.arabicContentText(groundedNudge.label),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = (11.5f - compression).sp,
                                     lineHeight = (14f - compression).sp,
@@ -6623,7 +6549,7 @@ internal fun RecommendationExpandedStage(
                                 ?.takeIf(String::isNotBlank)
                                 ?.let { sourceLabel ->
                                     Text(
-                                        text = sourceLabel,
+                                        text = com.starception.submission.core.designsystem.theme.arabicContentText(sourceLabel),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             lineHeight = 16.sp,

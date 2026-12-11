@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starception.submission.feature.prayertimes.wobble.SyncBarRow
 import com.starception.submission.feature.surah.MushafMiniBar
 import com.starception.submission.feature.surah.MushafMiniBarState
@@ -29,6 +30,7 @@ import com.starception.submission.media.MediaAction
 import com.starception.submission.media.MediaControllerUiState
 import com.starception.submission.media.MediaMiniBar
 import com.starception.submission.media.mediaMiniBarHeight
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Android's rows for the shared [PullToSyncContainer][com.starception.submission
@@ -45,11 +47,16 @@ fun mediaSyncBarRow(
     onAction: (MediaAction) -> Unit,
     onTitleClick: () -> Unit,
     isTtsPreparing: Boolean,
+    playbackProgress: StateFlow<Float>? = null,
 ): SyncBarRow {
     val hapticFeedback = LocalHapticFeedback.current
+    // Do not delegate/read this state here: progress should invalidate only
+    // PullToSyncContainer's sweep Canvas, not the page producing this row.
+    val progressState = playbackProgress?.collectAsStateWithLifecycle()
     return SyncBarRow(
         isVisible = state.isVisible,
         minimumHeight = mediaMiniBarHeight(),
+        progressProvider = progressState?.let { progress -> { progress.value } },
         progress = if (state.playback.duration > 0) {
             (state.playback.currentPosition.toFloat() / state.playback.duration.toFloat())
                 .coerceIn(0f, 1f)
