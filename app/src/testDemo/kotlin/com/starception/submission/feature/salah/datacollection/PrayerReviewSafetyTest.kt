@@ -77,6 +77,17 @@ class PrayerReviewSafetyTest {
         assertEquals(row + "\n", file.readText())
     }
 
+    @Test fun unclassifiedWindowsStayUnclassifiedInDraftAndRequireReview() {
+        val file = files.newFile()
+        val row = """{"posture":"NOT_PRAYING","collection_mode":"live","label_source":"unclassified"}"""
+        val segments = listOf(segment(0, 0, SalahPosture.NOT_PRAYING).copy(unclassified = true))
+        writePrayerReview(file, listOf(row), segments, false, 1234)
+        assertEquals("unclassified", JSONObject(file.readText()).getString("label_source"))
+        assertThrows(IllegalArgumentException::class.java) {
+            writePrayerReview(file, listOf(row), segments, true, 1234)
+        }
+    }
+
     @Test fun reviewUiExplainsThatImpossibleLabelsNeedCorrectionAndAcknowledgementIsExplicit() {
         val acknowledged = mutableStateOf(false)
         compose.setContent { MaterialTheme {

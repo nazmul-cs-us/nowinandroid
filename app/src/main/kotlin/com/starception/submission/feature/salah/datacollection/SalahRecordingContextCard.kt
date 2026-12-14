@@ -19,10 +19,10 @@ import com.starception.submission.ml.SalahPocketPlacement
 import com.starception.submission.ml.SalahRecordingContext
 
 @Composable
-internal fun SalahRecordingContextCard(enabled: Boolean = true) {
+internal fun SalahRecordingContextCard(enabled: Boolean = true, forLivePrayer: Boolean = false) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        SalahRecordingContextSection(enabled)
+        SalahRecordingContextSection(enabled, forLivePrayer)
     }
 }
 
@@ -44,7 +44,7 @@ internal fun SalahRecordingTools(enabled: Boolean, postureExpanded: Boolean, onT
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SalahRecordingContextSection(enabled: Boolean) {
+private fun SalahRecordingContextSection(enabled: Boolean, forLivePrayer: Boolean = false) {
     val context = LocalContext.current
     val prefs = remember(context) { context.applicationContext.getSharedPreferences(SalahRecordingContext.PREFERENCES, Context.MODE_PRIVATE) }
     var selection by remember(context) { mutableStateOf(SalahRecordingContext.capture(context)) }
@@ -71,7 +71,8 @@ private fun SalahRecordingContextSection(enabled: Boolean) {
         )
         if (expanded) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("For training recordings only. Automatic prayer detection needs no pocket selection.",
+            Text(if (forLivePrayer) "Select Front trouser pocket to use posture sequence detection."
+                else "For training recordings only. Automatic prayer detection needs no pocket selection.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ExposedDropdownMenuBox(
                 expanded = pocketMenuExpanded && enabled,

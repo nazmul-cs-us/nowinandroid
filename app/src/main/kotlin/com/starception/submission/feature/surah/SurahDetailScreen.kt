@@ -1276,7 +1276,8 @@ fun SurahDetailScreen(
                 is SurahDetailUiState.NeedsDownload -> {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize(),
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         com.starception.submission.download.MissingContentCard(
@@ -3102,7 +3103,7 @@ private fun AlbumPlayerContent(
             Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 16.dp).navigationBarsPadding())
 
         RecitationSyncStatus(recitationSyncMessage, matchedDownload, onEnableMatchedAudio, onCancelMatchedAudio,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(vertical = 16.dp))
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp))
 
         // Draggable scrollbar - matches ForYou tab and other pages
         val thumbScroller = scrollState.rememberDraggableScroller(itemsAvailable = totalItems)

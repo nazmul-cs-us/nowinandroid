@@ -122,7 +122,6 @@ fun MissingAiModelCards(
                     reloadTrigger++
                     onDownloadComplete()
                 },
-                modifier = Modifier,
                 compact = true,
             )
         }

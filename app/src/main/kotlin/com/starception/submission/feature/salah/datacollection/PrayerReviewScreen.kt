@@ -215,7 +215,7 @@ fun PrayerReviewScreen(
                     SegmentSplitControls(state.segments[selectedIndex], state.windowTimestampsMs,
                         onSplit = { viewModel.splitSegment(selectedIndex, it) }, enabled = !state.isSaving)
                     PosturePicker(
-                        currentPosture = state.segments[selectedIndex].posture,
+                        currentPosture = state.segments[selectedIndex].takeUnless { it.unclassified }?.posture,
                         onPostureSelected = { newPosture ->
                             viewModel.changeSegmentPosture(selectedIndex, newPosture)
                         },
@@ -412,6 +412,10 @@ private fun SummaryCard(
                     )
                 }
             }
+            val unclassified = totalSamples - postureCounts.values.sum()
+            if (unclassified > 0) {
+                Text("Unclassified windows · $unclassified", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
@@ -469,6 +473,12 @@ private fun PostureSegmentBox(
         contentAlignment = Alignment.Center,
     ) {
         when {
+            segment.unclassified -> Text(
+                text = "?",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
             flaggedWindows > 0 -> Text(
                 text = "!",
                 style = MaterialTheme.typography.bodySmall,
@@ -670,7 +680,7 @@ private fun DataQualityCard(
 
 @Composable
 private fun PosturePicker(
-    currentPosture: SalahPosture,
+    currentPosture: SalahPosture?,
     onPostureSelected: (SalahPosture) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -727,7 +737,7 @@ private fun PosturePicker(
             }
 
             Text(
-                text = "Current: ${currentPosture.displayName}",
+                text = currentPosture?.let { "Current: ${it.displayName}" } ?: "Unclassified · choose a posture",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )

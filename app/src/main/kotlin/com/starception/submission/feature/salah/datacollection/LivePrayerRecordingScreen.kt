@@ -80,7 +80,11 @@ fun LivePrayerRecordingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SalahModelStatusCard(modelStatus, compact = true)
+            if (state.usesFrontPocketDetector) {
+                Text("Front trouser pocket detection", style = MaterialTheme.typography.labelMedium)
+            } else {
+                SalahModelStatusCard(modelStatus, compact = true)
+            }
             when {
                 // Post-recording state
                 state.recordedFilePath != null -> {
@@ -88,8 +92,6 @@ fun LivePrayerRecordingScreen(
                         filePath = state.recordedFilePath!!,
                         elapsedSeconds = state.elapsedSeconds,
                         sampleCount = state.sampleCount,
-                        rakahCount = state.rakahCount,
-                        targetRakahCount = state.targetRakahCount,
                         onNavigateToReview = onNavigateToReview,
                         onDiscard = {
                             // Delete the file and go back
@@ -146,7 +148,7 @@ private fun PreRecordingContent(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SalahRecordingContextCard()
+            SalahRecordingContextCard(forLivePrayer = true)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -429,7 +431,7 @@ private fun RecordingContent(
     elapsedSeconds: Int,
     sampleCount: Int,
     detectedPosture: com.starception.submission.ml.SalahPosture?,
-    detectedConfidence: Float,
+    detectedConfidence: Float?,
     rakahCount: Int,
     targetRakahCount: Int,
     onStopRecording: () -> Unit,
@@ -596,7 +598,7 @@ private fun RecordingContent(
                     )
                 }
 
-                Row(
+                if (detectedConfidence != null) Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -694,8 +696,6 @@ private fun PostRecordingContent(
     filePath: String,
     elapsedSeconds: Int,
     sampleCount: Int,
-    rakahCount: Int,
-    targetRakahCount: Int,
     onNavigateToReview: (String) -> Unit,
     onDiscard: () -> Unit,
 ) {
@@ -707,62 +707,6 @@ private fun PostRecordingContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(modifier = Modifier.height(24.dp))
-
-        // Success message
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 4.dp,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                ),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                    ),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        FlaticonIcon(
-                            glyph = FlaticonIcons.COMPLETED,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            fontSize = 22.sp,
-                        )
-                    }
-                    Text(
-                        text = "Recording Completed",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-        }
 
         // Recording stats
         Card(
@@ -843,37 +787,6 @@ private fun PostRecordingContent(
                         text = sampleCount.toString(),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Prayer selected:",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "$targetRakahCount rakʿahs",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Rakʿahs detected:",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = rakahCount.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
 

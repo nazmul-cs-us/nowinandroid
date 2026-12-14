@@ -869,7 +869,6 @@ private fun GuidedRecordingCard(
                                 description = "Download the offline voice package for voice-guided salah recording.",
                                 downloadManager = viewModel.assetDownloadManager(),
                                 onDownloadComplete = viewModel::checkTtsAvailability,
-                                modifier = Modifier.padding(horizontal = 0.dp),
                             )
                         }
                     }

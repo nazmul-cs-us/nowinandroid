@@ -228,7 +228,6 @@ fun TwoRakahDuaPanel(
                         description = "Download the offline voice package for spoken prayer-step labels. The recorded dua can still play without it.",
                         downloadManager = downloadManager,
                         onDownloadComplete = onVoiceDownloadComplete,
-                        modifier = Modifier.padding(horizontal = 0.dp),
                     )
                 }
             }

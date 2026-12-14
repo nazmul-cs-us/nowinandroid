@@ -2,11 +2,13 @@ package com.starception.submission.feature.surah
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -77,13 +79,18 @@ class RecitationSyncUiTest {
 
     @Test fun theSharedMissingAssetCardRetainsSizeMobileDataWarningAndDownloadAction() {
         var downloads = 0
-        compose.setContent { MaterialTheme {
+        compose.setContent { MaterialTheme { Box(
+            Modifier.padding(horizontal = 24.dp).width(280.dp).testTag("download-column"),
+        ) {
             com.starception.submission.download.MissingContentCard(
                 resourceName = "Arabic tafsir", description = "Read offline",
                 downloadState = com.starception.submission.download.DownloadCardState.Idle,
                 onDownload = { downloads++ }, categorySize = 1024L * 1024,
                 onCellularData = true, compact = true)
-        } }
+        } } }
+        val column = compose.onNodeWithTag("download-column").getUnclippedBoundsInRoot()
+        val description = compose.onNodeWithText("Read offline").getUnclippedBoundsInRoot()
+        assertEquals((column.left + 16.dp).value, description.left.value, 1f)
         compose.onNodeWithText("You're on mobile data — this download will use your data plan.").assertIsDisplayed()
         compose.onNodeWithText("Download (1.0 MB)").assertIsDisplayed().performClick()
         assertEquals(1, downloads)

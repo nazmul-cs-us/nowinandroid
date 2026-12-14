@@ -144,6 +144,9 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
 
     // Callbacks
     var onSampleRecorded: ((SalahDataSample) -> Unit)? = null
+    internal data class LivePostureEstimate(val posture: SalahPosture, val confidence: Float? = null)
+
+    internal var predictLivePosture: ((SalahDataSample) -> LivePostureEstimate?)? = null
     var onStatsUpdated: ((Map<SalahPosture, Int>, Int) -> Unit)? = null
     var onLivePostureDetected: ((SalahPosture, Float) -> Unit)? = null
 
@@ -574,31 +577,41 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
             gyroMagnitude = gyroMag,
         )
 
+        val mode = collectionMode
+        val prediction = if (mode == CollectionMode.LIVE) predictLivePosture?.invoke(sample) else null
+        val recordedPosture = if (mode == CollectionMode.LIVE) {
+            prediction?.posture ?: SalahPosture.NOT_PRAYING
+        } else {
+            posture
+        }
+
         // Write to JSONL file
         try {
             writer?.apply {
                 val json = sample.toJson().apply {
                     put("schema_version", DATA_SCHEMA_VERSION)
-                    put("collection_mode", collectionMode.jsonValue)
+                    put("collection_mode", mode.jsonValue)
                     recordingContext.appendTo(this)
                     put(
                         "label_source",
-                        when (collectionMode) {
+                        when (mode) {
                             CollectionMode.MANUAL -> "manual_user"
                             CollectionMode.GUIDED -> "guided_instruction"
-                            CollectionMode.LIVE -> "model_prediction"
+                            CollectionMode.LIVE -> if (prediction == null) "unclassified" else "model_prediction"
                         },
                     )
-                    if (collectionMode == CollectionMode.LIVE) {
+                    if (mode == CollectionMode.LIVE) {
+                        put("posture", recordedPosture.name)
                         put("human_reviewed", false)
                         liveTargetRakahCount?.let { put("target_rakah_count", it) }
+                        prediction?.confidence?.let { put("predicted_confidence", it.toDouble()) }
                     }
                 }
                 write(json.toString())
                 newLine()
             }
             totalSamplesWritten++
-            postureCounts[posture] = (postureCounts[posture] ?: 0) + 1
+            postureCounts[recordedPosture] = (postureCounts[recordedPosture] ?: 0) + 1
 
             // Notify callbacks
             onSampleRecorded?.invoke(sample)
@@ -615,7 +628,6 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     /**
      * Start live prayer recording mode.
      * Records continuously without requiring a posture label.
-     * Sets currentPosture to QIYAM as default (will be relabeled later).
      * Creates file named salah_live_{timestamp}_{sessionId}.jsonl
      * Auto-stops after 30 minutes.
      */
@@ -638,7 +650,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         isLiveMode = true
         liveTargetRakahCount = targetRakahCount
         collectionMode = CollectionMode.LIVE
-        currentPosture = SalahPosture.QIYAM // Default posture for live mode
+        currentPosture = SalahPosture.NOT_PRAYING
 
         // Create output directory
         val dataDir = getDataDirectory()

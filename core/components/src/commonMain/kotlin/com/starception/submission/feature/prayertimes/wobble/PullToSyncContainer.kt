@@ -135,6 +135,7 @@ data class SyncBarRow(
 data class SyncBarFeedback(
     val text: String,
     val actionLabel: String? = null,
+    val episodeKey: String = text,
     val onAction: (() -> Unit)? = null,
 )
 
@@ -435,7 +436,7 @@ fun PullToSyncContainer(
         if (isIslamicEvent) add("event:${islamicEventState.eventKey}")
         if (isSilentMode) add("silent")
         if (hasSyncResult) add("result:$syncResultText")
-        if (foregroundFeedback != null) add("feedback:${foregroundFeedback.text}")
+        if (foregroundFeedback != null) add("feedback:${foregroundFeedback.episodeKey}")
     }
     LaunchedEffect(bannerSources) { bannerDismissed = false }
     val dismissBanner: () -> Unit = {

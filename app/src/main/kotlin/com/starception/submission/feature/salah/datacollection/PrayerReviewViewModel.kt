@@ -43,6 +43,7 @@ data class PostureSegment(
     val predictedPosture: SalahPosture,
     val confidence: Float,
     val wasEdited: Boolean = false,
+    val unclassified: Boolean = false,
 )
 
 data class PrayerReviewState(
@@ -107,17 +108,18 @@ class PrayerReviewViewModel @Inject constructor(
                     // Group consecutive samples with same posture into segments
                     val segments = mutableListOf<PostureSegment>()
                     var i = 0
-                    while (i < rawLines.size) {
-                        val json = JSONObject(rawLines[i])
-                        val postureName = json.getString("posture")
-                        val posture = SalahPosture.valueOf(postureName)
+                    while (i < metadata.size) {
+                        val json = metadata[i]
+                        val posture = SalahPosture.valueOf(json.getString("posture"))
+                        val unclassified = json.optString("label_source") == "unclassified"
                         val confidence = json.optDouble("predicted_confidence", 0.5).toFloat()
 
                         val startIdx = i
-                        while (i < rawLines.size) {
-                            val nextJson = JSONObject(rawLines[i])
+                        while (i < metadata.size) {
+                            val nextJson = metadata[i]
                             val nextPosture = SalahPosture.valueOf(nextJson.getString("posture"))
-                            if (nextPosture != posture) break
+                            val nextUnclassified = nextJson.optString("label_source") == "unclassified"
+                            if (nextPosture != posture || nextUnclassified != unclassified) break
                             i++
                         }
 
@@ -128,21 +130,15 @@ class PrayerReviewViewModel @Inject constructor(
                                 posture = posture,
                                 predictedPosture = posture,
                                 confidence = confidence,
+                                unclassified = unclassified,
                             ),
                         )
-                    }
-
-                    // Count postures
-                    val counts = mutableMapOf<SalahPosture, Int>()
-                    for (seg in segments) {
-                        val count = seg.endIndex - seg.startIndex + 1
-                        counts[seg.posture] = (counts[seg.posture] ?: 0) + count
                     }
 
                     _state.value = _state.value.copy(
                         segments = segments,
                         totalSamples = rawLines.size,
-                        postureCounts = counts,
+                        postureCounts = countPostures(segments),
                         targetRakahCount = targets.singleOrNull(),
                         pocketPlacement = metadata.firstOrNull()?.optString("pocket_placement", "unknown") ?: "unknown",
                         participantCode = metadata.firstOrNull()?.optString("participant_id")?.takeIf { it.isNotBlank() && it != "null" },
@@ -236,18 +232,11 @@ class PrayerReviewViewModel @Inject constructor(
 
         val old = segments[segmentIndex]
         labelRevision++
-        segments[segmentIndex] = old.copy(posture = newPosture, wasEdited = true)
-
-        // Recount
-        val counts = mutableMapOf<SalahPosture, Int>()
-        for (seg in segments) {
-            val count = seg.endIndex - seg.startIndex + 1
-            counts[seg.posture] = (counts[seg.posture] ?: 0) + count
-        }
+        segments[segmentIndex] = old.copy(posture = newPosture, wasEdited = true, unclassified = false)
 
         _state.value = _state.value.copy(
             segments = segments,
-            postureCounts = counts,
+            postureCounts = countPostures(segments),
             selectedSegmentIndex = null,
             // Labels changed — the previous model-vs-label comparison is stale.
             analysis = null,
@@ -256,6 +245,10 @@ class PrayerReviewViewModel @Inject constructor(
             saveError = null,
         )
     }
+
+    private fun countPostures(segments: List<PostureSegment>): Map<SalahPosture, Int> =
+        segments.filterNot { it.unclassified }.groupingBy { it.posture }
+            .fold(0) { count, segment -> count + segment.endIndex - segment.startIndex + 1 }
 
     fun splitSegment(segmentIndex: Int, splitAtWindow: Int) {
         if (_state.value.isSaving) return
@@ -276,7 +269,12 @@ class PrayerReviewViewModel @Inject constructor(
     fun saveLabels(confirm: Boolean = true) {
         val snapshot = _state.value
         if (snapshot.isSaving || snapshot.isLoading || snapshot.loadError != null) return
-        val check = assessPrayerReview(snapshot.segments, snapshot.totalSamples, if (confirm) snapshot.targetRakahCount else null)
+        val check = assessPrayerReview(
+            snapshot.segments,
+            snapshot.totalSamples,
+            if (confirm) snapshot.targetRakahCount else null,
+            requireCompleteLabels = confirm,
+        )
         if (!check.canConfirm || (confirm && !snapshot.reviewAcknowledged)) {
             _state.value = snapshot.copy(saveError = check.errors.firstOrNull()
                 ?: "Check the labels against the actual movements before confirming review.")

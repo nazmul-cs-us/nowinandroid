@@ -834,7 +834,7 @@ fun HadithDetailScreen(
                 showTtsModelDownload -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             com.starception.submission.download.MissingContentCard(
@@ -879,7 +879,7 @@ fun HadithDetailScreen(
                 error != null && showDownloadPrompt -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             com.starception.submission.download.MissingContentCard(

@@ -79,7 +79,7 @@ import kotlinx.coroutines.withContext
 /**
  * Reusable composable that shows an inline download prompt when a CDN resource is missing.
  * Displays resource name, size, description, a download button, and progress during download.
- * Calls [onDownloadComplete] when the download finishes so the parent can reload content.
+ * Fills the width provided by the parent. Calls [onDownloadComplete] when the download finishes.
  */
 @Composable
 fun MissingContentCard(
@@ -182,7 +182,6 @@ internal fun MissingContentCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (compact) 20.dp else 24.dp)
             .animateContentSize(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
         shape = RoundedCornerShape(if (compact) 20.dp else 16.dp),
         colors = CardDefaults.cardColors(

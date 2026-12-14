@@ -12,7 +12,12 @@ internal data class PrayerReviewAssessment(val completedCycles: Int, val errors:
 }
 
 /** Structural label check, not a model prediction or proof that a prayer was performed. */
-internal fun assessPrayerReview(segments: List<PostureSegment>, totalSamples: Int, target: Int?): PrayerReviewAssessment {
+internal fun assessPrayerReview(
+    segments: List<PostureSegment>,
+    totalSamples: Int,
+    target: Int?,
+    requireCompleteLabels: Boolean = true,
+): PrayerReviewAssessment {
     val errors = mutableListOf<String>()
     val warnings = mutableListOf<String>()
     var expected = 0
@@ -24,6 +29,9 @@ internal fun assessPrayerReview(segments: List<PostureSegment>, totalSamples: In
         expected = segment.endIndex + 1
     }
     if (totalSamples <= 0 || segments.isEmpty() || expected != totalSamples) errors += "The timeline doesn't cover the complete recording."
+    if (requireCompleteLabels && segments.any { it.unclassified }) {
+        errors += "Assign a posture to each unclassified segment before confirming."
+    }
     if (segments.any { it.endIndex - it.startIndex + 1 < 20 })
         warnings += "Some labels are shorter than the model's 2-second input. Keep true movement timings; don't stretch labels to fill it."
     if (target == null) return PrayerReviewAssessment(0, errors.distinct(), warnings)
@@ -38,7 +46,9 @@ internal fun assessPrayerReview(segments: List<PostureSegment>, totalSamples: In
 /** Atomic updates preserve sensors/context and leave the original intact after a failed save. */
 internal fun writePrayerReview(file: File, rawLines: List<String>, segments: List<PostureSegment>,
     verified: Boolean, reviewedAt: Long, beforeCommit: () -> Unit = {}) {
-    require(assessPrayerReview(segments, rawLines.size, null).canConfirm) { "Timeline gaps/overlaps cannot be saved" }
+    require(assessPrayerReview(segments, rawLines.size, null, requireCompleteLabels = false).canConfirm) {
+        "Timeline gaps/overlaps cannot be saved"
+    }
     val rows = rawLines.map(::JSONObject) // Parse before opening a write transaction.
     if (verified) {
         val targets = rows.mapNotNull { it.optInt("target_rakah_count", 0).takeIf { count -> count in 2..4 } }.distinct()
@@ -58,7 +68,11 @@ internal fun writePrayerReview(file: File, rawLines: List<String>, segments: Lis
             row.put("schema_version", 2)
             row.put("human_reviewed", verified)
             row.put("review_status", if (verified) "confirmed" else "draft")
-            row.put("label_source", if (verified) "human_reviewed" else "review_draft")
+            row.put("label_source", when {
+                verified -> "human_reviewed"
+                segment.unclassified -> "unclassified"
+                else -> "review_draft"
+            })
             if (verified) row.put("reviewed_at", reviewedAt) else row.remove("reviewed_at")
             if (legacy) row.put("collection_mode", "live")
             if (segment.wasEdited) {

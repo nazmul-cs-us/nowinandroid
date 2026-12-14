@@ -20,8 +20,12 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.starception.submission.ml.FrontPocketSalahDetector
+import com.starception.submission.ml.SalahDataSample
 import com.starception.submission.ml.SalahDetectionEngine
+import com.starception.submission.ml.SalahPocketPlacement
 import com.starception.submission.ml.SalahPosture
+import com.starception.submission.ml.SalahRecordingContext
 import com.starception.submission.ml.SalahSequenceValidator
 import com.starception.submission.sensor.SalahDataCollectionService
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,9 +45,11 @@ data class LiveRecordingState(
     val elapsedSeconds: Int = 0,
     val sampleCount: Int = 0,
     val detectedPosture: SalahPosture? = null,
-    val detectedConfidence: Float = 0f,
+    val detectedConfidence: Float? = null,
+    val prayerDetected: Boolean = false,
     val rakahCount: Int = 0,
     val recordedFilePath: String? = null,
+    val usesFrontPocketDetector: Boolean = false,
 )
 
 @HiltViewModel
@@ -59,6 +65,7 @@ class LivePrayerRecordingViewModel @Inject constructor(
     val state: StateFlow<LiveRecordingState> = _state.asStateFlow()
 
     private val collectionService = SalahDataCollectionService(context)
+    @Volatile
     private var detectionEngine: SalahDetectionEngine? = null
     private val sequenceValidator = SalahSequenceValidator()
     private var timerJob: kotlinx.coroutines.Job? = null
@@ -72,64 +79,41 @@ class LivePrayerRecordingViewModel @Inject constructor(
         if (_state.value.isRecording) return
 
         val targetRakahCount = _state.value.targetRakahCount
+        val frontPocketDetector = if (SalahRecordingContext.capture(context).pocket == SalahPocketPlacement.FRONT_TROUSER) {
+            FrontPocketSalahDetector(targetRakahCount)
+        } else {
+            null
+        }
+        sequenceValidator.reset()
         Log.i(TAG, "Starting $targetRakahCount rak'ah live prayer recording...")
 
-        // Initialize ML detection engine for real-time predictions. The engine
-        // constructor loads the TFLite model + normalization JSON from assets,
-        // which is far too heavy for the Main thread (this runs on a button
-        // press), so it is built off-thread and attached as soon as ready.
-        // Samples arriving before it is ready are simply counted, matching the
-        // existing "engine unavailable" behavior.
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val engine = SalahDetectionEngine(context)
-                if (_state.value.isRecording) {
-                    detectionEngine = engine
+        val estimate = fun(sample: SalahDataSample): SalahDataCollectionService.LivePostureEstimate? {
+            return try {
+                val result = if (frontPocketDetector != null) {
+                    frontPocketDetector.detect(sample)?.let { SalahDataCollectionService.LivePostureEstimate(it) }
                 } else {
-                    engine.close() // recording stopped before initialization finished
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to initialize ML engine, recording without predictions", e)
-            }
-        }
-
-        // Set up callbacks for real-time ML predictions
-        collectionService.onSampleRecorded = { sample ->
-            try {
-                val engine = detectionEngine
-                val result = engine?.addSampleAndClassify(sample)
-                if (result != null) {
-                    // Feed to sequence validator for rak'ah counting AND to label the
-                    // NEXT recorded window with the debounced posture — without this,
-                    // every sample in a live recording keeps the service's fixed
-                    // startup default (QIYAM) forever, so the saved file mislabels
-                    // everything except however long the person happened to stand.
-                    // confirmedPosture is the validator's last accepted stable posture
-                    // (filtered for noise/invalid transitions), not the raw per-window
-                    // guess, so a single noisy window can't flip the label. The
-                    // one-window (~100ms) lag between detection and the write it
-                    // labels is negligible against how long a posture is held.
-                    val validation = sequenceValidator.processDetection(
-                        result.posture,
-                        result.confidence,
-                        System.currentTimeMillis(),
-                    )
-                    validation.confirmedPosture?.let { collectionService.currentPosture = it }
-                    _state.update {
-                        it.copy(
-                            detectedPosture = result.posture,
-                            detectedConfidence = result.confidence,
-                            sampleCount = it.sampleCount + 1,
-                            rakahCount = sequenceValidator.completedRakahs,
-                        )
+                    detectionEngine?.addSampleAndClassify(sample)?.let {
+                        sequenceValidator.processDetection(it.posture, it.confidence, sample.timestamp)
+                        SalahDataCollectionService.LivePostureEstimate(it.posture, it.confidence)
                     }
-                } else {
-                    _state.update { it.copy(sampleCount = it.sampleCount + 1) }
                 }
+                _state.update {
+                    it.copy(
+                        detectedPosture = result?.posture,
+                        detectedConfidence = result?.confidence,
+                        prayerDetected = it.prayerDetected ||
+                            (frontPocketDetector?.hasDetectedPrayer ?: sequenceValidator.isPrayerConfirmed),
+                        sampleCount = it.sampleCount + 1,
+                        rakahCount = frontPocketDetector?.completedRakahs ?: sequenceValidator.completedRakahs,
+                    )
+                }
+                result
             } catch (e: Exception) {
                 Log.e(TAG, "Error in real-time ML prediction", e)
+                null
             }
         }
+        collectionService.predictLivePosture = estimate
 
         // Keep UI state in sync when the service auto-stops at the 30-minute limit;
         // without this the screen stays in "recording" and the review step is lost.
@@ -141,12 +125,27 @@ class LivePrayerRecordingViewModel @Inject constructor(
             detectionEngine = null
         }
 
-        collectionService.startLivePrayerRecording(targetRakahCount)
         _state.value = LiveRecordingState(
             isRecording = true,
             targetRakahCount = targetRakahCount,
+            usesFrontPocketDetector = frontPocketDetector != null,
         )
-        sequenceValidator.reset()
+        collectionService.startLivePrayerRecording(targetRakahCount)
+
+        if (frontPocketDetector == null) {
+            viewModelScope.launch(Dispatchers.Default) {
+                try {
+                    val engine = SalahDetectionEngine(context)
+                    if (_state.value.isRecording && collectionService.predictLivePosture === estimate) {
+                        detectionEngine = engine
+                    } else {
+                        engine.close()
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to initialize ML engine, recording without predictions", e)
+                }
+            }
+        }
 
         // Start elapsed time counter
         timerJob = viewModelScope.launch {

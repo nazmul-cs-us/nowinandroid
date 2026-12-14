@@ -74,6 +74,7 @@ internal fun MissingBengaliVoiceCard() {
                     category = MissingBengaliVoice.category,
                     description = "${MissingBengaliVoice.licenseWarning} Download once for offline Bengali Tafsir narration.",
                     downloadManager = manager,
+                    modifier = Modifier.padding(horizontal = 24.dp),
                     onDownloadComplete = {
                         if (isTtsVoiceModelAvailable(context, TtsVoice.MMS_BENGALI)) {
                             MissingBengaliVoice.requested.value = false

@@ -986,7 +986,7 @@ fun AppTopSearchBar(
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     MissingContentCard(

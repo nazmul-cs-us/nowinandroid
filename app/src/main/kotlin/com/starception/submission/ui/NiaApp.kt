@@ -192,6 +192,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.currentBackStackEntryAsState
 import com.starception.submission.MainActivityViewModel
 import com.starception.submission.R
 import com.starception.submission.auth.AuthUiState
@@ -212,6 +213,9 @@ import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
 import com.starception.submission.feature.prayertimes.wobble.PullToSyncContainer
+import com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback
+import com.starception.submission.feature.salah.datacollection.LivePrayerRecordingViewModel
+import com.starception.submission.feature.salah.datacollection.SalahLiveRecordingRoute
 import com.starception.submission.media.MediaControllerUiState
 import com.starception.submission.navigation.NiaNavHost
 import com.starception.submission.settings.components.appGuideAnchor
@@ -228,6 +232,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -563,7 +568,7 @@ private fun NiaFloatingBottomBar(
                                 }
                             ) showMissingAiModels = false
                         },
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
                     )
                 }
                 Text("Download once, then use these features offline.",
@@ -2521,6 +2526,28 @@ private fun NiaMainContent(
         val rawVoiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedbackState
             .collectAsStateWithLifecycle()
         val appLevelVoiceFeedback = if (isOnHome) null else rawVoiceFeedback
+        val currentEntry by appState.navController.currentBackStackEntryAsState()
+        val prayerResult = currentEntry
+            ?.takeIf { it.destination.hasRoute<SalahLiveRecordingRoute>() }
+            ?.let { entry ->
+                val recordingViewModel: LivePrayerRecordingViewModel = hiltViewModel(entry)
+                val feedback by remember(recordingViewModel) {
+                    recordingViewModel.state.map { recording ->
+                        when {
+                            recording.recordedFilePath != null -> SyncBarFeedback(
+                                text = "${recording.rakahCount} of ${recording.targetRakahCount} rakʿahs detected",
+                                episodeKey = "prayer-result",
+                            )
+                            recording.isRecording && recording.prayerDetected -> SyncBarFeedback(
+                                text = "Prayer detected · ${recording.rakahCount} of ${recording.targetRakahCount} rakʿahs",
+                                episodeKey = "prayer-in-progress",
+                            )
+                            else -> null
+                        }
+                    }
+                }.collectAsStateWithLifecycle(initialValue = null)
+                feedback
+            }
         PullToSyncContainer(
             // Suppress the outer visual on Home (the inner container in
             // PrayerTimesScreen renders it there). When the user navigates away
@@ -2528,8 +2555,8 @@ private fun NiaMainContent(
             // still-true VM state, so the banner persists across the transition.
             isRefreshing = if (isOnHome) false else isRefreshing,
             onRefresh = { mainViewModel?.setSyncing(true) },
-            foregroundFeedback = appLevelVoiceFeedback?.message?.let { message ->
-                com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback(
+            foregroundFeedback = prayerResult ?: appLevelVoiceFeedback?.message?.let { message ->
+                SyncBarFeedback(
                     text = message,
                     actionLabel = if (rawVoiceFeedback.canRetry) "Try again" else null,
                     onAction = if (rawVoiceFeedback.canRetry) {
