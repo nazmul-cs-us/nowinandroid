@@ -522,10 +522,6 @@ internal fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
     val hapticFeedback = LocalHapticFeedback.current
 
     Card(
-        onClick = {
-            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onNavigateToLiveRecording()
-        },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

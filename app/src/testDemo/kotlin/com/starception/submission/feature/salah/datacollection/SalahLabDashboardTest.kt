@@ -42,7 +42,7 @@ class SalahLabDashboardTest {
         }
         compose.onNodeWithText("Record a full prayer").assertIsDisplayed()
         compose.onNodeWithText("Set up recording").assertIsDisplayed().performClick()
-        assertEquals(1, setups)
+        compose.runOnIdle { assertEquals(1, setups) }
     }
 
     @Test fun reviewActionOpensLibraryAndKeepsSimulationsOutOfRealCounts() {
