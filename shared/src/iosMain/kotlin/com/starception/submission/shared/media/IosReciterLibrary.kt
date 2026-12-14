@@ -27,13 +27,15 @@ object IosReciterLibrary : ReciterLibrary {
         }
     override suspend fun catalog(): List<QuranReciterSource> = loadCatalog(false)
     override suspend fun refreshCatalog(): List<QuranReciterSource> = loadCatalog(true)
+    override suspend fun timingCoverage(): Map<Int, Set<Int>>? = IosQdcMatches.coverage()
     override suspend fun download(source: QuranReciterSource, onCompleted: (Int, Int) -> Unit) {
         val expected = source.availableSurahs.size
         val completed = withContext(Dispatchers.Default) {
             IosReciterAudioStore.downloadAll(source, onCompleted)
         }
         check(completed == expected) {
-            "Download interrupted. Retry to download the remaining surahs."
+            if (source.qdcRecordingId != null) "Saved $completed matching Surahs. Verified audio/timing pairs are unavailable for some remaining Surahs."
+            else "Download interrupted. Retry to download the remaining surahs."
         }
     }
     override suspend fun offline(catalog: List<QuranReciterSource>): List<QuranReciterSource> = withContext(Dispatchers.Default) {

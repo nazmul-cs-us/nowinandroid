@@ -59,7 +59,9 @@ internal fun HomeReadingRecommendations(
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
     showModelDownload: Boolean = false,
-    modifier: Modifier = Modifier, onOpen: (DeenlyKnowledgeCard) -> Unit,
+    modifier: Modifier = Modifier,
+    onReadingExpandedChange: (Boolean) -> Unit = {},
+    onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
     var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
     val visibleCards = remember(cards, dismissed) { cards.filterNot { it.target in dismissed } }
@@ -68,6 +70,11 @@ internal fun HomeReadingRecommendations(
     val quranLanguage = remember { SharedContentStore() }.quranTranslationLanguage().ifBlank { "ar" }
     val ink = MaterialTheme.colorScheme.onBackground
     var expandedReading by remember(page) { mutableStateOf<DeenlyKnowledgeTarget?>(null) }
+    var previewedReading by remember(page) { mutableStateOf<DeenlyKnowledgeTarget?>(null) }
+    androidx.compose.runtime.LaunchedEffect(expandedReading, previewedReading) {
+        onReadingExpandedChange(expandedReading != null || previewedReading != null)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onReadingExpandedChange(false) } }
     Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
         HorizontalDivider(color = ink.copy(alpha = .16f))
         Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
@@ -121,6 +128,9 @@ internal fun HomeReadingRecommendations(
                 }
                 AnimatedVisibility(visibleState = visibility, enter = readingCardEnter) {
                     FurtherReadingListItem(
+                        onPreviewVisibleChange = { open ->
+                            if (open) previewedReading = card.target else if (previewedReading == card.target) previewedReading = null
+                        },
                         title = readingPreview.title,
                         source = source,
                         details = hadithRecord?.let { "Record #$it" } ?: reference,

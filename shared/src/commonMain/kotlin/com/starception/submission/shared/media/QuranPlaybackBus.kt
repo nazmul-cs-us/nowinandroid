@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,10 @@ object QuranPlaybackBus {
         val reciterName: String? = null,
         /** Separate from recitation identity so Quran play buttons never toggle tafsir. */
         val tafsirSurahNumber: Int? = null,
+        val recitingAyah: Int? = null,
+        val timingReciterId: Int? = null,
+        val timingRecordingId: Long? = null,
+        val trackGeneration: Long = 0,
     ) {
         val readerSurahNumber get() = surahNumber ?: tafsirSurahNumber
         val albumTitle get() = when {
@@ -63,11 +68,14 @@ object QuranPlaybackBus {
     private const val POLL_MILLIS = 500L
     private const val END_EPSILON_SECONDS = 1.5f
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // The playback owner and UIKit-backed player are controlled on Main. Keeping
+    // polling there also prevents an old ticker from stopping a newly bound track.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<PlaybackState?>(null)
     private var ticker: Job? = null
     private var activePlayer: QuranAudioPlayer? = null
     private var activeUrl: String? = null
+    private val generation = MutableStateFlow(0L)
     private val speechScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tafsirObserver: Job? = null
     private var tafsirEntry: com.starception.submission.feature.quran.SurahTafsirPlaybackOwner.Entry? = null
@@ -154,6 +162,7 @@ object QuranPlaybackBus {
 
     /** Clears the row — explicit stops and natural end-of-track. */
     fun clear() {
+        generation.update { it + 1 }
         tafsirObserver?.cancel(); tafsirObserver = null
         val previousTafsir = tafsirEntry
         tafsirEntry = null
@@ -175,8 +184,14 @@ object QuranPlaybackBus {
         reciterName: String? = null,
     ) {
         clear()
+        val token = generation.value
         activePlayer = player
         activeUrl = url
+        val timing = surahNumber?.let { number ->
+            com.starception.submission.shared.audio.QuranTimingRegistry.get(url)?.takeIf {
+                it.surah == number && it.matchesDuration((player.durationSeconds() * 1000).toLong())
+            }
+        }
         _state.value = PlaybackState(
             surahNumber = surahNumber,
             title = fallbackTitle,
@@ -185,16 +200,21 @@ object QuranPlaybackBus {
             playing = true,
             positionSeconds = 0f,
             durationSeconds = player.durationSeconds(),
+            timingReciterId = timing?.reciter,
+            timingRecordingId = timing?.recording,
+            recitingAyah = timing?.ayahAt(0), trackGeneration = token,
         )
         ticker?.cancel()
         ticker = scope.launch {
             while (isActive) {
                 delay(POLL_MILLIS)
-                val boundPlayer = activePlayer ?: return@launch
+                if (generation.value != token) return@launch
+                val boundPlayer = player
                 val playing = boundPlayer.isPlaying()
                 val position = boundPlayer.positionSeconds()
                 val duration = boundPlayer.durationSeconds()
                 val current = _state.value ?: return@launch
+                if (current.trackGeneration != token || generation.value != token) return@launch
                 // A finished track reports paused with the playhead at the
                 // end; a user pause reports paused mid-track and keeps the row
                 // until an explicit stop clears it.
@@ -205,11 +225,12 @@ object QuranPlaybackBus {
                     clear()
                     return@launch
                 }
-                _state.value = current.copy(
+                _state.compareAndSet(current, current.copy(
                     playing = playing,
                     positionSeconds = position,
                     durationSeconds = duration,
-                )
+                    recitingAyah = timing?.takeIf { it.matchesDuration((duration * 1000).toLong()) }?.ayahAt((position * 1000).toLong()),
+                ))
             }
         }
     }

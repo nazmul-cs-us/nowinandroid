@@ -18,13 +18,20 @@ data class QuranReciterSource(
     val baseUrl: String,
     val availableSurahs: Set<Int>,
     val riwaya: String = "",
+    val audioUrls: Map<Int, String> = emptyMap(),
 ) {
+    val qdcRecordingId: Int? get() = Regex("qdc-([1-9][0-9]*)").matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
     fun urlForSurah(surah: Int): String? {
         if (surah !in 1..114 || surah !in availableSurahs) return null
+        if (qdcRecordingId != null) return audioUrls[surah]?.takeIf(::trustedQdcAudioUrl)
         if (!baseUrl.startsWith("https://")) return null
         return baseUrl.trimEnd('/') + "/" + surah.toString().padStart(3, '0') + ".mp3"
     }
 }
+
+internal fun trustedQdcAudioUrl(url: String): Boolean = url.startsWith("https://download.quranicaudio.com/") &&
+    url.substringBefore('?').endsWith(".mp3") && url.none { it.isWhitespace() || it == '#' } &&
+    url.substringAfter("https://download.quranicaudio.com/").split('/').none { it == ".." || it == "." }
 
 class QuranReciterPreferences(
     private val store: KeyValueStore = platformKeyValueStore(),

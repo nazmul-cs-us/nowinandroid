@@ -179,6 +179,7 @@ import com.starception.submission.shared.content.CONTEXTUAL_DUA_CHAPTER_IDS
 import com.starception.submission.shared.content.ContextualRecommendation
 import com.starception.submission.shared.content.SharedContentStore
 import com.starception.submission.shared.content.contextualRecommendation
+import com.starception.submission.shared.content.interestRoutine
 import com.starception.submission.shared.content.createSharedFortressRepository
 import com.starception.submission.shared.hadith.createSharedHadithRepository
 import com.starception.submission.shared.ml.DeenlyKnowledgeRuntime
@@ -196,6 +197,8 @@ import com.starception.submission.shared.salah.FARD_PRAYERS
 import com.starception.submission.shared.salah.SalahProgress
 import io.github.alexzhirkevich.cupertino.CupertinoSurface
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -234,6 +237,7 @@ fun InsightPager(
     onOpenQibla: () -> Unit = {},
     onOpenRecommendation: () -> Unit = {},
     onOpenFortressChapter: (Int) -> Unit = {},
+    onOpenFortressInvocation: (Int, Int) -> Unit = { chapter, _ -> onOpenFortressChapter(chapter) },
     onOpenBukhariBook: (Int) -> Unit = {},
     onOpenBukhariHadith: (Int) -> Unit = {},
     onOpenHadithSource: (String, Int) -> Unit = { _, _ -> },
@@ -381,6 +385,7 @@ fun InsightPager(
         ?.let { "${day.displayPrayerName(it)} in ${day.countdown}" }
         .orEmpty()
     val readingSurah = remember(today) { dailyReading(today) }
+    val todayReadingState = remember(readingSurah.number) { TodayReadingState() }
     val readingPlayback = rememberReadingTilePlayback(quranPlayer, readingSurah.number) {
         onOpenQuran(readingSurah.number)
     }
@@ -408,21 +413,28 @@ fun InsightPager(
         fortressTitles = titles
         fortressLoaded = true
     }
-    val currentHour = remember(today) {
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
-    }
-    val recommendation = remember(today, currentHour, fortressInvocations, fortressTitles) {
+    val currentHour = day.nowMinute / 60
+    val liveRoutine = day.interestRoutine()
+    var heldRoutine by remember { mutableStateOf(liveRoutine) }
+    LaunchedEffect(liveRoutine, expandedLogicalPage) { if (expandedLogicalPage == null) heldRoutine = liveRoutine }
+    val recommendation = remember(today, currentHour, fortressInvocations, fortressTitles, heldRoutine) {
         contextualRecommendation(
             date = today,
             hour = currentHour,
             fortressInvocationsByChapter = fortressInvocations,
             chapterTitles = fortressTitles,
+            preferredRoutine = heldRoutine,
         )
     }
-    val knowledgeKey = "$today|${SharedContentStore().quranTranslationLanguage()}|${DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()}"
+    val downloadProgress by DeenlyKnowledgeRuntime.downloadProgress.collectAsState()
+    val downloadCompleted by DeenlyKnowledgeRuntime.downloadCompleted.collectAsState()
+    val knowledgeAvailable by androidx.compose.runtime.produceState(false, today, downloadCompleted) {
+        value = withContext(Dispatchers.Default) { DeenlyKnowledgeRuntime.isKnowledgeModelAvailable() }
+    }
+    val knowledgeKey = "$today|interests-v1:${heldRoutine?.name ?: "DAYTIME"}|${SharedContentStore().quranTranslationLanguage()}|$knowledgeAvailable"
     var modelCard by remember(knowledgeKey) { mutableStateOf(PreparedKnowledgeReadings.readings.peek(knowledgeKey)) }
     val prayerReadingName = day.currentPrayer ?: day.nextPrayer ?: salah.nextUnprayed
-    val prayerReadingKey = "$today|$prayerReadingName|${DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()}"
+    val prayerReadingKey = "$today|$prayerReadingName|$knowledgeAvailable"
     LaunchedEffect(prayerReadingKey, DeenlyKnowledgeRuntime.downloadCompleted.collectAsState().value) {
         com.starception.submission.shared.hadith.PreparedPrayerReadings.readings.warm(prayerReadingKey) { variation ->
             com.starception.submission.shared.hadith.recommendPrayerHadith(prayerReadingName, today, variation)
@@ -431,15 +443,13 @@ fun InsightPager(
     var modelLoading by remember(today) { mutableStateOf(false) }
     var modelMissing by remember(today) { mutableStateOf(false) }
     var modelGenerationKey by remember(today) { mutableStateOf<String?>(null) }
-    val downloadProgress by DeenlyKnowledgeRuntime.downloadProgress.collectAsState()
-    val downloadCompleted by DeenlyKnowledgeRuntime.downloadCompleted.collectAsState()
     LaunchedEffect(knowledgeKey, recommendation, downloadCompleted, fortressLoaded) {
         if (!fortressLoaded) return@LaunchedEffect
         val generationKey = "$knowledgeKey|expanded-knowledge|$downloadCompleted"
         if (modelGenerationKey == generationKey) return@LaunchedEffect
         modelGenerationKey = generationKey
         modelMissing = false
-        if (!DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()) {
+        if (!knowledgeAvailable) {
             modelLoading = false
             modelMissing = true
             return@LaunchedEffect
@@ -456,6 +466,7 @@ fun InsightPager(
                         appSituation = recommendation.supportingText,
                         fortressInvocations = fortressInvocations,
                         variation = variation,
+                        preferredRoutine = heldRoutine,
                     )
                 }
             }.getOrNull()
@@ -468,7 +479,7 @@ fun InsightPager(
     val openModelCard: (DeenlyKnowledgeCard) -> Unit = { card ->
         when (val target = card.target) {
             is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-            is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+            is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
             is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
             is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
         }
@@ -934,7 +945,8 @@ fun InsightPager(
                                 onClick = readingPlayback.openSurah,
                                 content = {
                                     if (isExpanded) {
-                                        ExpandedReadingPreview(
+                                         ExpandedReadingPreview(
+                                             readingState = todayReadingState,
                                             onPreferredHeightChange = { stageHeightHints[2] = it },
                                             surahNumber = surah.number,
                                             surahName = surah.nameEnglish,
@@ -1096,6 +1108,10 @@ fun InsightPager(
                                                 onPreferredHeightChange = { stageHeightHints[4] = it },
                                                 onOpen = { modelCard?.let(openModelCard) },
                                             )
+                                            modelMissing && heldRoutine != null && recommendation.target is ContextualRecommendation.Target.FortressDua -> ExpandedSuggestion(
+                                                title = recommendation.title, supportingText = recommendation.supportingText,
+                                                footerText = recommendation.footerText,
+                                            )
                                             modelMissing -> MissingModelDownloadCard(
                                                 downloading = downloadProgress != null,
                                                 downloadFraction = downloadProgress ?: 0f,
@@ -1121,7 +1137,7 @@ fun InsightPager(
                                         when (val target = recommendation.target) {
                                             is ContextualRecommendation.Target.Surah -> onOpenQuran(target.number)
                                             is ContextualRecommendation.Target.FortressDua ->
-                                                onOpenFortressChapter(target.chapterId)
+                                                onOpenFortressInvocation(target.chapterId, target.position)
                                             is ContextualRecommendation.Target.Bukhari ->
                                                 onOpenBukhariBook(target.bookId)
                                             is ContextualRecommendation.Target.Shamayel ->
@@ -1347,6 +1363,7 @@ private fun Int.toArabicIndic(): String = toString().map { digit ->
 /** Android-parity Quran rendering used only by an enlarged reading tile. */
 @Composable
 private fun ExpandedReadingPreview(
+    readingState: TodayReadingState,
     surahNumber: Int,
     surahName: String,
     isPlaying: Boolean,
@@ -1368,38 +1385,40 @@ private fun ExpandedReadingPreview(
     }
     val repository = remember { createQuranVerseRepository() }
     val tajweedRepository = remember { createSharedTajweedRepository() }
-    var verses by remember(surahNumber) { mutableStateOf<List<QuranVerse>>(emptyList()) }
-    var tajweedAnnotations by remember(surahNumber) {
-        mutableStateOf<Map<Int, List<SharedTajweedAnnotation>>>(emptyMap())
-    }
-    var loading by remember(surahNumber, translationLanguage) { mutableStateOf(true) }
+    val readingKey = TodayReadingKey(surahNumber, translationLanguage, showTajweed)
+    val prepared = readingState.content?.takeIf { it.key == readingKey }
+    val verses = prepared?.verses.orEmpty()
+    val tajweedAnnotations = prepared?.annotations.orEmpty()
+    var loading by remember(readingKey) { mutableStateOf(prepared == null) }
     var loadFailed by remember(surahNumber, translationLanguage) { mutableStateOf(false) }
     var loadAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(surahNumber, translationLanguage, loadAttempt) {
-        loading = true
+    LaunchedEffect(readingState, readingKey, loadAttempt) {
+        loading = prepared == null
         loadFailed = false
-        verses = emptyList()
-        val result = runCatching {
-            repository.getVersesBySurah(surahNumber, translationLanguage)
-        }
-        verses = result.getOrDefault(emptyList())
-        loadFailed = result.isFailure || verses.isEmpty()
-        loading = false
-    }
-    LaunchedEffect(surahNumber, showTajweed) {
-        tajweedAnnotations = if (showTajweed) {
-            runCatching { tajweedRepository.annotationsForSurah(surahNumber) }
-                .getOrNull()
-                .orEmpty()
-        } else {
-            emptyMap()
+        try {
+            readingState.prepare(readingKey) {
+                withContext(Dispatchers.Default) {
+                    val loaded = repository.getVersesBySurah(surahNumber, translationLanguage)
+                    val annotations = if (showTajweed) try { tajweedRepository.annotationsForSurah(surahNumber) }
+                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (_: Exception) { emptyMap() } else emptyMap()
+                    TodayReadingContent(readingKey, loaded, annotations.orEmpty())
+                }
+            }
+            loadFailed = readingState.content?.verses.isNullOrEmpty()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            loadFailed = true
+        } finally {
+            loading = false
         }
     }
 
     // The bismillah breathes with a slow glow instead of a hard shimmer, so
     // the stage stays calm under the card's own ambient motion (Android's
     // QuranReadingExpandedStage).
-    val bismillahGlow by androidx.compose.animation.core.rememberInfiniteTransition(
+    val bismillahGlow = if (loading) androidx.compose.animation.core.rememberInfiniteTransition(
         label = "quranStageGlow",
     ).animateFloat(
         initialValue = 0f,
@@ -1409,7 +1428,7 @@ private fun ExpandedReadingPreview(
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
         ),
         label = "quranStageGlowPhase",
-    )
+    ).value else 1f
 
     // The Mushaf below owns the reading scale. Size only the loading-state
     // Bismillah against the tile width here.
@@ -1517,6 +1536,7 @@ private fun ExpandedReadingPreview(
                     textAlignment = textAlignment,
                     tajweedAnnotations = tajweedAnnotations,
                     modifier = Modifier.fillMaxWidth().weight(1f),
+                    readingState = readingState,
                 )
             }
         }
@@ -2219,7 +2239,7 @@ internal sealed interface DeenlyKnowledgeTarget {
     @kotlinx.serialization.Serializable
     data class Surah(val number: Int) : DeenlyKnowledgeTarget
     @kotlinx.serialization.Serializable
-    data class FortressDua(val chapterId: Int) : DeenlyKnowledgeTarget
+    data class FortressDua(val chapterId: Int, val position: Int? = null, val invocationId: Int? = null) : DeenlyKnowledgeTarget
     @kotlinx.serialization.Serializable
     data class BukhariHadith(val hadithId: Int) : DeenlyKnowledgeTarget
     @kotlinx.serialization.Serializable
@@ -2232,6 +2252,7 @@ private data class DeenlyInsightSource(
     val topic: String,
     val text: String,
     val target: DeenlyKnowledgeTarget,
+    val interestRoutine: com.starception.submission.shared.content.InterestRoutine? = null,
 )
 
 internal fun expandedKnowledgeSourceIndex(date: LocalDate, sourceCount: Int): Int {
@@ -2246,6 +2267,7 @@ internal data class DeenlyKnowledgeCard(
     val sourceText: String,
     val reference: String,
     val target: DeenlyKnowledgeTarget,
+    val interestRoutine: com.starception.submission.shared.content.InterestRoutine? = null,
 )
 
 private object PreparedKnowledgeReadings {
@@ -2256,23 +2278,27 @@ private object PreparedKnowledgeReadings {
             encode = { card: DeenlyKnowledgeCard ->
                 val target = when (val target = card.target) {
                     is DeenlyKnowledgeTarget.Surah -> listOf("quran", target.number.toString())
-                    is DeenlyKnowledgeTarget.FortressDua -> listOf("dua", target.chapterId.toString())
+                    is DeenlyKnowledgeTarget.FortressDua -> listOf("dua", target.chapterId.toString(),
+                        target.position?.toString().orEmpty(), target.invocationId?.toString().orEmpty())
                     is DeenlyKnowledgeTarget.BukhariHadith -> listOf("hadith", target.hadithId.toString())
                     is DeenlyKnowledgeTarget.ShamayelBook -> listOf("shamayel", target.bookId.toString())
                 }
-                com.starception.submission.core.model.deenly.packInsightFields(listOf(card.title, card.sourceText, card.reference) + target)
+                com.starception.submission.core.model.deenly.packInsightFields(listOf(card.title, card.sourceText, card.reference) + target +
+                    listOfNotNull(card.interestRoutine?.let { "interest-routine:${it.name}" }))
             },
             decode = { value ->
                 val fields = com.starception.submission.core.model.deenly.unpackInsightFields(value)
                 val id = fields[4].toInt()
                 val target = when (fields[3]) {
                     "quran" -> DeenlyKnowledgeTarget.Surah(id)
-                    "dua" -> DeenlyKnowledgeTarget.FortressDua(id)
+                    "dua" -> DeenlyKnowledgeTarget.FortressDua(id, fields.getOrNull(5)?.toIntOrNull(), fields.getOrNull(6)?.toIntOrNull())
                     "hadith" -> DeenlyKnowledgeTarget.BukhariHadith(id)
                     "shamayel" -> DeenlyKnowledgeTarget.ShamayelBook(id)
                     else -> error("Unknown insight destination")
                 }
-                DeenlyKnowledgeCard(fields[0], fields[1], fields[2], target)
+                val routine = fields.firstOrNull { it.startsWith("interest-routine:") }?.substringAfter(':')
+                    ?.let { name -> com.starception.submission.shared.content.InterestRoutine.entries.firstOrNull { it.name == name } }
+                DeenlyKnowledgeCard(fields[0], fields[1], fields[2], target, routine)
             },
             read = { store.getString("prepared_knowledge_readings_local_record_v2") },
             write = { store.putString("prepared_knowledge_readings_local_record_v2", it) },
@@ -2288,9 +2314,27 @@ internal suspend fun generateInsightKnowledgeCard(
     sourceKind: HomeReadingKind? = null,
     readingSurah: Int? = null,
     generateHeading: Boolean = true,
-    onSourceReady: (DeenlyKnowledgeCard) -> Unit = {},
+    preferredRoutine: com.starception.submission.shared.content.InterestRoutine? = null,
+    onSourceReady: suspend (DeenlyKnowledgeCard) -> Unit = {},
 ): DeenlyKnowledgeCard? {
     val seed = date.toEpochDays().toInt() + variation
+    if (preferredRoutine != null && sourceKind in listOf(null, HomeReadingKind.Dua) && readingSurah == null) {
+        val routine = preferredRoutine
+        val candidates = fortressInvocations[routine.chapter]
+            ?: createSharedFortressRepository().getChapterInvocations(routine.chapter)
+        val available = candidates.filter { routine.accepts(it) && it.translation.isNotBlank() }
+        if (available.isNotEmpty()) {
+            val dua = available[seed.mod(available.size)]
+            val card = DeenlyKnowledgeCard(routine.title, dua.translation,
+                "Fortress of the Muslim · Chapter ${dua.chapterId} · Dua ${dua.position}",
+                DeenlyKnowledgeTarget.FortressDua(dua.chapterId, dua.position, dua.id), routine)
+            onSourceReady(card)
+            if (!generateHeading) return card
+            val title = DeenlyKnowledgeRuntime.generateKnowledgeTitle("Fortress of the Muslim", card.reference,
+                routine.title, appSituation, card.sourceText)
+            return if (title.isNullOrBlank()) card else card.copy(title = title)
+        }
+    }
     val sources = mutableListOf<DeenlyInsightSource>()
     val quranStore = SharedContentStore()
     val quranLanguage = QuranTranslationLanguage.fromCode(quranStore.quranTranslationLanguage())
@@ -2352,7 +2396,7 @@ internal suspend fun generateInsightKnowledgeCard(
                     invocation.postContext,
                     invocation.description,
                 ).filter(String::isNotBlank).joinToString(" "),
-                target = DeenlyKnowledgeTarget.FortressDua(invocation.chapterId),
+                target = DeenlyKnowledgeTarget.FortressDua(invocation.chapterId, invocation.position, invocation.id),
             )
         }
 
@@ -2403,7 +2447,7 @@ internal suspend fun generateInsightKnowledgeCard(
     val eligible = if (sourceKind == null) sources else sources.filter { homeReadingKind(it.target) == sourceKind }
     if (eligible.isEmpty()) return null
     val source = eligible[if (sourceKind == null) expandedKnowledgeSourceIndex(date, eligible.size) else seed.mod(eligible.size)]
-    val card = DeenlyKnowledgeCard(source.topic, source.text, source.reference, source.target)
+    val card = DeenlyKnowledgeCard(source.topic, source.text, source.reference, source.target, source.interestRoutine)
     onSourceReady(card)
     if (!generateHeading) return card
     println("[DeenlyKnowledge] selected ${source.collection}: ${source.reference}")

@@ -47,6 +47,7 @@ internal suspend fun resolveIosQuranAudioUrl(
         }
         val selected = preferences.selectedSource()
         if (selected != null) {
+            if (selected.qdcRecordingId != null) return IosQdcMatches.prepare(selected, surahNumber)
             check(selected.urlForSurah(surahNumber) != null) {
                 "This surah is not available from ${selected.displayName}. Choose another reciter."
             }

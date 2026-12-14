@@ -143,6 +143,7 @@ private fun ReviewBody(
 ) {
     var report by remember { mutableStateOf<com.starception.submission.shared.ml.SalahQualityReport?>(null) }
     var analyzing by remember { mutableStateOf(false) }
+    var analysisError by remember { mutableStateOf<String?>(null) }
     var scene by remember { mutableStateOf(ReviewScene.HUMANOID) }
     var frame by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(true) }
@@ -164,15 +165,16 @@ private fun ReviewBody(
     // background dispatcher as the analysis itself, never during composition.
     LaunchedEffect(analyzing) {
         if (analyzing) {
-            val analyzer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                qualityAnalyzerFactory?.invoke()
-            }
-            analyzer?.let { created ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    created.analyze(samples)
-                }
-            }?.let { result ->
-                report = result
+            analysisError = null
+            try {
+                val analyzer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qualityAnalyzerFactory?.invoke() }
+                    ?: error("The bundled model is unavailable.")
+                report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { analyzer.analyze(samples) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                analysisError = error.message ?: "Unable to analyze this recording. The original is unchanged."
+            } finally {
                 analyzing = false
             }
         }
@@ -194,6 +196,11 @@ private fun ReviewBody(
         buildPlotPoints(samples, visiblePostures, scene, pcaResult)
     }
     val sample = samples[frame.coerceIn(0, samples.lastIndex)]
+    analysisError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    if (remember(samples) { samples.any { it.schemaVersion < 2 || it.sensorUnits != "m_s2" } }) {
+        Text("Legacy sensor units are unverified. This recording is preserved but is not training or accuracy evidence.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
     // ── Native 3-D bridge (Swift3D on iOS) ─────────────────────────────────
     if (scene3DService != null) {

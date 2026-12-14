@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +64,19 @@ import com.starception.submission.shared.ml.SalahSensorRecorder
 import com.starception.submission.shared.ml.SalahSessionInfo
 import com.starception.submission.shared.voice.PlatformSpeechSynthesizer
 import kotlin.time.Clock
+import com.starception.submission.shared.ml.AutomaticSalahRecognition
+import com.starception.submission.shared.ml.SalahSequenceValidator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
+
+private enum class TrainingTab(val label: String) { RECORD("Record"), LIBRARY("Library"), TESTING("Testing") }
+private object SalahRecordingFinalizer {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    fun finish(store: SalahRecordingStore) { scope.launch { store.stopSession(TRIM_LAST_MS) } }
+}
 
 /** Android's constants: 5s countdown, 3s trailing trim, 5s transition capture. */
 private const val COUNTDOWN_SECONDS = 5
@@ -158,6 +176,7 @@ internal fun SalahTrainingLabScreen(
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit = {},
     onOpenPrayerSimulation: () -> Unit = {},
+    qualityAnalyzerFactory: (() -> com.starception.submission.shared.ml.SalahQualityAnalyzer?)? = null,
 ) {
     val recorder = remember { SalahSensorRecorder() }
     val store = remember { SalahRecordingStore() }
@@ -173,6 +192,18 @@ internal fun SalahTrainingLabScreen(
     var windows by remember { mutableIntStateOf(0) }
     var sessionWindows by remember { mutableIntStateOf(0) }
     var sensorsUnavailable by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(TrainingTab.RECORD) }
+    var postureTools by remember { mutableStateOf(false) }
+    var liveRecording by remember { mutableStateOf(false) }
+    var targetRakahs by remember { mutableIntStateOf(2) }
+    var liveSeconds by remember { mutableIntStateOf(0) }
+    var liveWindows by remember { mutableIntStateOf(0) }
+    var liveRakahs by remember { mutableIntStateOf(0) }
+    var livePose by remember { mutableStateOf<SalahPosture?>(null) }
+    var liveConfirmed by remember { mutableStateOf(false) }
+    var liveSaved by remember { mutableStateOf<String?>(null) }
+    var captureNote by remember { mutableStateOf<String?>(null) }
+    val lastLiveInput = remember { MutableStateFlow(0L) }
 
     // Session info fully reads each recording file from disk; loading it must
     // stay off the main thread. Start empty and fill in when the first read
@@ -202,9 +233,65 @@ internal fun SalahTrainingLabScreen(
     }
 
     androidx.compose.runtime.DisposableEffect(Unit) {
+        com.starception.submission.shared.ml.ForegroundSalahMonitoring.setCaptureActive(true)
         onDispose {
             recorder.stop()
             synthesizer.stop()
+            SalahRecordingFinalizer.finish(store)
+            com.starception.submission.shared.ml.ForegroundSalahMonitoring.setCaptureActive(false)
+        }
+    }
+
+    LaunchedEffect(liveRecording) {
+        if (!liveRecording) return@LaunchedEffect
+        liveSeconds = 0; liveWindows = 0; liveRakahs = 0; livePose = null; liveConfirmed = false; liveSaved = null; captureNote = null
+        var opened = false
+        val target = targetRakahs // Research context only, never passed to recognition.
+        try {
+            val sessionId = Clock.System.now().toEpochMilliseconds().toString(16)
+            opened = withContext(Dispatchers.Default) { store.startSession("salah_live_", sessionId) != null }
+            check(opened) { "Unable to create a recording. Existing sessions were not changed." }
+            val classifier = withContext(Dispatchers.Default) { runCatching { qualityAnalyzerFactory?.invoke()?.liveClassifier() }.getOrNull() }
+            val recognition = AutomaticSalahRecognition()
+            val start = Clock.System.now().toEpochMilliseconds(); lastLiveInput.value = start
+            val started = recorder.start(sessionId, keepScreenAwake = true, onInterrupted = { reason ->
+                captureNote = reason; liveRecording = false
+            }) { sample ->
+                if (liveRecording) {
+                    lastLiveInput.value = Clock.System.now().toEpochMilliseconds()
+                    val model = classifier?.classify(sample)
+                    val result = if (Clock.System.now().toEpochMilliseconds() - sample.timestamp <= 500)
+                        recognition.process(sample, model?.posture, model?.confidence) else null
+                    if (liveRecording) {
+                        val persisted = store.appendSample(sample.copy(posture = result?.posture ?: SalahPosture.NOT_PRAYING,
+                            collectionMode = "live", labelSource = result?.labelSource ?: "unclassified",
+                            humanReviewed = false, targetRakahCount = target, predictedConfidence = result?.confidence))
+                        if (!persisted) { captureNote = "Unable to save more sensor windows."; liveRecording = false }
+                        else {
+                            liveWindows++; livePose = result?.validation?.confirmedPosture
+                            if (result?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED) liveConfirmed = true
+                            result?.validation?.rakahCount?.takeIf { it > 0 }?.let { liveRakahs = it }
+                        }
+                    }
+                }
+            }
+            check(started) { "Motion sensors are unavailable on this device." }
+            while (isActive && liveRecording) {
+                val now = Clock.System.now().toEpochMilliseconds()
+                liveSeconds = ((now - start) / 1000).toInt()
+                check(now - lastLiveInput.value <= 3_000) { "No fresh motion data. Keep the app open and check Motion access." }
+                if (liveSeconds >= 1800) { captureNote = "Recording stopped at the 30-minute limit."; break }
+                kotlinx.coroutines.delay(250)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            captureNote = error.message ?: "Unable to record motion."
+        } finally {
+            recorder.stop()
+            if (opened) liveSaved = withContext(NonCancellable + Dispatchers.Default) { store.stopSession(TRIM_LAST_MS) }
+            liveRecording = false
+            refreshSessions()
         }
     }
 
@@ -239,8 +326,11 @@ internal fun SalahTrainingLabScreen(
                     store.startSession(prefix = "salah_guided_", sessionId = sessionId)
                 }
                 val started = if (sessionStart != null) {
-                    recorder.start(sessionId) { sample ->
-                        store.appendSample(sample.copy(posture = step.posture))
+                    recorder.start(sessionId, keepScreenAwake = true, onInterrupted = { reason ->
+                        captureNote = reason; guidedState = GuidedState.IDLE
+                        SalahRecordingFinalizer.finish(store); refreshSessions()
+                    }) { sample ->
+                        store.appendSample(sample.copy(posture = step.posture, collectionMode = "guided", labelSource = "guided_instruction"))
                         sessionWindows += 1
                     }
                 } else {
@@ -282,6 +372,51 @@ internal fun SalahTrainingLabScreen(
     }
 
     SharedDetailScaffold(title = "Salah Training Lab", onBack = onBack) {
+        val busy = liveRecording || guidedState in setOf(GuidedState.COUNTDOWN, GuidedState.RECORDING)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrainingTab.entries.forEach { item -> FilterChip(selected = tab == item,
+                onClick = { if (!busy) tab = item }, enabled = !busy || tab == item,
+                label = { Text(item.label) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (tab == TrainingTab.LIBRARY) {
+            Text("Review & explore", style = MaterialTheme.typography.headlineSmall)
+            Text("Recorded windows are not proof of model accuracy. Live labels must be reviewed before training.", style = MaterialTheme.typography.bodyMedium)
+            SessionBrowser(sessions, onOpenSession, onDelete = { name ->
+                sessionScope.launch { withContext(Dispatchers.Default) { store.deleteSession(name) }; refreshSessions() }
+            }, onDeleteAll = {
+                sessionScope.launch { withContext(Dispatchers.Default) { store.deleteAllSessions() }; refreshSessions() }
+            })
+            return@Column
+        }
+        if (tab == TrainingTab.TESTING) {
+            Text("Model testing", style = MaterialTheme.typography.headlineSmall)
+            Text("Open a Library session to compare the bundled model with its recorded labels. Agreement is not independent accuracy.")
+            ForegroundPrayerMonitoringSettings()
+            NiaOutlinedButton(onClick = onOpenPrayerSimulation, text = { Text("Prayer simulation in 3-D") }, modifier = Modifier.fillMaxWidth())
+            Text("Simulation is scripted, not sensor evidence, and does not validate prayer recognition.", style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        captureNote?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        if (liveRecording) {
+            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (liveConfirmed) "Prayer pattern estimated" else "Recording your prayer", style = MaterialTheme.typography.headlineSmall)
+                    Text("${liveSeconds / 60}:${(liveSeconds % 60).toString().padStart(2, '0')} · $liveWindows sensor windows")
+                    Text("${livePose?.displayName ?: "Waiting for a stable pose"} · $liveRakahs rak’ahs observed")
+                    Text("Keep this app open. Locking or backgrounding can stop motion capture. Estimates still need review.")
+                    Button(onClick = { liveRecording = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text("Stop and save recording")
+                    }
+                }
+            }
+            return@Column
+        }
+        liveSaved?.let { filename ->
+            Text("Full-prayer recording saved · needs label review", style = MaterialTheme.typography.titleSmall)
+            Button(onClick = { onOpenSession(filename) }) { Text("Review recording") }
+        }
         if (sensorsUnavailable) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -316,7 +451,7 @@ internal fun SalahTrainingLabScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                "$sessionWindows labeled windows across ${steps.size} steps",
+                                "$sessionWindows windows in the last saved posture recording. Each step is saved separately in Library.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -332,12 +467,13 @@ internal fun SalahTrainingLabScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                NiaOutlinedButton(
-                    onClick = onOpenPrayerSimulation,
-                    text = { Text("Prayer simulation in 3-D") },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                )
-                Spacer(Modifier.height(8.dp))
+                FullPrayerRecordingHero(targetRakahs, { targetRakahs = it }, { liveRecording = true })
+                Text("Your research data", style = MaterialTheme.typography.titleMedium)
+                Text("${sessions.count { it.sampleCount > 0 }} real recordings · ${sessions.count { it.needsReview }} need review",
+                    style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { tab = TrainingTab.LIBRARY }) { Text("Review library") }
+                TextButton(onClick = { postureTools = !postureTools }) { Text(if (postureTools) "Hide posture training" else "Posture training") }
+                if (postureTools) {
                 GuidedSetupPanel(
                     steps = steps,
                     selectedDuration = selectedDuration,
@@ -350,28 +486,8 @@ internal fun SalahTrainingLabScreen(
                         guidedState = GuidedState.COUNTDOWN
                     },
                 )
+                }
                 Spacer(Modifier.height(14.dp))
-                SessionBrowser(
-                    sessions = sessions,
-                    onOpen = onOpenSession,
-                    onDelete = { name ->
-                        sessionScope.launch {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                store.deleteSession(name)
-                            }
-                            refreshSessions()
-                        }
-                    },
-                    onDeleteAll = {
-                        sessionScope.launch {
-                            // deleteAllSessions reads every file before deleting.
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                store.deleteAllSessions()
-                            }
-                            refreshSessions()
-                        }
-                    },
-                )
             }
             GuidedState.COUNTDOWN -> {
                 val step = steps[stepIndex]
@@ -412,6 +528,24 @@ internal fun SalahTrainingLabScreen(
                     },
                 )
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun FullPrayerRecordingHero(target: Int, onTarget: (Int) -> Unit, onStart: () -> Unit) {
+    Surface(shape = RoundedCornerShape(topStart = 28.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 28.dp),
+        color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("FULL PRAYER", style = MaterialTheme.typography.labelSmall)
+            Text("Record a full prayer", style = MaterialTheme.typography.headlineMedium)
+            Text("Keep your phone secured in a pocket. Estimated postures must be reviewed afterwards.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2, 3, 4).forEach { count -> FilterChip(target == count, { onTarget(count) }, label = { Text("$count rak’ahs") }) }
+            }
+            Text("Prayer length is recording context only; it does not tell the detector how many cycles to count.", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Start full-prayer recording") }
         }
     }
 }
@@ -617,6 +751,8 @@ private fun SessionBrowser(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (session.needsReview) Text("Needs review · not training-ready", style = MaterialTheme.typography.labelSmall)
+                        if (!session.unitsVerified) Text("Legacy sensor units unverified", style = MaterialTheme.typography.labelSmall)
                     }
                     IconButton(onClick = { onDelete(session.fileName) }) {
                         Icon(

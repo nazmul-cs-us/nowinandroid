@@ -54,7 +54,7 @@ actual class SalahRecordingStore actual constructor() {
 
     /**
      * Guards the active-recording state machine (`activePath` + `buffer`).
-     * Sensor samples arrive on the main queue while session stop/trim runs on
+     * Sensor samples arrive on the serial sensor queue while session stop/trim runs on
      * a background dispatcher, so the shared state and the session file's
      * writes must be serialized. Hold times are tiny: appends are small, and
      * the heavy stop/trim path is only ever entered from off-main callers.
@@ -193,6 +193,12 @@ actual class SalahRecordingStore actual constructor() {
             sampleCount = total,
             postureCounts = counts,
             lastModifiedMs = modified,
+            needsReview = content.lineSequence().firstOrNull(String::isNotBlank)?.let(::parseSalahSampleLine)?.let {
+                !it.humanReviewed || it.schemaVersion < 2 || it.sensorUnits != "m_s2"
+            } ?: true,
+            unitsVerified = content.lineSequence().firstOrNull(String::isNotBlank)?.let(::parseSalahSampleLine)?.let {
+                it.schemaVersion >= 2 && it.sensorUnits == "m_s2"
+            } == true,
         )
     }
 
@@ -209,11 +215,11 @@ actual class SalahRecordingStore actual constructor() {
         if (buffer.isEmpty()) return true
         val payload = NSString.create(string = buffer.toString())
             .dataUsingEncoding(NSUTF8StringEncoding) ?: return false
-        buffer = StringBuilder()
         val file = platform.posix.fopen(path, "a") ?: return false
         try {
             val length = payload.length
             val written = platform.posix.fwrite(payload.bytes, 1u, length, file)
+            if (written == length) buffer = StringBuilder()
             return written == length
         } finally {
             platform.posix.fclose(file)

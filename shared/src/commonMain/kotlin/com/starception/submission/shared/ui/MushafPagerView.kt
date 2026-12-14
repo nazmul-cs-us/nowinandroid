@@ -31,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,6 +78,7 @@ internal fun MushafPagerView(
     requestedPage: Int = 1,
     onPageChanged: (current: Int, total: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
+    recitingAyah: Int? = null,
 ) {
     val pages = remember(verses) {
         verses.groupBy { it.page }
@@ -83,14 +87,18 @@ internal fun MushafPagerView(
             .map { (page, pageVerses) -> MushafPage(page = page, verses = pageVerses) }
     }
     if (pages.isEmpty()) return
-    val pagerState = rememberPagerState(pageCount = { pages.size })
+    val pagerState = rememberPagerState(initialPage = (requestedPage - 1).coerceIn(0, pages.lastIndex), pageCount = { pages.size })
+    var restored by remember(verses) { mutableStateOf(false) }
 
     LaunchedEffect(requestedPage, pages.size) {
         val target = (requestedPage - 1).coerceIn(0, pages.lastIndex)
-        if (target != pagerState.currentPage) pagerState.animateScrollToPage(target)
+        if (target != pagerState.currentPage) {
+            if (restored) pagerState.animateScrollToPage(target) else pagerState.scrollToPage(target)
+        }
+        restored = true
     }
-    LaunchedEffect(pagerState.currentPage, pages.size) {
-        onPageChanged(pagerState.currentPage + 1, pages.size)
+    LaunchedEffect(pagerState.currentPage, pages.size, restored) {
+        if (restored) onPageChanged(pagerState.currentPage + 1, pages.size)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -108,6 +116,7 @@ internal fun MushafPagerView(
                 showBismillah = showBismillah && index == 0,
                 tajweedAnnotations = tajweedAnnotations,
                 openingContent = openingContent.takeIf { index == 0 },
+                recitingAyah = recitingAyah,
             )
         }
     }
@@ -125,6 +134,7 @@ private fun MushafPageView(
     showBismillah: Boolean,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>?,
     openingContent: (@Composable () -> Unit)?,
+    recitingAyah: Int?,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -156,6 +166,7 @@ private fun MushafPageView(
                 showTranslation = showTranslation,
                 textAlignment = textAlignment,
                 tajweedAnnotations = tajweedAnnotations,
+                recitingAyah = recitingAyah,
             )
         }
     }
@@ -171,6 +182,7 @@ private fun MushafPageFlow(
     showTranslation: Boolean,
     textAlignment: String,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>?,
+    recitingAyah: Int?,
 ) {
     val fontFamily = QuranArabicFonts.fontFamily(arabicFont)
     val chipIdPrefix = "ayah-marker-${page.page}-"
@@ -178,8 +190,10 @@ private fun MushafPageFlow(
     val translationColor = if (embedded) Color.White.copy(alpha = .78f) else colors.onSurfaceVariant
     val textColor = if (embedded) Color.White else colors.onSurface
     val surfaceColor = if (embedded) Color.Black else colors.surface
-    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor) {
-        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor)
+    val highlightColor = colors.secondary.copy(alpha = .22f)
+    val annotated = remember(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor, recitingAyah, highlightColor) {
+        buildMushafFlowText(page, arabicFontSize, showTranslation, translationColor, tajweedAnnotations, surfaceColor,
+            recitingAyah, highlightColor)
     }
     Box(
         modifier = Modifier
@@ -225,6 +239,8 @@ internal fun buildMushafFlowText(
     translationColor: Color,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>? = null,
     surfaceColor: Color? = null,
+    recitingAyah: Int? = null,
+    highlightColor: Color = Color(0x44FFD54F),
 ): AnnotatedString {
     val ruleColors = if (tajweedAnnotations.isNullOrEmpty()) emptyMap() else SharedTajweedRules.colors.mapValues { (_, argb) ->
         val color = Color(argb)
@@ -253,6 +269,7 @@ internal fun buildMushafFlowText(
             pushStringAnnotation("ayah", verse.numberInSurah.toString())
             val arabicStart = length
             append(verse.arabicText)
+            if (verse.numberInSurah == recitingAyah) addStyle(SpanStyle(background = highlightColor), arabicStart, length)
             tajweedAnnotations?.get(verse.numberInSurah).orEmpty().forEach { annotation ->
                 val color = ruleColors[annotation.ruleKey]
                 val start = (arabicStart + annotation.startIndex).coerceIn(arabicStart, length)

@@ -102,7 +102,7 @@ object PrayerSettingsRoute
 
 @Serializable object FortressLibraryRoute
 
-@Serializable data class FortressChapterRoute(val id: Int)
+@Serializable data class FortressChapterRoute(val id: Int, val initialPosition: Int? = null)
 
 @Serializable object DuaLibraryRoute
 
@@ -134,6 +134,7 @@ data class SharedHomeActions(
     val onOpenRecommendation: () -> Unit,
     val onOpenDrivingMode: () -> Unit = {},
     val onSelectBottom: (Int) -> Unit,
+    val onOpenFortressInvocation: (Int, Int) -> Unit = { chapter, _ -> onOpenFortressChapter(chapter) },
 )
 
 internal val LocalQuranAudioPlayer = staticCompositionLocalOf<QuranAudioPlayer> {
@@ -383,6 +384,7 @@ fun SharedNavHost(
                             },
                             onOpenQuranicDua = { navController.navigate(DuaDetailRoute(it)) },
                             onOpenFortressChapter = { navController.navigate(FortressChapterRoute(it)) },
+                            onOpenFortressInvocation = { chapter, position -> navController.navigate(FortressChapterRoute(chapter, position)) },
                             onOpenShamayelBook = { navController.navigate(ShamayelBookRoute(it)) },
                             onOpenQibla = { showQiblaDirection = true },
                             onOpenRecommendation = { navController.navigate(RecommendationRoute) },
@@ -517,6 +519,7 @@ fun SharedNavHost(
                 val route = entry.toRoute<FortressChapterRoute>()
                 FortressChapterScreen(
                     chapterId = route.id,
+                    initialPosition = route.initialPosition,
                     player = quranPlayer,
                     store = contentStore,
                     onBack = { navController.popBackStack() },
@@ -675,6 +678,7 @@ fun SharedNavHost(
             }
             composable<SalahTrainingRoute> {
                 SalahTrainingLabScreen(
+                    qualityAnalyzerFactory = createQualityAnalyzer,
                     onBack = { navController.popBackStack() },
                     onOpenSession = { fileName ->
                         navController.navigate(SalahReviewRoute(fileName))

@@ -13,7 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
-internal data class HomeReadingContext(val prayer: String?, val timeOfDay: String) {
+internal data class HomeReadingContext(val prayer: String?, val timeOfDay: String,
+    val routine: com.starception.submission.shared.content.InterestRoutine? = null) {
     fun searchTerms(day: LocalDate, page: Int): List<String> = when (page) {
         0, 1 -> {
             val prayerName = prayer.orEmpty().lowercase()
@@ -36,6 +37,14 @@ internal fun homeReadingPeriod(nowMinute: Int): String = when (nowMinute / 60) {
     in 11..15 -> "midday"
     in 16..20 -> "evening"
     else -> "night"
+}
+
+internal fun DeenlyKnowledgeTarget.FortressDua.openExact(
+    openChapter: (Int) -> Unit,
+    openInvocation: (Int, Int) -> Unit,
+) {
+    if (position != null) openInvocation(chapterId, position)
+    else openChapter(chapterId)
 }
 
 internal suspend fun contextualHomeReading(
@@ -82,16 +91,30 @@ internal suspend fun contextualHomeReading(
         }
         HomeReadingKind.Dua -> {
             val repository = createSharedFortressRepository()
+            val routine = context.routine
+            if (routine != null && page in setOf(0, 1, 4)) {
+                val available = repository.getChapterInvocations(routine.chapter).filter { invocation ->
+                    routine.accepts(invocation) && invocation.translation.isNotBlank() &&
+                        DeenlyKnowledgeTarget.FortressDua(invocation.chapterId, invocation.position, invocation.id) !in excluded &&
+                        DeenlyKnowledgeTarget.FortressDua(invocation.chapterId) !in excluded
+                }
+                if (available.isNotEmpty()) {
+                    val dua = available[day.toEpochDays().toInt().mod(available.size)]
+                    return DeenlyKnowledgeCard(routine.title, dua.translation, "Fortress of the Muslim · Chapter ${dua.chapterId} · Dua ${dua.position}",
+                        DeenlyKnowledgeTarget.FortressDua(dua.chapterId, dua.position, dua.id), routine)
+                }
+            }
             val matching = terms.firstNotNullOfOrNull { term ->
                 repository.searchFortressInvocations(term, limit = 12).filter {
                     DeenlyKnowledgeTarget.FortressDua(it.chapterId) !in excluded && it.translation.isNotBlank() &&
+                        (it.chapterId !in setOf(27, 28) || context.routine?.accepts(it) == true) &&
                         matchesHomeReading(page, term, listOf(it.translation, it.description, it.context).joinToString(" "))
                 }.distinctBy { it.chapterId }.takeIf { it.isNotEmpty() }
             } ?: return null
             val dua = matching[day.toEpochDays().mod(matching.size)]
             val title = repository.getChapters().firstOrNull { it.id == dua.chapterId }?.title ?: "Dua"
             DeenlyKnowledgeCard(title, dua.translation, "Chapter ${dua.chapterId} · Dua ${dua.position}",
-                DeenlyKnowledgeTarget.FortressDua(dua.chapterId))
+                DeenlyKnowledgeTarget.FortressDua(dua.chapterId, dua.position, dua.id))
         }
         HomeReadingKind.Quran -> {
             val verses = createQuranVerseRepository().shortLocalTranslations(QuranTranslationLanguage.English)

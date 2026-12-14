@@ -15,6 +15,7 @@ internal object HomePageReflections {
     val cards = mutableStateMapOf<Int, DeenlyKnowledgeCard>()
     private val attempts = mutableSetOf<String>()
     private val requestedDays = mutableMapOf<Int, LocalDate>()
+    private val requestedContexts = mutableMapOf<Int, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val store by lazy { platformKeyValueStore() }
     @Serializable private data class Stored(
@@ -22,6 +23,7 @@ internal object HomePageReflections {
         val evidence: HomeReflectionEvidence,
         val card: DeenlyKnowledgeCard? = null,
         val modelAttempted: Boolean = false,
+        val context: String? = null,
     )
 
     val readings = mutableStateMapOf<Int, List<DeenlyKnowledgeCard>>()
@@ -105,40 +107,69 @@ internal object HomePageReflections {
         }
     }
 
-    fun prepare(day: LocalDate, page: Int) {
+    fun prepare(day: LocalDate, page: Int, context: HomeReadingContext? = null, modelReady: Boolean? = null,
+        awaitIdle: suspend () -> Unit = {}) {
         if (page !in 0..4) return
         requestedDays[page] = day
-        val modelAvailable = DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()
-        val key = "$day:$page:$modelAvailable"
-        val modelKey = "$day:$page:true"
+        val contextKey = context?.toString() ?: "legacy"
+        requestedContexts[page] = contextKey
+        val modelAvailable = modelReady ?: DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()
+        val key = "$day:$page:$contextKey:$modelAvailable"
+        val modelKey = "$day:$page:$contextKey:true"
         val storageKey = "home_reflection_local_record_v2_$page"
         val saved = runCatching {
             Json.decodeFromString<Stored>(store.getString(storageKey).orEmpty())
         }.getOrNull()
-        if (evidence[page] == null && saved != null) evidence[page] = saved.evidence
-        saved?.card?.let { if (cards[page] == null) cards[page] = it }
-        val hasSourceToday = saved?.day == day.toString() && saved.card != null
+        fun current(card: DeenlyKnowledgeCard): Boolean {
+            if (context == null) return true
+            val target = card.target as? DeenlyKnowledgeTarget.FortressDua ?: return true
+            if (target.chapterId !in setOf(27, 28) && card.interestRoutine == null) return true
+            return saved?.context == contextKey && context.routine?.let {
+                (card.interestRoutine == null || card.interestRoutine == it) && it.accepts(target.chapterId, "", card.sourceText)
+            } == true
+        }
+        cards[page]?.takeUnless(::current)?.let { cards.remove(page); evidence.remove(page) }
+        if (evidence[page] == null && saved != null && saved.card?.let(::current) != false) evidence[page] = saved.evidence
+        saved?.card?.takeIf(::current)?.let { if (cards[page] == null) cards[page] = it }
+        val hasSourceToday = saved?.day == day.toString() && saved.card != null && saved.context == contextKey && current(saved.card)
         if (hasSourceToday && (!modelAvailable || saved?.modelAttempted == true)) return
         if (!attempts.add(key)) return
 
         fun publish(card: DeenlyKnowledgeCard, modelAttempted: Boolean) {
-            if (requestedDays[page] != day || (!modelAvailable && modelKey in attempts)) return
+            if (requestedDays[page] != day || requestedContexts[page] != contextKey || (!modelAvailable && modelKey in attempts)) return
             val result = HomeReflectionEvidence(card.sourceText, card.reference, card.title,
                 (card.target as? DeenlyKnowledgeTarget.Surah)?.number)
             evidence[page] = result
             cards[page] = card
-            store.putString(storageKey, Json.encodeToString(Stored(day.toString(), result, card, modelAttempted)))
+            store.putString(storageKey, Json.encodeToString(Stored(day.toString(), result, card, modelAttempted, contextKey)))
         }
 
         scope.launch {
             try {
+                awaitIdle()
+                if (context?.routine != null && page in setOf(0, 4)) {
+                    val routineCard = withContext(Dispatchers.Default) {
+                        contextualHomeReading(day, page, context, HomeReadingKind.Dua, dismissedReadings(day), false)
+                    }?.takeIf { it.interestRoutine != null }
+                    if (routineCard != null) {
+                        awaitIdle(); publish(routineCard, false)
+                        if (modelAvailable) {
+                            val title = withContext(Dispatchers.Default) { DeenlyKnowledgeRuntime.generateKnowledgeTitle(
+                                "Fortress of the Muslim", routineCard.reference, routineCard.title,
+                                "Local date $day. ${context.routine.title}. Preserve the exact source and destination.", routineCard.sourceText) }
+                            awaitIdle(); publish(if (title.isNullOrBlank()) routineCard else routineCard.copy(title = title), true)
+                        }
+                        return@launch
+                    }
+                }
                 val card = generateInsightKnowledgeCard(
                     day, homeFeedKnowledgeQuery(page), emptyMap(), variation = page,
                     sourceKind = if (page == 2) HomeReadingKind.Quran else null,
                     readingSurah = if (page == 2) com.starception.submission.feature.quran.dailyReading(day).number else null,
                     generateHeading = modelAvailable,
-                    onSourceReady = { if (!hasSourceToday) publish(it, modelAttempted = false) },
+                    onSourceReady = { if (!hasSourceToday) { awaitIdle(); publish(it, modelAttempted = false) } },
                 )
+                awaitIdle()
                 if (card == null) attempts.remove(key)
                 else if (modelAvailable) publish(card, modelAttempted = true)
             } catch (cancelled: CancellationException) { throw cancelled }

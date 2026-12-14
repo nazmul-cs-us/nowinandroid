@@ -9,6 +9,7 @@ interface ReciterLibrary {
     fun createPreviewPlayer(): ReciterPreviewPlayback? = null
     suspend fun catalog(): List<QuranReciterSource>
     suspend fun refreshCatalog(): List<QuranReciterSource> = catalog()
+    suspend fun timingCoverage(): Map<Int, Set<Int>>? = null
     suspend fun download(source: QuranReciterSource, onCompleted: (Int, Int) -> Unit)
     suspend fun offline(catalog: List<QuranReciterSource>): List<QuranReciterSource> = catalog.filter { count(it) > 0 }
     fun count(source: QuranReciterSource): Int

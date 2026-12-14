@@ -81,7 +81,15 @@ class SalahNormParams private constructor(
                 std = floats("std"),
                 sequenceLength = root.getValue("sequence_length").jsonPrimitive.content.toInt(),
                 featuresPerWindow = root.getValue("features_per_window").jsonPrimitive.content.toInt(),
-            )
+            ).also { params ->
+                require(params.featuresPerWindow == 30 && params.sequenceLength in 1..200 && params.mean.size == 30 && params.std.size == 30)
+                require(params.mean.all { it.isFinite() } && params.std.all { it.isFinite() && it > 0f })
+                root["posture_labels"]?.let { labels ->
+                    require(labels.jsonArray.map { it.jsonPrimitive.content } == MODEL_POSTURE_LABELS.map { it.name }) {
+                        "The normalization labels do not match the bundled seven-class model contract."
+                    }
+                }
+            }
         }
     }
 }
@@ -97,7 +105,15 @@ class SalahQualityAnalyzer(
     private val service: SalahTfliteService,
     private val normParams: SalahNormParams,
 ) {
+    internal fun liveClassifier() = SalahLiveClassifier(service, normParams)
     fun analyze(samples: List<SalahDataSample>): SalahQualityReport {
+        require(samples.all { it.schemaVersion >= 2 && it.sensorUnits == "m_s2" }) {
+            "Legacy sensor units are unverified. Keep the original recording; do not treat this as model accuracy."
+        }
+        require(samples.all { sample ->
+            listOf(sample.accelX, sample.accelY, sample.accelZ, sample.gyroX, sample.gyroY, sample.gyroZ)
+                .all { axis -> axis.size == 5 && axis.all { it.isFinite() } }
+        }) { "The recording contains invalid sensor windows. The original has not been changed." }
         val extractor = SalahFeatureExtractor
 
         val features = samples.map { extractor.extractFeatures(it) }
@@ -112,6 +128,7 @@ class SalahQualityAnalyzer(
                 FloatArray(f.size) { j -> (f[j] - mean[j]) / std[j] }
             }
             val probabilities = service.classify(sequence) ?: continue
+            if (probabilities.size != MODEL_POSTURE_LABELS.size || probabilities.any { !it.isFinite() || it !in 0f..1f }) continue
             var bestIndex = -1
             var bestValue = 0f
             probabilities.forEachIndexed { i, p ->
@@ -149,7 +166,29 @@ class SalahQualityAnalyzer(
     }
 }
 
-/** Implemented by the iOS host with the bundled salah_detector.tflite. */
+internal class SalahLiveClassifier(private val service: SalahTfliteService, private val params: SalahNormParams) {
+    data class Prediction(val posture: SalahPosture, val confidence: Float)
+    private val features = ArrayDeque<FloatArray>()
+    private var previousTimestamp = 0L
+    fun classify(sample: SalahDataSample): Prediction? {
+        if (sample.schemaVersion < 2 || sample.sensorUnits != "m_s2") return null
+        if (previousTimestamp != 0L && (sample.timestamp <= previousTimestamp || sample.timestamp - previousTimestamp > 2_000)) features.clear()
+        previousTimestamp = sample.timestamp
+        val extracted = SalahFeatureExtractor.extractFeatures(sample)
+        if (extracted.size != params.featuresPerWindow || extracted.any { !it.isFinite() }) { features.clear(); return null }
+        features.addLast(extracted)
+        while (features.size > params.sequenceLength) features.removeFirst()
+        if (features.size < params.sequenceLength) return null
+        val sequence = features.map { row -> FloatArray(row.size) { (row[it] - params.mean[it]) / params.std[it] } }.toTypedArray()
+        val probabilities = service.classify(sequence) ?: return null
+        if (probabilities.size != MODEL_POSTURE_LABELS.size || probabilities.any { !it.isFinite() || it !in 0f..1f }) return null
+        val index = probabilities.indices.maxByOrNull { probabilities[it] } ?: return null
+        val posture = MODEL_POSTURE_LABELS[index]
+        return if (probabilities[index] >= (POSTURE_CONFIDENCE_THRESHOLDS[posture] ?: .4f)) Prediction(posture, probabilities[index]) else null
+    }
+}
+
+/** Implemented by the iOS host with its existing ONNX model (the normal seven-class contract). */
 interface SalahTfliteService {
     /** Classifies one normalized [sequenceLength][features] window; null on inference failure. */
     fun classify(sequence: Array<FloatArray>): FloatArray?

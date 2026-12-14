@@ -115,6 +115,20 @@ class AutomaticSalahRecognitionTest {
         assertEquals(0, session.detector.completedRakahs)
     }
 
+    @Test fun aShallowerCombinedAxisBowDoesNotSplitAFourCycleSession() {
+        val session = Session()
+        repeat(4) {
+            session.hold(-4.16f, -8.8f, .73f)
+            session.hold(-3.21f, -9.22f, .26f)
+            session.hold(-3.86f, -8.95f, .70f)
+            session.hold(.56f, -9.72f, -.81f)
+            session.hold(-8.56f, -2.51f, -3.9f)
+            session.hold(.33f, -9.64f, -1.52f)
+        }
+        assertEquals(4, session.detector.completedRakahs)
+        assertTrue(session.confirmed())
+    }
+
     @Test fun lossOfStableEvidenceEndsTheMotionSessionAndADataGapCannotCompleteAnOldCycle() {
         val session = Session()
         session.cycle()

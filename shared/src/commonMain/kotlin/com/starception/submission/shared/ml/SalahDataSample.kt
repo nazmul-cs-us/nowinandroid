@@ -16,6 +16,11 @@
 
 package com.starception.submission.shared.ml
 
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
+
 /**
  * One 100ms sensor window (5 samples at 50Hz) plus derived features — the
  * shared mirror of the Android app's SalahDataSample, without the org.json
@@ -41,21 +46,35 @@ data class SalahDataSample(
     val roll: Float,
     val accelMagnitude: Float,
     val gyroMagnitude: Float,
+    val schemaVersion: Int = 2,
+    val sensorUnits: String = "m_s2",
+    val collectionMode: String = "live",
+    val labelSource: String = "unclassified",
+    val humanReviewed: Boolean = false,
+    val targetRakahCount: Int? = null,
+    val predictedConfidence: Float? = null,
+    val sensorPlatform: String = "unspecified",
+    val sensorTimestampNs: Long? = null,
 ) {
     /**
      * JSONL export line (same shape as the Android exporter), built without
      * org.json so it works on every KMP target.
      */
     fun toJson(): String {
-        fun arr(v: FloatArray) = "[" + v.joinToString(",") + "]"
-        return "{" +
-            "\"timestamp\":$timestamp," +
-            "\"session_id\":\"$sessionId\"," +
-            "\"posture\":\"${posture.name}\"," +
-            "\"accelX\":${arr(accelX)},\"accelY\":${arr(accelY)},\"accelZ\":${arr(accelZ)}," +
-            "\"gyroX\":${arr(gyroX)},\"gyroY\":${arr(gyroY)},\"gyroZ\":${arr(gyroZ)}," +
-            "\"pitch\":$pitch,\"roll\":$roll," +
-            "\"accelMagnitude\":$accelMagnitude,\"gyroMagnitude\":$gyroMagnitude" +
-            "}"
+        return buildJsonObject {
+            put("timestamp", timestamp); put("session_id", sessionId); put("posture", posture.name)
+            put("schema_version", schemaVersion); put("feature_contract_version", 2); put("sensor_units", sensorUnits)
+            put("sensor_platform", sensorPlatform); put("gyro_units", "rad_s")
+            sensorTimestampNs?.let { put("sensor_timestamp_ns", it) }
+            put("collection_mode", collectionMode); put("label_source", labelSource); put("human_reviewed", humanReviewed)
+            targetRakahCount?.let { put("target_rakah_count", it) }
+            predictedConfidence?.takeIf { it.isFinite() }?.let { put("predicted_confidence", it) }
+            for ((key, values) in listOf("accel_x" to accelX, "accel_y" to accelY, "accel_z" to accelZ,
+                "gyro_x" to gyroX, "gyro_y" to gyroY, "gyro_z" to gyroZ)) {
+                put(key, buildJsonArray { values.forEach { add(it) } })
+            }
+            put("pitch", pitch); put("roll", roll)
+            put("accel_magnitude", accelMagnitude); put("gyro_magnitude", gyroMagnitude)
+        }.toString()
     }
 }

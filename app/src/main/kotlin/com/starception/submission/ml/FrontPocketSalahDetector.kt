@@ -101,8 +101,12 @@ internal class FrontPocketSalahDetector(private val targetRakahs: Int = 0) {
         if (x >= -0.5 || y >= -8.2) return null
 
         val baseline = standingZ ?: return Pose.UPRIGHT.takeIf { z in -1.0..2.0 }
+        val zDrop = baseline - z
+        val xShift = x - (standingX ?: x)
         return when {
-            z < baseline - 0.65 -> Pose.BOWED
+            // A shallower bow can move X and Z together without crossing the old
+            // Z-only threshold. Require both changes for the additional branch.
+            zDrop > .65 || (zDrop > .4 && xShift > .55) -> Pose.BOWED
             abs(z - baseline) <= 0.65 -> Pose.UPRIGHT
             else -> null
         }

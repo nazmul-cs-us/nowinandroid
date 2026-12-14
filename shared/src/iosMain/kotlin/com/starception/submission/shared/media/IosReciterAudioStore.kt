@@ -30,13 +30,14 @@ object IosReciterAudioStore {
         } finally { metadataLock.unlock() }
     }
     private fun key(reciterId: String, surah: Int): String {
-        require(reciterId.matches(Regex("[0-9]+-[0-9]+")))
+        require(reciterId.matches(Regex("[0-9]+-[0-9]+|qdc-[1-9][0-9]*")))
         require(surah in 1..114)
         return "quran/reciters/$reciterId/${surah.toString().padStart(3, '0')}.mp3"
     }
 
     fun cachedUrl(reciterId: String, surah: Int): String? =
-        AssetPlatform.cachedPath(key(reciterId, surah))
+        if (reciterId.startsWith("qdc-")) reciterId.removePrefix("qdc-").toIntOrNull()?.let { IosQdcMatches.cachedUrl(it, surah) }
+        else AssetPlatform.cachedPath(key(reciterId, surah))
             ?.let { NSURL.fileURLWithPath(it).absoluteString }
 
     suspend fun download(
@@ -64,6 +65,7 @@ object IosReciterAudioStore {
         surah: Int,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): String? {
+        if (source.qdcRecordingId != null) return IosQdcMatches.prepare(source, surah, onProgress)
         val url = source.urlForSurah(surah) ?: return null
         require(source.id.matches(Regex("[0-9]+-[0-9]+"))) { "Invalid reciter identifier" }
         val cdnKey = key(source.id, surah)
@@ -85,8 +87,9 @@ object IosReciterAudioStore {
     ): Int {
         rememberSource(source)
         val ordered = source.availableSurahs.filter { it in 1..114 }.sorted()
-        val pending = ordered.filter { cachedUrl(source.id, it) == null }
-        var completed = ordered.size - pending.size
+        val supported = source.qdcRecordingId?.let { IosQdcMatches.coverage()?.get(it).orEmpty() }
+        val pending = ordered.filter { (supported == null || it in supported) && cachedUrl(source.id, it) == null }
+        var completed = ordered.count { cachedUrl(source.id, it) != null }
         onCompleted(completed, ordered.size)
         if (pending.isEmpty()) return completed
         val bannerKey = "collection:${source.id}"
@@ -127,7 +130,7 @@ object IosReciterAudioStore {
             }
 
     fun delete(source: QuranReciterSource, surah: Int): Boolean =
-        AssetPlatform.delete(key(source.id, surah))
+        source.qdcRecordingId?.let { IosQdcMatches.delete(it, surah) } ?: AssetPlatform.delete(key(source.id, surah))
 
     fun deleteAll(source: QuranReciterSource): Int =
         source.availableSurahs.count { surah ->

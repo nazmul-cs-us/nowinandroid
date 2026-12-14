@@ -109,6 +109,12 @@ internal fun ReciterSettingsSection(
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<ReciterGroup?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var syncedOnly by remember { mutableStateOf(false) }
+    val timingCoverage by produceState<Map<Int, Set<Int>>?>(null, library, refresh) {
+        value = try { withContext(Dispatchers.Default) { library.timingCoverage() } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+    }
     val download by ReciterDownloadState.state.collectAsState()
     var revision by remember { mutableIntStateOf(0) }
     val actionScope = rememberCoroutineScope()
@@ -146,20 +152,21 @@ internal fun ReciterSettingsSection(
     val all = (catalog + offlineCatalog).distinctBy { it.id }
     val completedIds = all.filter { it.availableSurahs.isNotEmpty() &&
         (storage[it.id]?.first ?: 0) >= it.availableSurahs.size }.mapTo(mutableSetOf()) { it.id }
-    val filtered = remember(all, completedIds, storage, manageDownloads, surahNumber, query, group, selected) {
+    val filtered = remember(all, completedIds, storage, manageDownloads, surahNumber, query, group, selected, syncedOnly, timingCoverage) {
         com.starception.submission.feature.quran.distinctReciterRecordings(all,
             id = { it.id }, name = { it.displayName }, server = { it.baseUrl }, style = { it.riwaya }, surahs = { it.availableSurahs },
             selectedId = selected, downloadedIds = storage.filterValues { it.first > 0 }.keys)
             .filter { (com.starception.submission.feature.quran.hasCompleteQuran(it.availableSurahs) ||
                 (manageDownloads && (storage[it.id]?.first ?: 0) > 0)) &&
                 (surahNumber == null || surahNumber in it.availableSurahs) &&
-            (group == null || reciterGroup(it.displayName) == group) && matchesQuranReciterSearch(it, query) }
+             (group == null || reciterGroup(it.displayName) == group) && matchesQuranReciterSearch(it, query) &&
+                 (!syncedOnly || reciterTimingSupport(it, timingCoverage, surahNumber).available) }
             .sortedWith(compareByDescending<QuranReciterSource> { it.id in completedIds }
                 .thenBy { it.displayName })
     }
     val defaultReciter = remember { QuranReciterSource("default-cdn", "Mishary Rashid Al-Alafasy",
         "https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/", (1..114).toSet(), "Default recording · Hafs · Murattal") }
-    val showDefault = (group == null || group == ReciterGroup.CONTEMPORARY) && matchesQuranReciterSearch(defaultReciter, query)
+    val showDefault = !syncedOnly && (group == null || group == ReciterGroup.CONTEMPORARY) && matchesQuranReciterSearch(defaultReciter, query)
     val savedIds = storage.filterValues { it.first > 0 }.keys
     // Selecting a voice must not reorder rows or move the scroll anchor.
     val people = com.starception.submission.feature.quran.groupReciters(
@@ -170,7 +177,7 @@ internal fun ReciterSettingsSection(
     val downloadedCount = people.count { person -> person.recordings.any { com.starception.submission.feature.quran.hasCompleteQuran(it.availableSurahs) } && person.recordings.any { it.id in completedIds } }
     val legacyStart = people.indexOfFirst { person -> person.recordings.none { com.starception.submission.feature.quran.hasCompleteQuran(it.availableSurahs) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(query, group) { listState.scrollToItem(0) }
+    LaunchedEffect(query, group, syncedOnly) { listState.scrollToItem(0) }
     val selectReciter: (QuranReciterSource) -> Unit = { source ->
         preview.stop(); dismissKeyboard()
         preferences.selectSource(if (source.id == "default-cdn") null else source.copy(displayName = com.starception.submission.core.images.reciterDisplayName(source.displayName)))
@@ -197,6 +204,10 @@ internal fun ReciterSettingsSection(
                         Text("Complete recordings · All 114 surahs", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ReciterGroupFilters(group) { preview.stop(); group = it; dismissKeyboard() }
+                        FilterChip(syncedOnly, { preview.stop(); syncedOnly = !syncedOnly; dismissKeyboard() },
+                            label = { Text("Ayah-synced only") }, modifier = Modifier.testTag("ayah-sync-filter"))
+                        if (syncedOnly) Text("Matching recording/timing inventory${if (surahNumber != null) " for this Surah" else ""}. Downloads are verified before use.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (loading) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -209,7 +220,7 @@ internal fun ReciterSettingsSection(
                 } }
                 if (!loading && filtered.isEmpty() && !showDefault) item(key = "empty") {
                     Text("No matching reciters", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { query = ""; group = null }) { Text("Clear filters") }
+                    TextButton(onClick = { query = ""; group = null; syncedOnly = false }) { Text("Clear filters") }
                 }
                 if (downloadedCount > 0) item(key = "offline-heading") {
                     Text("Downloaded reciters", style = MaterialTheme.typography.titleSmall,
@@ -224,15 +235,17 @@ internal fun ReciterSettingsSection(
                     }
                     com.starception.submission.feature.quran.ReciterRecordingChooser(person,
                         id = { it.id }, style = { it.riwaya }, preferredId = selected ?: "default-cdn", savedIds = savedIds,
-                        subtitle = { (if (!com.starception.submission.feature.quran.hasCompleteQuran(it.availableSurahs)) "Saved partial recording · " else "") + (if (it.id in completedIds) "Available offline · " else if (it.id in savedIds) "Some audio saved · " else "") + "${it.availableSurahs.size} surahs" },
+                        subtitle = { reciterTimingSupport(it, timingCoverage, surahNumber).label + " · " +
+                            (if (!com.starception.submission.feature.quran.hasCompleteQuran(it.availableSurahs)) "Saved partial recording · " else "") + (if (it.id in completedIds) "Available offline · " else if (it.id in savedIds) "Some audio saved · " else "") + "${it.availableSurahs.size} surahs" },
                         onChange = { preview.stop(); openedReciter = null; if (!manageDownloads) selectReciter(it) }) { recording ->
-                        val source = recording.copy(displayName = person.name)
+                         val source = recording.copy(displayName = person.name)
+                         val timing = reciterTimingSupport(source, timingCoverage, surahNumber)
                         val completeCatalog = com.starception.submission.feature.quran.hasCompleteQuran(source.availableSurahs)
                         if (!completeCatalog) Text("Previously saved · ${source.availableSurahs.size} of 114 surahs available",
                             Modifier.padding(start = 72.dp, end = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall)
                         if (source.id == "default-cdn") {
                             ReciterChoiceRow(name = person.name,
-                                description = if (manageDownloads) "Default · Downloads in Audio" else "Default recitation",
+                                 description = if (manageDownloads) "Default · Downloads in Audio" else "Standard audio · no ayah highlighting",
                                 selected = !translationAudioSelected && selected == null,
                                 onPreview = { dismissKeyboard(); preview.toggle(null, surahNumber) },
                                 previewing = preview.activeId == "default-cdn", previewLoading = preview.activeId == "default-cdn" && preview.loading,
@@ -266,12 +279,13 @@ internal fun ReciterSettingsSection(
                                 }, onPreview = onPreview, previewing = preview.activeId == source.id,
                                 previewLoading = preview.activeId == source.id && preview.loading,
                                 actionsEnabled = deleting == null && (download.active == null || active),
-                                selectionEnabled = completeCatalog, allowDownload = completeCatalog)
+                                 selectionEnabled = completeCatalog, allowDownload = completeCatalog, timingSupport = timing)
                             else ReciterChoiceRow(name = person.name,
                                 description = (if (source.id in completedIds) "Available offline · " else "") + reciterDescription(source),
                                 selected = !translationAudioSelected && selected == source.id, onSelect = { selectReciter(source) },
                                 onPreview = onPreview, previewing = preview.activeId == source.id,
-                                previewLoading = preview.activeId == source.id && preview.loading)
+                                 previewLoading = preview.activeId == source.id && preview.loading,
+                                 statusText = timing.label, statusPositive = timing.available)
                         }
                     }
                 }
@@ -308,6 +322,7 @@ internal fun ReciterLibraryRow(
     actionsEnabled: Boolean = true,
     selectionEnabled: Boolean = true,
     allowDownload: Boolean = true,
+    timingSupport: ReciterTimingSupport? = null,
 ) {
     Surface(shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .06f) else Color.Transparent,
@@ -323,6 +338,8 @@ internal fun ReciterLibraryRow(
                             fontWeight = FontWeight.SemiBold)
                         Text(reciterDescription(reciter), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        timingSupport?.let { Text(it.label, style = MaterialTheme.typography.labelSmall,
+                            color = if (it.available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                         when {
                             status.downloading -> Text("Saving offline · ${(status.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

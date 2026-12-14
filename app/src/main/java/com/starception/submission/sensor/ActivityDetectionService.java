@@ -41,6 +41,7 @@ import com.starception.submission.ml.SalahDetectionEngine;
 import com.starception.submission.ml.SalahPosture;
 import com.starception.submission.ml.SalahSequenceValidator;
 import com.starception.submission.ml.AutomaticSalahRecognition;
+import com.starception.submission.ml.SalahSensorWindowBuffer;
 
 /**
  * ENHANCED ACTIVITY DETECTION SERVICE: Multi-sensor activity recognition
@@ -83,7 +84,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     }
     
     // Sensor sampling frequencies
-    private static final int SENSOR_DELAY_US = SensorManager.SENSOR_DELAY_UI; // ~60Hz
+    private static final int SENSOR_DELAY_US = SensorManager.SENSOR_DELAY_UI; // Generic activity, ~15Hz
+    private static final int SALAH_SENSOR_DELAY_US = 20_000; // Explicit 50Hz, matching the recorder
     private static final long LOCATION_UPDATE_INTERVAL = 1000; // 1 second
     private static final float LOCATION_UPDATE_DISTANCE = 1.0f; // 1 meter
     
@@ -201,11 +203,11 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
      * varying with whatever else happened to be listening. 18ms rather than 20ms so
      * ordinary delivery jitter is not mistaken for an extra sample.
      */
-    private static final long MIN_SALAH_SAMPLE_INTERVAL_NS = 18_000_000L;
-    private long lastSalahAccelSampleNs = 0L;
-    private long lastSalahGyroSampleNs = 0L;
-    private final List<float[]> salahAccelWindow = new ArrayList<>(); // [x,y,z] per sample
-    private final List<float[]> salahGyroWindow = new ArrayList<>();  // [x,y,z] per sample
+    private final SalahSensorWindowBuffer salahSensorWindows = new SalahSensorWindowBuffer();
+    private long salahWallAnchorMs;
+    private long salahSensorAnchorNs;
+    private long lastSalahWindowElapsedMs;
+    private long lastSalahStreamLogMs;
     private SalahPosture currentSalahPosture = null;
     private float currentSalahConfidence = 0f;
     private boolean isPrayerActive = false;
@@ -269,6 +271,10 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             if (!isRunning.get() || activeHandler == null) {
                 return;
             }
+            if (salahDetectionEnabled) {
+                if (android.os.SystemClock.elapsedRealtime() - lastWakeLockRenewalElapsedMs >= 60_000L) acquireWakeLock();
+                checkSalahStreamFreshness();
+            }
             analyzeCurrentActivity();
             if (isRunning.get() && analysisHandler == activeHandler) {
                 activeHandler.postDelayed(this, ANALYSIS_INTERVAL);
@@ -287,6 +293,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
     // WakeLock to prevent CPU from sleeping during detection
     private PowerManager.WakeLock wakeLock;
+    private long lastWakeLockRenewalElapsedMs;
     
     // Data structures for sensor data
     private static class AccelerometerData {
@@ -502,6 +509,10 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
         // Initialize timing variables
         lastActivityChange = System.currentTimeMillis();
+        salahWallAnchorMs = System.currentTimeMillis();
+        salahSensorAnchorNs = android.os.SystemClock.elapsedRealtimeNanos();
+        salahSensorWindows.reset();
+        lastSalahWindowElapsedMs = 0L;
 
         // Acquire partial wake lock to keep CPU running for sensor processing
         acquireWakeLock();
@@ -523,12 +534,14 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
         // Register sensor listeners with Handler for continuous background updates
         if (accelerometer != null) {
-            sensorManager.registerListener(this, accelerometer, SENSOR_DELAY_US, sensorHandler);
+            sensorManager.registerListener(this, accelerometer,
+                    salahDetectionEnabled ? SALAH_SENSOR_DELAY_US : SENSOR_DELAY_US, 0, sensorHandler);
             Log.i(TAG, "Accelerometer registered with Handler");
         }
 
         if (gyroscope != null) {
-            sensorManager.registerListener(this, gyroscope, SENSOR_DELAY_US, sensorHandler);
+            sensorManager.registerListener(this, gyroscope,
+                    salahDetectionEnabled ? SALAH_SENSOR_DELAY_US : SENSOR_DELAY_US, 0, sensorHandler);
             Log.i(TAG, "Gyroscope registered with Handler");
         }
 
@@ -573,7 +586,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /**
      * Acquire partial wake lock to keep CPU running for sensor processing
      */
-    private void acquireWakeLock() {
+    private synchronized void acquireWakeLock() {
+        if (!isRunning.get()) return;
         try {
             PowerManager powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             if (powerManager != null) {
@@ -582,12 +596,13 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                         PowerManager.PARTIAL_WAKE_LOCK,
                         "ActivityDetection::SensorWakeLock"
                     );
+                    wakeLock.setReferenceCounted(false);
                 }
-                if (!wakeLock.isHeld()) {
-                    // Keep the sensor fallback bounded. Google Activity Transition is the
-                    // wake-up-capable authority once the device sleeps.
+                if (salahDetectionEnabled || !wakeLock.isHeld()) {
+                    // Google Activity Transition cannot detect prayer. Renew before
+                    // expiry while explicitly enabled; stopDetection still releases it.
                     wakeLock.acquire(10 * 60 * 1000L);
-                    Log.i(TAG, "✅ WakeLock acquired for sensor processing");
+                    lastWakeLockRenewalElapsedMs = android.os.SystemClock.elapsedRealtime();
                 }
             }
         } catch (Exception e) {
@@ -598,7 +613,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /**
      * Release wake lock
      */
-    private void releaseWakeLock() {
+    private synchronized void releaseWakeLock() {
         try {
             if (wakeLock != null) {
                 if (wakeLock.isHeld()) {
@@ -658,8 +673,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         closeSalahLogFile();
 
         // Clean up salah detection
-        synchronized (salahAccelWindow) { salahAccelWindow.clear(); lastSalahAccelSampleNs = 0L; }
-        synchronized (salahGyroWindow) { salahGyroWindow.clear(); lastSalahGyroSampleNs = 0L; }
+        salahSensorWindows.reset();
+        lastSalahWindowElapsedMs = 0L;
         isPrayerActive = false;
         currentSalahPosture = null;
         currentSalahConfidence = 0f;
@@ -1537,31 +1552,19 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
         // Feed raw sensor data to salah posture detection (uses unfiltered values for ML)
         if (salahDetectionEnabled && salahDetectionEngine != null) {
+            SalahSensorWindowBuffer.Window window = null;
+            long arrivalNs = android.os.SystemClock.elapsedRealtimeNanos();
             switch (event.sensor.getType()) {
                 case Sensor.TYPE_ACCELEROMETER:
-                    synchronized (salahAccelWindow) {
-                        if (acceptSalahSample(event.timestamp, lastSalahAccelSampleNs)) {
-                            lastSalahAccelSampleNs = event.timestamp;
-                            salahAccelWindow.add(new float[]{event.values[0], event.values[1], event.values[2]});
-                        }
-                    }
+                    window = salahSensorWindows.addAccelerometer(event.timestamp,
+                            event.values[0], event.values[1], event.values[2], arrivalNs);
                     break;
                 case Sensor.TYPE_GYROSCOPE:
-                    synchronized (salahGyroWindow) {
-                        if (acceptSalahSample(event.timestamp, lastSalahGyroSampleNs)) {
-                            lastSalahGyroSampleNs = event.timestamp;
-                            salahGyroWindow.add(new float[]{event.values[0], event.values[1], event.values[2]});
-                        }
-                    }
+                    window = salahSensorWindows.addGyroscope(event.timestamp,
+                            event.values[0], event.values[1], event.values[2], arrivalNs);
                     break;
             }
-            // Check if we have a full salah window (5 accel + 5 gyro samples)
-            boolean salahAccelReady, salahGyroReady;
-            synchronized (salahAccelWindow) { salahAccelReady = salahAccelWindow.size() >= SALAH_WINDOW_SIZE; }
-            synchronized (salahGyroWindow) { salahGyroReady = salahGyroWindow.size() >= SALAH_WINDOW_SIZE; }
-            if (salahAccelReady && salahGyroReady) {
-                processSalahWindow();
-            }
+            if (window != null) processSalahWindow(window);
         }
 
         // Clean old data periodically
@@ -2005,76 +2008,47 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     // SALAH (PRAYER) POSTURE DETECTION
     // ═══════════════════════════════════════════════════════
 
-    /**
-     * Process a complete 100ms sensor window through the salah ML model.
-     * Called from onSensorChanged when both accel and gyro buffers have 5+ samples.
-     */
-    /**
-     * Whether a sensor event is far enough from the last one fed to the salah model.
-     * Mirrors SalahDataCollectionService.shouldAcceptSample so inference and training see
-     * windows of the same duration. See {@link #MIN_SALAH_SAMPLE_INTERVAL_NS}.
-     */
-    private boolean acceptSalahSample(long eventTimestampNs, long lastAcceptedNs) {
-        if (lastAcceptedNs == 0L) return true;
-        long elapsed = eventTimestampNs - lastAcceptedNs;
-        // Some devices restart event timestamps (e.g. across a suspend); never stall.
-        if (elapsed < 0L) return true;
-        return elapsed >= MIN_SALAH_SAMPLE_INTERVAL_NS;
+    private synchronized void checkSalahStreamFreshness() {
+        if (lastSalahWindowElapsedMs == 0L) return;
+        long gap = android.os.SystemClock.elapsedRealtime() - lastSalahWindowElapsedMs;
+        if (gap <= 2_000L) return;
+        int count = automaticSalahRecognition == null ? 0 : automaticSalahRecognition.getCompletedRakahs();
+        Log.w(TAG, "Salah sensor stream gap: " + gap + "ms; resetting stale evidence");
+        writeSalahLogEvent("STREAM GAP " + gap + "ms; pending=" + salahSensorWindows.getPendingAccel() + "/" +
+                salahSensorWindows.getPendingGyro() + "; previous observed cycles=" + count);
+        lastSalahWindowElapsedMs = 0L;
+        salahSensorWindows.reset();
+        if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
+        if (salahDetectionEngine != null) salahDetectionEngine.reset();
+        if (isPrayerActive) {
+            isPrayerActive = false;
+            disablePrayerDnd();
+            if (salahPostureCallback != null && currentSalahPosture != null) {
+                salahPostureCallback.onPostureChanged(currentSalahPosture, 0f,
+                        SalahSequenceValidator.PrayerState.COMPLETED, count);
+            }
+        }
+        currentSalahPosture = null;
+        currentSalahConfidence = 0f;
+        lastSalahInferenceTime = 0L;
     }
 
-    private synchronized void processSalahWindow() {
+    /** Process only fresh, hardware-timestamped, paired ~100ms windows. */
+    private synchronized void processSalahWindow(SalahSensorWindowBuffer.Window window) {
         if (!salahDetectionEnabled || salahDetectionEngine == null || automaticSalahRecognition == null) return;
-        float[] ax, ay, az, gx, gy, gz;
-
-        synchronized (salahAccelWindow) {
-            if (salahAccelWindow.size() < SALAH_WINDOW_SIZE) return;
-            ax = new float[SALAH_WINDOW_SIZE];
-            ay = new float[SALAH_WINDOW_SIZE];
-            az = new float[SALAH_WINDOW_SIZE];
-            for (int i = 0; i < SALAH_WINDOW_SIZE; i++) {
-                float[] sample = salahAccelWindow.get(i);
-                ax[i] = sample[0];
-                ay[i] = sample[1];
-                az[i] = sample[2];
-            }
-            // Remove consumed samples (keep overflow for next window)
-            for (int i = 0; i < SALAH_WINDOW_SIZE; i++) {
-                salahAccelWindow.remove(0);
-            }
-        }
-
-        synchronized (salahGyroWindow) {
-            if (salahGyroWindow.size() < SALAH_WINDOW_SIZE) return;
-            gx = new float[SALAH_WINDOW_SIZE];
-            gy = new float[SALAH_WINDOW_SIZE];
-            gz = new float[SALAH_WINDOW_SIZE];
-            for (int i = 0; i < SALAH_WINDOW_SIZE; i++) {
-                float[] sample = salahGyroWindow.get(i);
-                gx[i] = sample[0];
-                gy[i] = sample[1];
-                gz[i] = sample[2];
-            }
-            for (int i = 0; i < SALAH_WINDOW_SIZE; i++) {
-                salahGyroWindow.remove(0);
-            }
-        }
-
-        // Compute summary features for the sample
-        float avgAx = mean(ax), avgAy = mean(ay), avgAz = mean(az);
-        float avgGx = mean(gx), avgGy = mean(gy), avgGz = mean(gz);
-        float pitch = (float) Math.toDegrees(Math.atan2(avgAy, avgAz));
-        float roll = (float) Math.toDegrees(Math.atan2(avgAx, avgAz));
-        float accelMag = (float) Math.sqrt(avgAx * avgAx + avgAy * avgAy + avgAz * avgAz);
-        float gyroMag = (float) Math.sqrt(avgGx * avgGx + avgGy * avgGy + avgGz * avgGz);
-
-        // Create sample and run inference
-        SalahDataSample sample = new SalahDataSample(
-                System.currentTimeMillis(), "live", SalahPosture.QIYAM,
-                ax, ay, az, gx, gy, gz,
-                pitch, roll, accelMag, gyroMag
-        );
+        // Pose durations follow the hardware timestamps even if callbacks arrive
+        // in a burst. Pairing and freshness checks precede inference.
+        SalahDataSample sample = window.asSample(salahWallAnchorMs, salahSensorAnchorNs);
+        float pitch = sample.getPitch(), roll = sample.getRoll();
+        float accelMag = sample.getAccelMagnitude(), gyroMag = sample.getGyroMagnitude();
 
         SalahDetectionEngine.ClassificationResult result = salahDetectionEngine.addSampleAndClassify(sample);
+        if (!SalahSensorWindowBuffer.isCurrent(window.getSensorTimestampNs(), android.os.SystemClock.elapsedRealtimeNanos())) {
+            Log.w(TAG, "Discarded delayed Salah inference instead of publishing late prayer evidence");
+            writeSalahLogEvent("STREAM delayed inference discarded");
+            return;
+        }
+        lastSalahWindowElapsedMs = android.os.SystemClock.elapsedRealtime();
         AutomaticSalahRecognition.Result recognition = automaticSalahRecognition.process(sample,
                 result == null ? null : result.getPosture(),
                 result == null ? null : Float.valueOf(result.getConfidence()));
@@ -2083,6 +2057,14 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         // Open log file on first inference if not already open
         if (salahLogWriter == null) {
             openSalahLogFile();
+        }
+        if (lastSalahWindowElapsedMs - lastSalahStreamLogMs >= 30_000L) {
+            lastSalahStreamLogMs = lastSalahWindowElapsedMs;
+            writeSalahLogEvent("STREAM lag_ms=" +
+                    (android.os.SystemClock.elapsedRealtimeNanos() - window.getSensorTimestampNs()) / 1_000_000L +
+                    " skew_ms=" + window.getCenterSkewNs() / 1_000_000L +
+                    " pending=" + salahSensorWindows.getPendingAccel() + "/" + salahSensorWindows.getPendingGyro() +
+                    " dropped=" + salahSensorWindows.getDroppedSamples() + " stale=" + salahSensorWindows.getStaleSamples());
         }
 
         long now = System.currentTimeMillis();
@@ -2311,12 +2293,21 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
      * Enable or disable salah detection
      */
     public synchronized void setSalahDetectionEnabled(boolean enabled) {
+        boolean wasEnabled = this.salahDetectionEnabled;
         this.salahDetectionEnabled = enabled && salahDetectionEngine != null &&
                 com.starception.submission.ml.SalahExperimentalSettings.detectionAllowed(context, salahDetectionEngine.getModelStatus());
         // Start the next window from a clean slate; a timestamp left over from a previous
         // enable would otherwise gate the first sample against a stale reference.
-        synchronized (salahAccelWindow) { lastSalahAccelSampleNs = 0L; }
-        synchronized (salahGyroWindow) { lastSalahGyroSampleNs = 0L; }
+        salahSensorWindows.reset();
+        salahWallAnchorMs = System.currentTimeMillis();
+        salahSensorAnchorNs = android.os.SystemClock.elapsedRealtimeNanos();
+        lastSalahWindowElapsedMs = 0L;
+        if (isRunning.get() && wasEnabled != this.salahDetectionEnabled) {
+            int rate = this.salahDetectionEnabled ? SALAH_SENSOR_DELAY_US : SENSOR_DELAY_US;
+            if (accelerometer != null) sensorManager.registerListener(this, accelerometer, rate, 0, sensorHandler);
+            if (gyroscope != null) sensorManager.registerListener(this, gyroscope, rate, 0, sensorHandler);
+            if (this.salahDetectionEnabled) acquireWakeLock();
+        }
         if (!this.salahDetectionEnabled) {
             // Restore DND if disabling salah detection during active prayer
             disablePrayerDnd();

@@ -486,6 +486,16 @@ private fun createPrayerTimesViewController(
     nativeDesktopNavigation: Boolean = false,
     onSelectBottom: ((Int) -> Unit)?,
 ): UIViewController = ComposeUIViewController {
+    LaunchedEffect(salahTfliteService) {
+        com.starception.submission.shared.ml.IosSalahLifecycle.install(salahTfliteService?.let { service ->
+            {
+                readBundledSalahNormParams()?.let { json ->
+                    com.starception.submission.shared.ml.SalahQualityAnalyzer(service,
+                        com.starception.submission.shared.ml.SalahNormParams.parse(json)).liveClassifier()
+                }
+            }
+        })
+    }
     com.starception.submission.shared.audio.QuranReciterLibrary.platform =
         com.starception.submission.shared.audio.IosReciterLibrary
     // Register system media before the content-setup gate. Playback state can
@@ -1152,6 +1162,7 @@ private fun createPrayerTimesViewController(
                         onOpenHadithSource = actions.onOpenHadithSource,
                         onOpenQuranicDua = actions.onOpenQuranicDua,
                         onOpenFortressChapter = actions.onOpenFortressChapter,
+                        onOpenFortressInvocation = actions.onOpenFortressInvocation,
                         onOpenShamayelBook = actions.onOpenShamayelBook,
                         onOpenQibla = actions.onOpenQibla,
                         onOpenDrivingMode = actions.onOpenDrivingMode,

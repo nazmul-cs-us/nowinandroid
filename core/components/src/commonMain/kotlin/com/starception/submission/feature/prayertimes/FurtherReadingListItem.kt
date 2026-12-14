@@ -110,6 +110,7 @@ fun FurtherReadingListItem(
     inlinePassage: String? = null,
     previewContent: ReadingDetailContent = ReadingDetailContent(inlinePassage ?: copyExcerpt.orEmpty()),
     loadPreviewContent: (suspend () -> ReadingDetailContent?)? = null,
+    onPreviewVisibleChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val revealWidth = if (onDelete != null) 152.dp else 100.dp
@@ -128,6 +129,9 @@ fun FurtherReadingListItem(
     var gestureOriginSide by remember { mutableIntStateOf(0) }
     var startActions by remember { mutableStateOf(false) }
     var previewVisible by remember { mutableStateOf(false) }
+    val previewObserver = rememberUpdatedState(onPreviewVisibleChange)
+    LaunchedEffect(previewVisible) { previewObserver.value(previewVisible) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { previewObserver.value(false) } }
     val canPreview = kind != FurtherReadingKind.Quran
     val scope = rememberCoroutineScope()
     val currentOpen = rememberUpdatedState(onOpen)

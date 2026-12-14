@@ -1196,6 +1196,7 @@ internal fun QuranDetailScreen(
                     if (mushafMode) {
                         MushafPagerView(
                             verses = displayVerses,
+                            recitingAyah = globalPlayback?.takeIf { it.surahNumber == number }?.recitingAyah,
                             arabicFont = selectedArabicFont,
                             arabicFontSize = arabicFontSize * 0.68f,
                             showTranslation = showTranslation,
@@ -1833,6 +1834,7 @@ internal fun FortressChapterScreen(
     player: QuranAudioPlayer,
     store: SharedContentStore,
     onBack: () -> Unit,
+    initialPosition: Int? = null,
 ) {
     val repository = remember { createSharedFortressRepository() }
     var loadAttempt by remember { mutableStateOf(0) }
@@ -1877,6 +1879,10 @@ internal fun FortressChapterScreen(
     }
     var playingId by remember { mutableStateOf<Int?>(null) }
     val chapterListState = rememberLazyListState()
+    LaunchedEffect(invocations, initialPosition) {
+        val index = invocations.indexOfFirst { it.position == initialPosition }
+        if (index >= 0) chapterListState.scrollToItem(index)
+    }
     ImmersiveDetailScaffold(onBack = onBack, header = {
         Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             NewsHeaderArtwork(

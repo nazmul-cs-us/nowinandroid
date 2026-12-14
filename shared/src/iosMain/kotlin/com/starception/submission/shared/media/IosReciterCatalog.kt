@@ -9,10 +9,9 @@ import kotlinx.serialization.json.jsonPrimitive
 /** MP3Quran catalog shared with the Android reciter list, fetched on iOS. */
 object IosReciterCatalog {
     suspend fun fetch(): List<QuranReciterSource> {
-        val body = AssetPlatform.fetchText("https://www.mp3quran.net/api/v3/reciters?language=eng")
-            ?: return emptyList()
+        val body = AssetPlatform.fetchText("https://www.mp3quran.net/api/v3/reciters?language=eng") ?: "{}"
         val root = Json.parseToJsonElement(body).jsonObject
-        return root["reciters"]?.jsonArray.orEmpty().flatMap { item ->
+        val mp3 = root["reciters"]?.jsonArray.orEmpty().flatMap { item ->
             val reciter = item.jsonObject
             val reciterId = reciter["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
             val name = reciter["name"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
@@ -34,5 +33,11 @@ object IosReciterCatalog {
                 )
             }
         }.distinctBy { it.id }.sortedBy { it.displayName }
+        val cached = runCatching { Json.decodeFromString<List<QuranReciterSource>>(
+            com.starception.submission.shared.storage.platformKeyValueStore().getString("quran_reciter_catalog").orEmpty())
+        }.getOrDefault(emptyList()).filter { it.qdcRecordingId != null }
+        val qdc = try { IosQdcCatalog.fetch() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { emptyList() }
+        return (mp3 + qdc + cached).distinctBy { it.id }.sortedBy { it.displayName }
     }
 }

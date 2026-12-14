@@ -25,6 +25,8 @@ data class SalahSessionInfo(
     val sampleCount: Int,
     val postureCounts: Map<String, Int>,
     val lastModifiedMs: Long,
+    val needsReview: Boolean = false,
+    val unitsVerified: Boolean = true,
 )
 
 /**

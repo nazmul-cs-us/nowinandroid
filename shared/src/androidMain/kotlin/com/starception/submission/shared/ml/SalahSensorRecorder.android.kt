@@ -21,6 +21,7 @@ package com.starception.submission.shared.ml
  * its own SalahDataCollectionService, so this target is a stub.
  */
 actual class SalahSensorRecorder actual constructor() {
-    actual fun start(sessionId: String, onSample: (SalahDataSample) -> Unit) = false
+    actual fun start(sessionId: String, keepScreenAwake: Boolean,
+        onInterrupted: (String) -> Unit, onSample: (SalahDataSample) -> Unit) = false
     actual fun stop() = Unit
 }

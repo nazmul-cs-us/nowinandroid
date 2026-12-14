@@ -22,121 +22,103 @@ import platform.CoreMotion.CMMotionManager
 import platform.Foundation.NSDate
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.timeIntervalSince1970
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.sqrt
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSRecursiveLock
+import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationWillResignActiveNotification
+import platform.darwin.NSObjectProtocol
 
 private const val SAMPLE_HZ = 50.0
-private const val WINDOW_SIZE = 5
 
 /**
  * Streams 50Hz sensor windows through CoreMotion's accelerometer and gyroscope,
- * assembling 5-sample / 100ms [SalahDataSample] windows — the same cadence as
- * the Android SalahDataCollectionService. The handler queues are the main
- * queue; keep [start]/[stop] on the composition thread.
+ * assembling timestamp-paired windows off Main. start/stop belong on Main;
+ * sample callbacks run serially on the sensor queue and must not call UIKit.
+ * No unsupported background mode is used to keep CoreMotion alive.
  */
 @OptIn(ExperimentalForeignApi::class)
 actual class SalahSensorRecorder actual constructor() {
     private val motion = CMMotionManager()
 
-    private var sessionId: String = ""
-    private var onSample: ((SalahDataSample) -> Unit)? = null
+    private val queue = NSOperationQueue().apply {
+        name = "com.starception.submission.salah-sensors"
+        maxConcurrentOperationCount = 1
+    }
+    private val stateLock = NSRecursiveLock()
+    private val windows = SalahSensorWindowBuffer()
+    private var active = false
+    private var generation = 0L
+    private var observer: NSObjectProtocol? = null
+    private var previousIdleTimer: Boolean? = null
 
-    private val ax = FloatArray(WINDOW_SIZE)
-    private val ay = FloatArray(WINDOW_SIZE)
-    private val az = FloatArray(WINDOW_SIZE)
-    private val gx = FloatArray(WINDOW_SIZE)
-    private val gy = FloatArray(WINDOW_SIZE)
-    private val gz = FloatArray(WINDOW_SIZE)
-    private var windowFill = 0
-
-    private var lastAccelX = 0.0
-    private var lastAccelY = 0.0
-    private var lastAccelZ = 0.0
-    private var lastGyroX = 0.0
-    private var lastGyroY = 0.0
-    private var lastGyroZ = 0.0
-
-    actual fun start(sessionId: String, onSample: (SalahDataSample) -> Unit): Boolean {
+    actual fun start(sessionId: String, keepScreenAwake: Boolean,
+        onInterrupted: (String) -> Unit, onSample: (SalahDataSample) -> Unit): Boolean {
         stop()
         if (!motion.isAccelerometerAvailable() || !motion.isGyroAvailable()) {
             return false
         }
-        this.sessionId = sessionId
-        this.onSample = onSample
-        windowFill = 0
+        val wallAnchor = (NSDate().timeIntervalSince1970 * 1000).toLong()
+        val sensorAnchor = nowNs()
+        stateLock.lock()
+        val token: Long
+        try { windows.reset(); active = true; generation++; token = generation }
+        finally { stateLock.unlock() }
+        if (keepScreenAwake) {
+            previousIdleTimer = UIApplication.sharedApplication.idleTimerDisabled
+            UIApplication.sharedApplication.idleTimerDisabled = true
+        }
+        fun interrupt(reason: String) {
+            NSOperationQueue.mainQueue().addOperationWithBlock {
+                stateLock.lock()
+                val current = try { active && generation == token } finally { stateLock.unlock() }
+                if (current) { stop(); onInterrupted(reason) }
+            }
+        }
+        observer = NSNotificationCenter.defaultCenter.addObserverForName(
+            UIApplicationWillResignActiveNotification, `object` = null, queue = NSOperationQueue.mainQueue(),
+        ) { interrupt("Paused: keep the app open for live motion detection. iOS can suspend background sensors.") }
         val interval = 1.0 / SAMPLE_HZ
         motion.accelerometerUpdateInterval = interval
         motion.gyroUpdateInterval = interval
-        val queue = NSOperationQueue.mainQueue()
-        motion.startAccelerometerUpdatesToQueue(queue) { data, _ ->
+        motion.startAccelerometerUpdatesToQueue(queue) { data, error ->
+            if (error != null) { interrupt("Motion access unavailable: ${error.localizedDescription}"); return@startAccelerometerUpdatesToQueue }
             val reading = data ?: return@startAccelerometerUpdatesToQueue
-            // CValue<CMAcceleration> — the struct fields are only addressable
-            // inside use{} (scoped placement).
-            reading.acceleration.useContents {
-                lastAccelX = x
-                lastAccelY = y
-                lastAccelZ = z
-            }
-            maybeEmitWindow()
+            stateLock.lock()
+            try {
+                if (active && generation == token) reading.acceleration.useContents {
+                    windows.addAccelerometer((reading.timestamp * 1e9).toLong(),
+                        SalahSensorWindowBuffer.coreMotionAcceleration(x), SalahSensorWindowBuffer.coreMotionAcceleration(y),
+                        SalahSensorWindowBuffer.coreMotionAcceleration(z), nowNs())?.let { window ->
+                        if (SalahSensorWindowBuffer.isCurrent(window.sensorTimestampNs, nowNs()))
+                            onSample(window.asSample(wallAnchor, sensorAnchor, sessionId))
+                    }
+                }
+            } finally { stateLock.unlock() }
         }
-        motion.startGyroUpdatesToQueue(queue) { data, _ ->
+        motion.startGyroUpdatesToQueue(queue) { data, error ->
+            if (error != null) { interrupt("Motion access unavailable: ${error.localizedDescription}"); return@startGyroUpdatesToQueue }
             val reading = data ?: return@startGyroUpdatesToQueue
-            reading.rotationRate.useContents {
-                lastGyroX = x
-                lastGyroY = y
-                lastGyroZ = z
-            }
+            stateLock.lock()
+            try {
+                if (active && generation == token) reading.rotationRate.useContents {
+                    windows.addGyroscope((reading.timestamp * 1e9).toLong(), x.toFloat(), y.toFloat(), z.toFloat(), nowNs())
+                        ?.let { window -> if (SalahSensorWindowBuffer.isCurrent(window.sensorTimestampNs, nowNs()))
+                            onSample(window.asSample(wallAnchor, sensorAnchor, sessionId)) }
+                }
+            } finally { stateLock.unlock() }
         }
         return true
     }
 
     actual fun stop() {
+        stateLock.lock()
+        try { active = false; generation++; windows.reset() } finally { stateLock.unlock() }
         motion.stopAccelerometerUpdates()
         motion.stopGyroUpdates()
-        onSample = null
-        windowFill = 0
+        observer?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }; observer = null
+        previousIdleTimer?.let { UIApplication.sharedApplication.idleTimerDisabled = it }; previousIdleTimer = null
     }
 
-    private fun maybeEmitWindow() {
-        if (windowFill < WINDOW_SIZE) {
-            val i = windowFill
-            ax[i] = lastAccelX.toFloat()
-            ay[i] = lastAccelY.toFloat()
-            az[i] = lastAccelZ.toFloat()
-            // CoreMotion gyroscope is rad/s; Android's SensorManager reports
-            // rad/s too, so both feed the model identically.
-            gx[i] = lastGyroX.toFloat()
-            gy[i] = lastGyroY.toFloat()
-            gz[i] = lastGyroZ.toFloat()
-            windowFill++
-            if (windowFill < WINDOW_SIZE) return
-        }
-
-        // Window full — emit and start the next one.
-        val pitch = (atan2(lastAccelY, lastAccelZ) * 180.0 / PI).toFloat()
-        val roll = (atan2(lastAccelX, lastAccelZ) * 180.0 / PI).toFloat()
-        val accelMag = sqrt(lastAccelX * lastAccelX + lastAccelY * lastAccelY + lastAccelZ * lastAccelZ).toFloat()
-        val gyroMag = sqrt(lastGyroX * lastGyroX + lastGyroY * lastGyroY + lastGyroZ * lastGyroZ).toFloat()
-
-        val sample = SalahDataSample(
-            timestamp = (NSDate().timeIntervalSince1970 * 1000).toLong(),
-            sessionId = sessionId,
-            // The shared recorder captures raw windows; the caller labels the
-            // posture when persisting training data.
-            posture = SalahPosture.QIYAM,
-            accelX = ax.copyOf(),
-            accelY = ay.copyOf(),
-            accelZ = az.copyOf(),
-            gyroX = gx.copyOf(),
-            gyroY = gy.copyOf(),
-            gyroZ = gz.copyOf(),
-            pitch = pitch,
-            roll = roll,
-            accelMagnitude = accelMag,
-            gyroMagnitude = gyroMag,
-        )
-        onSample?.invoke(sample)
-        windowFill = 0
-    }
+    private fun nowNs() = (NSProcessInfo.processInfo.systemUptime * 1e9).toLong()
 }

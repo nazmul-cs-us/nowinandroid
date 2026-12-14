@@ -1,0 +1,64 @@
+package com.starception.submission.shared.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.starception.submission.core.ui.FlaticonIcon
+import com.starception.submission.core.ui.FlaticonIcons
+import com.starception.submission.shared.ml.ForegroundSalahMonitoring
+
+@Composable
+internal fun SalahTrainingEntry(onOpen: () -> Unit) {
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().testTag("salah-training-entry"),
+        shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                FlaticonIcon(FlaticonIcons.POSTURE_TRAINING, null, Modifier.padding(12.dp).size(24.dp), fontSize = 22.sp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Salah Training", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Record, review and test prayer detection", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FlaticonIcon(FlaticonIcons.ANGLE_RIGHT, null, fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+internal fun ForegroundPrayerMonitoringSettings() {
+    val state by ForegroundSalahMonitoring.status.collectAsState()
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Automatic prayer estimates", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Switch(state.enabled, ForegroundSalahMonitoring::setEnabled)
+            }
+            Text("App-open monitoring only. iOS can suspend motion sensors when the app is backgrounded or the phone is locked.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state.message ?: when (state.mode) {
+                ForegroundSalahMonitoring.Mode.DISABLED -> "Off"
+                ForegroundSalahMonitoring.Mode.STARTING -> "Preparing motion detection…"
+                ForegroundSalahMonitoring.Mode.MONITORING -> if (state.praying) "Prayer estimated · ${state.rakahs} rak’ahs observed" else "Monitoring · waiting for a prayer pattern"
+                ForegroundSalahMonitoring.Mode.PAUSED -> "Paused while the app is inactive"
+                ForegroundSalahMonitoring.Mode.UNAVAILABLE -> "Motion sensors unavailable"
+            }, style = MaterialTheme.typography.labelMedium)
+            Text("Estimates do not mark prayers complete or change Focus, notification or audio settings.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+internal fun ForegroundPrayerEstimateLabel(color: androidx.compose.ui.graphics.Color) {
+    val state by ForegroundSalahMonitoring.status.collectAsState()
+    if (state.praying) Text("Prayer estimate · ${state.posture?.displayName.orEmpty()} · ${state.rakahs} rak’ahs observed",
+        style = MaterialTheme.typography.labelMedium, color = color, modifier = Modifier.padding(top = 6.dp)
+            .testTag("foreground-prayer-estimate"))
+}

@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +41,14 @@ internal fun TodayQuranMushaf(
     textAlignment: String,
     tajweedAnnotations: Map<Int, List<SharedTajweedAnnotation>>,
     modifier: Modifier = Modifier,
+    readingState: TodayReadingState? = null,
 ) {
     if (verses.isEmpty()) return
+    val playback by com.starception.submission.shared.media.QuranPlaybackBus.state.collectAsState()
     key(surahNumber) {
-        var page by remember { mutableIntStateOf(1) }
-        var pageCount by remember { mutableIntStateOf(1) }
+        val retained = readingState ?: remember { TodayReadingState() }
+        val page = retained.page
+        val pageCount = retained.pageCount
         val content = remember(verses, surahNumber, tajweedAnnotations) {
             prepareHomeMushaf(surahNumber, verses, tajweedAnnotations)
         }
@@ -55,23 +59,24 @@ internal fun TodayQuranMushaf(
                 // Match the continuous-page typesetting used by Android and Surah details.
                 arabicFontSize = arabicFontSize * 0.68f,
                 embedded = true,
+                recitingAyah = playback?.takeIf { it.surahNumber == surahNumber }?.recitingAyah,
                 showTranslation = showTranslation,
                 textAlignment = textAlignment,
                 showBismillah = surahNumber !in listOf(1, 9),
                 tajweedAnnotations = content.tajweed,
                 requestedPage = page,
-                onPageChanged = { current, total -> page = current; pageCount = total },
+                onPageChanged = { current, total -> retained.page = current; retained.pageCount = total },
                 modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)),
             )
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { page-- }, enabled = page > 1,
+                TextButton(onClick = { retained.page-- }, enabled = page > 1,
                     modifier = Modifier.semantics { contentDescription = "Previous Mushaf page" }) {
                     Text("Previous", color = Color.White.copy(alpha = if (page > 1) 1f else .38f))
                 }
                 Text("Page $page of $pageCount", modifier = Modifier.testTag("todayQuranMushafPageNumber"),
                     style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = .85f), textAlign = TextAlign.Center)
-                TextButton(onClick = { page++ }, enabled = page < pageCount,
+                TextButton(onClick = { retained.page++ }, enabled = page < pageCount,
                     modifier = Modifier.semantics { contentDescription = "Next Mushaf page" }) {
                     Text("Next", color = Color.White.copy(alpha = if (page < pageCount) 1f else .38f))
                 }

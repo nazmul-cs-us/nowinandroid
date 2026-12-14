@@ -22,7 +22,8 @@ package com.starception.submission.shared.ml
  */
 expect class SalahSensorRecorder() {
     /** Starts streaming; returns false when sensors are unavailable. */
-    fun start(sessionId: String, onSample: (SalahDataSample) -> Unit): Boolean
+    fun start(sessionId: String, keepScreenAwake: Boolean = false,
+        onInterrupted: (String) -> Unit = {}, onSample: (SalahDataSample) -> Unit): Boolean
 
     fun stop()
 }

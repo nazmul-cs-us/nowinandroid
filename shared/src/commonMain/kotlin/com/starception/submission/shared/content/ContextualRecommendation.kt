@@ -94,9 +94,20 @@ fun contextualRecommendation(
     hour: Int,
     fortressInvocationsByChapter: Map<Int, List<FortressInvocation>> = emptyMap(),
     chapterTitles: Map<Int, String> = emptyMap(),
+    preferredRoutine: InterestRoutine? = null,
 ): ContextualRecommendation {
     val dayName = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
     val epochDay = date.toEpochDays().toInt()
+
+    preferredRoutine?.let { routine ->
+        val available = fortressInvocationsByChapter[routine.chapter].orEmpty().filter(routine::accepts)
+        if (available.isNotEmpty()) {
+            val dua = available[epochDay.mod(available.size)]
+            return ContextualRecommendation(routine.title, dua.previewText(chapterTitles[routine.chapter].orEmpty()),
+                "Fortress of the Muslim · Dua ${dua.position}", "Open ${chapterTitles[routine.chapter].orEmpty()}",
+                ContextualRecommendation.Target.FortressDua(dua.chapterId, dua.position))
+        }
+    }
 
     if (date.dayOfWeek == DayOfWeek.FRIDAY) {
         val surah = QuranData.surahs.first { it.number == 18 }

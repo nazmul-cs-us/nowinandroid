@@ -165,6 +165,7 @@ import com.starception.submission.shared.SharedPrayerDay
 import com.starception.submission.shared.SharedPrayerSlot
 import com.starception.submission.shared.audio.QuranAudioPlayer
 import com.starception.submission.shared.content.SharedContentStore
+import com.starception.submission.shared.content.interestRoutine
 import com.starception.submission.shared.content.SharedNewsResource
 import com.starception.submission.shared.content.canonicalSearchQuery
 import com.starception.submission.shared.content.createSharedNewsRepository
@@ -256,6 +257,7 @@ fun PrayerTimesScreen(
     onOpenHadithSource: (String, Int) -> Unit = { _, _ -> },
     onOpenQuranicDua: (Int) -> Unit = {},
     onOpenFortressChapter: (Int) -> Unit = {},
+    onOpenFortressInvocation: (Int, Int) -> Unit = { chapter, _ -> onOpenFortressChapter(chapter) },
     onOpenShamayelBook: (Int) -> Unit = {},
     selectedBottomIndex: Int = 0,
     onSelectBottom: (Int) -> Unit = {},
@@ -318,9 +320,20 @@ fun PrayerTimesScreen(
             com.starception.submission.shared.ml.DeenlyKnowledgeRuntime.isKnowledgeModelAvailable()
         }
     }
-    val readingContext = HomeReadingContext(day.currentPrayer ?: day.nextPrayer, homeReadingPeriod(day.nowMinute))
-    LaunchedEffect(today, coverPage, reflectionModelRevision) {
-        HomePageReflections.prepare(today, coverPage)
+    val liveReadingContext = HomeReadingContext(day.currentPrayer ?: day.nextPrayer, homeReadingPeriod(day.nowMinute), day.interestRoutine())
+    var inlineReadingOpen by remember { mutableStateOf(false) }
+    val homeScrolling = remember { mutableStateOf(false) }
+    var readingContext by remember { mutableStateOf(liveReadingContext) }
+    LaunchedEffect(liveReadingContext, expandedInsightPage, inlineReadingOpen) {
+        if (expandedInsightPage == null && !inlineReadingOpen) {
+            awaitHomeLayoutIdle { homeScrolling.value }
+            readingContext = liveReadingContext
+        }
+    }
+    LaunchedEffect(today, coverPage, reflectionModelRevision, readingContext, homeModelInstalled) {
+        HomePageReflections.prepare(today, coverPage, readingContext, homeModelInstalled == true) {
+            awaitHomeLayoutIdle { homeScrolling.value || inlineReadingOpen || expandedInsightPage != null }
+        }
     }
     var exploreExpanded by remember { mutableStateOf(false) }
     var coverExpandRequest by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -606,6 +619,9 @@ fun PrayerTimesScreen(
                 val homeIsDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 val homeSafeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
                 val homePortraitScroll = rememberScrollState()
+                LaunchedEffect(homePortraitScroll) {
+                    snapshotFlow { homePortraitScroll.isScrollInProgress }.collect { homeScrolling.value = it }
+                }
                 var prayerScrollOrigin by remember { mutableStateOf<Int?>(null) }
                 val prayerScrollThreshold = with(LocalDensity.current) { 32.dp.toPx() }
                 val currentPrayerExpanded by rememberUpdatedState(exploreExpanded)
@@ -727,6 +743,7 @@ fun PrayerTimesScreen(
                         collapseExpanded = showAllPrayers,
                         onExpandedPageChange = { expandedInsightPage = it },
                         onOpenFortressChapter = onOpenFortressChapter,
+                        onOpenFortressInvocation = onOpenFortressInvocation,
                         onOpenBukhariBook = onOpenBukhariBook,
                         onOpenBukhariHadith = onOpenBukhariHadith,
                         onOpenHadithSource = onOpenHadithSource,
@@ -961,7 +978,7 @@ fun PrayerTimesScreen(
                                               ) { card ->
                                                   when (val target = card.target) {
                                                       is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                      is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+                                                      is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
                                                       is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
                                                       is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
                                                   }
@@ -1136,7 +1153,7 @@ fun PrayerTimesScreen(
                                               onClick = {
                                                   when (val target = HomePageReflections.cards[coverPage]?.target) {
                                                       is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                      is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+                                                       is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
                                                       is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
                                                       is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
                                                       null -> openHomeInsight(coverPage)
@@ -1147,6 +1164,7 @@ fun PrayerTimesScreen(
                                               day = today,
                                               page = coverPage,
                                               isScrolling = { homePortraitScroll.isScrollInProgress },
+                                              onReadingExpandedChange = { inlineReadingOpen = it },
                                               cards = HomePageReflections.readings[coverPage].orEmpty(),
                                               preparing = HomePageReflections.loadingReadings[coverPage] == true,
                                               showModelDownload = homeModelInstalled == false,
@@ -1155,7 +1173,7 @@ fun PrayerTimesScreen(
                                           ) { card ->
                                               when (val target = card.target) {
                                                   is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                  is DeenlyKnowledgeTarget.FortressDua -> onOpenFortressChapter(target.chapterId)
+                                                   is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
                                                   is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
                                                   is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
                                               }
@@ -1416,6 +1434,7 @@ private fun PrayerHomeHeader(
     onEntranceStarted: () -> Unit = {},
 ) {
     if (onArtwork) {
+        Column {
         HomeArtworkHeader(
             signedIn = greeting != "Sign In",
             displayName = greeting.takeUnless { it == "Sign In" },
@@ -1430,6 +1449,8 @@ private fun PrayerHomeHeader(
             modifier = Modifier.heightIn(min = 56.dp),
             guideHomeActions = true,
         )
+        ForegroundPrayerEstimateLabel(if (lightHeaderInk) Color.White else Color(0xFF101827))
+        }
         return
     }
     // In-place voice capture: the mic keeps the user on this page — the pill
