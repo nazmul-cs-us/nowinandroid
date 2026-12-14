@@ -27,6 +27,11 @@ internal class FrontPocketSalahDetector(private val targetRakahs: Int = 0) {
         private set
     val isTracking: Boolean get() = standingZ != null
 
+    /** Read-only diagnostics; never used as posture or training evidence. */
+    fun diagnosticSummary(): String =
+        "stage=$stage tracking=$isTracking candidate=$candidate accepted=$acceptedPose " +
+            "baseline_x=$standingX baseline_z=$standingZ cycles=$completedRakahs"
+
     fun reset() {
         stage = Stage.START
         standingZ = null

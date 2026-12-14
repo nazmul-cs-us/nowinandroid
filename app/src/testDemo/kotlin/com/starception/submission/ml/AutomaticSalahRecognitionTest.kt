@@ -139,4 +139,27 @@ class AutomaticSalahRecognitionTest {
         session.hold(.82f, -9.7f, -.96f)
         assertEquals(0, session.detector.completedRakahs)
     }
+
+    @Test fun diagnosticsAreReadOnlyAndDoNotTurnMissingPredictionsIntoNegativeOrPrayerLabels() {
+        val detector = AutomaticSalahRecognition(true)
+        repeat(200) { index ->
+            val sample = SalahDataSample(1000L + index * 100, "no-model-prediction", SalahPosture.NOT_PRAYING,
+                FloatArray(5), FloatArray(5), FloatArray(5) { 9.8f },
+                FloatArray(5), FloatArray(5), FloatArray(5), 0f, 0f, 9.8f, 0f)
+            assertNull(detector.process(sample, null, null))
+            val before = detector.diagnosticSummary()
+            repeat(3) { assertEquals(before, detector.diagnosticSummary()) }
+            assertTrue(before.contains("tracking=false"))
+            assertTrue(before.contains("stage=START"))
+            assertEquals(0, detector.completedRakahs)
+        }
+        val session = Session()
+        repeat(3) {
+            session.cycle()
+            val before = session.detector.completedRakahs
+            repeat(20) { session.detector.diagnosticSummary() }
+            assertEquals(before, session.detector.completedRakahs)
+        }
+        assertEquals(3, session.detector.completedRakahs)
+    }
 }

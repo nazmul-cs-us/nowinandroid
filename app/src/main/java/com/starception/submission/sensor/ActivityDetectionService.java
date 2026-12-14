@@ -2052,9 +2052,10 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         AutomaticSalahRecognition.Result recognition = automaticSalahRecognition.process(sample,
                 result == null ? null : result.getPosture(),
                 result == null ? null : Float.valueOf(result.getConfidence()));
-        if (recognition == null) return;
 
-        // Open log file on first inference if not already open
+        // Input health must remain observable even when BOTH recognition paths
+        // return no evidence. Previously this early return hid whole stretches
+        // of a failed live prayer and made prediction silence look like sensor loss.
         if (salahLogWriter == null) {
             openSalahLogFile();
         }
@@ -2065,6 +2066,19 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                     " skew_ms=" + window.getCenterSkewNs() / 1_000_000L +
                     " pending=" + salahSensorWindows.getPendingAccel() + "/" + salahSensorWindows.getPendingGyro() +
                     " dropped=" + salahSensorWindows.getDroppedSamples() + " stale=" + salahSensorWindows.getStaleSamples());
+            writeSalahLogEvent(String.format(Locale.US,
+                    "INPUT sensor_time_ms=%d ax=%.4f ay=%.4f az=%.4f gyro_rms=%.4f model_ready=%s model_prediction=%s; %s",
+                    sample.getTimestamp(), mean(sample.getAccelX()), mean(sample.getAccelY()), mean(sample.getAccelZ()),
+                    Math.sqrt(meanSquare(sample.getGyroX()) + meanSquare(sample.getGyroY()) + meanSquare(sample.getGyroZ())),
+                    salahDetectionEngine.isReady(), result == null ? "none" : result.getPosture().name(),
+                    automaticSalahRecognition.diagnosticSummary()));
+        }
+        if (recognition == null) {
+            // Null means no prediction, NOT a NOT_PRAYING classification. Keep
+            // it unaccepted and stateless; logging must not advance recognition.
+            writeSalahLog(null, 0f, false, null, null, automaticSalahRecognition.getCompletedRakahs(),
+                    pitch, roll, accelMag, gyroMag);
+            return;
         }
 
         long now = System.currentTimeMillis();
@@ -2182,6 +2196,12 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         float sum = 0;
         for (float v : arr) sum += v;
         return sum / arr.length;
+    }
+
+    private double meanSquare(float[] values) {
+        double total = 0;
+        for (float value : values) total += (double) value * value;
+        return total / values.length;
     }
 
     // ═══════════════════════════════════════════════════════

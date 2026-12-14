@@ -23,6 +23,10 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
     var completedRakahs = 0
         private set
 
+    fun diagnosticSummary(): String =
+        "fallback_enabled=$patternFallbackEnabled motion_owner=$motionOwnsSession model_owner=$modelOwnsSession " +
+            motion.diagnosticSummary()
+
     fun reset() {
         motion.reset()
         modelValidator.reset()
