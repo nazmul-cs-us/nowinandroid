@@ -270,11 +270,8 @@ import com.starception.submission.core.images.resources.prayer_now_mosque_day
 import com.starception.submission.core.images.resources.prayer_now_mosque_lights
 import com.starception.submission.core.images.resources.prayer_now_mosque_night
 import com.starception.submission.core.qurandatabase.Ayah
-import com.starception.submission.core.qurandatabase.removeBismillahIfNeeded
 import com.starception.submission.core.qurandatabase.AyahNoteEntity
-import com.starception.submission.core.qurandatabase.QuranDatabase
 import com.starception.submission.core.qurandatabase.QuranRepository
-import com.starception.submission.core.qurandatabase.QuranTranslationRepository
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.download.AudioDownloadHelper
@@ -1667,11 +1664,22 @@ internal fun SwipeableBigTiles(
     val dailySurah = remember(today) {
         dailyReading(KotlinLocalDate(today.year, today.monthValue, today.dayOfMonth))
     }
-    val aiRecommendation = remember(today, currentTime.hour, fortressDuasByChapter) {
+    val todayReadingState = remember(dailySurah.number) { TodayReadingState() }
+    val liveInterestRoutine = remember(prayerTimes, currentTime.hour, currentTime.minute) {
+        NowNudgeKnowledgeRankingContext(nowMinute = currentTime.hour * 60 + currentTime.minute,
+            currentPrayer = prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }?.name,
+            routinePrayerSchedule = prayerTimes?.homeRoutineSchedule()).interestRoutine
+    }
+    var aiInterestRoutine by remember { mutableStateOf(liveInterestRoutine) }
+    LaunchedEffect(liveInterestRoutine, expandedLogicalPage) {
+        if (expandedLogicalPage == null) aiInterestRoutine = liveInterestRoutine
+    }
+    val aiRecommendation = remember(today, currentTime.hour, fortressDuasByChapter, aiInterestRoutine) {
         buildContextualInsightRecommendation(
             date = today,
             time = currentTime,
             fortressDuasByChapter = fortressDuasByChapter,
+            preferredRoutine = aiInterestRoutine,
         )
     }
     val displayedAiRecommendation = remember(
@@ -2461,8 +2469,10 @@ internal fun SwipeableBigTiles(
                             },
                              expandedLeadingContent = if (renderExpandedPayload) {
                                  {
-                                 EditorialQuranReadingStage(
-                                    surah = dailySurah,
+                                  EditorialQuranReadingStage(
+                                     surah = dailySurah,
+                                     readingState = todayReadingState,
+                                     measurePreferredHeight = !immersiveHome,
                                     onOpenSurah = { onSurahClick(dailySurah.number) },
                                     onPreferredHeightChange = { stageHeightHints[2] = it },
                                     playback = dailyReadingPlayback,
@@ -5438,6 +5448,8 @@ private fun QiblaExpandedStage(
 @Composable
 private fun EditorialQuranReadingStage(
     surah: Surah,
+    readingState: TodayReadingState,
+    measurePreferredHeight: Boolean,
     onOpenSurah: () -> Unit,
     playback: DailyReadingPlaybackState,
     compactProgress: Float,
@@ -5461,7 +5473,9 @@ private fun EditorialQuranReadingStage(
         quranPrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { quranPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val translationCode = quranPrefs.getString("quran_translation", "en") ?: "en"
+    val translationCode = remember(quranPrefs, quranPreferenceVersion) {
+        quranPrefs.getString("quran_translation", "en") ?: "en"
+    }
     val showTranslation = quranPrefs.getBoolean("show_translation", true)
     val showTajweed = quranPrefs.getBoolean("show_tajweed", false)
     val selectedArabicFont = com.starception.submission.core.designsystem.theme.rememberArabicFontSelection(context).value
@@ -5474,97 +5488,17 @@ private fun EditorialQuranReadingStage(
             AudioDownloadHelperEntryPoint::class.java,
         ).assetRepository()
     }
-    val repository = remember(context, assetRepository) {
-        QuranRepository(context, assetRepository)
-    }
-    val tajweedRepository = remember(context, assetRepository) {
-        com.starception.submission.feature.surah.tajweed.TajweedRepository(
-            context.applicationContext,
-            assetRepository,
-        )
-    }
-    val arabicFontFamily = QuranFonts.familyFor(selectedArabicFont)
-    var sourceAyahs by remember(surah.number) { mutableStateOf<List<Ayah>>(emptyList()) }
-    var ayahs by remember(surah.number) { mutableStateOf<List<Ayah>>(emptyList()) }
-    var isLoadingAyahs by remember(surah.number) { mutableStateOf(true) }
-    var translations by remember(surah.number) { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var tajweedAnnotations by remember(surah.number) {
-        mutableStateOf<Map<Int, List<com.starception.submission.feature.surah.tajweed.TajweedAnnotation>>>(emptyMap())
-    }
-    LaunchedEffect(surah.number, showTajweed) {
-        tajweedAnnotations = if (showTajweed) {
-            runCatching { tajweedRepository.getAnnotationsForSurah(surah.number) }
-                .getOrDefault(emptyMap())
-        } else {
-            emptyMap()
-        }
-    }
-    LaunchedEffect(surah.number, translationCode, showTranslation, useIndoPakEdition) {
-        isLoadingAyahs = true
-        suspend fun openingAyahs(source: QuranRepository): List<Ayah> {
-            val resolved = source.getSurahByNumber(surah.number) ?: return emptyList()
-            return source.getAyahsBySurahOnce(resolved.id)
-        }
-        ayahs = runCatching { openingAyahs(repository) }.getOrDefault(emptyList())
-        if (ayahs.isEmpty()) {
-            // Self-heal an empty Room copy created before quran.db finished
-            // downloading. The CDN source remains untouched; only Room's
-            // managed copy is recreated.
-            QuranDatabase.clearInstance(context)
-            val freshRepository = QuranRepository(context, assetRepository)
-            ayahs = runCatching { openingAyahs(freshRepository) }.getOrDefault(emptyList())
-        }
-        // Source databases may prepend the opening Bismillah to verse 1. It is
-        // recited separately except in Al-Fatihah, and is absent in At-Tawbah.
-        sourceAyahs = ayahs.map { ayah ->
-            ayah.copy(text = removeBismillahIfNeeded(ayah.text, surah.number, ayah.numberInSurah))
-        }
-        val indoPakTexts = if (useIndoPakEdition) {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    com.starception.submission.core.qurandatabase.IndoPakTextRepository
-                        .getInstance(context).getSurahTexts(surah.number)
-                }.getOrDefault(emptyMap())
-            }
-        } else {
-            emptyMap()
-        }
-        ayahs = sourceAyahs.map { ayah ->
-            val matchingText = indoPakTexts[ayah.numberInSurah] ?: return@map ayah
-            ayah.copy(text = removeBismillahIfNeeded(matchingText, surah.number, ayah.numberInSurah))
-        }
-        translations = if (translationCode.isNotBlank() && translationCode != "ar") {
-            runCatching {
-                val translationRepository = QuranTranslationRepository(
-                    context,
-                    translationCode,
-                    assetRepository,
-                )
-                // Translation databases can use different Surah IDs. Resolve the
-                // selected database's Surah first, matching the details screen.
-                val translatedSurah = translationRepository.getSurahByNumber(surah.number)
-                translatedSurah
-                    ?.let { translationRepository.getAyahsBySurahOnce(it.id) }
-                    .orEmpty()
-                    .associate { it.numberInSurah to it.text.trim() }
-            }.getOrDefault(emptyMap())
-        } else {
-            emptyMap()
-        }
-        isLoadingAyahs = false
-    }
-    val editionTajweedAnnotations = remember(sourceAyahs, ayahs, tajweedAnnotations) {
-        if (sourceAyahs == ayahs) tajweedAnnotations else {
-            sourceAyahs.zip(ayahs).mapNotNull { (source, displayed) ->
-                val rules = tajweedAnnotations[source.numberInSurah] ?: return@mapNotNull null
-                source.numberInSurah to if (source.text == displayed.text) rules else {
-                    com.starception.submission.feature.surah.tajweed.TajweedEditionMapper.remap(
-                        sourceText = source.text,
-                        targetText = displayed.text,
-                        annotations = rules,
-                    )
-                }
-            }.toMap()
+    val contentKey = TodayReadingContentKey(surah.number, translationCode, showTranslation, useIndoPakEdition, showTajweed)
+    val prepared = readingState.content?.takeIf { it.key == contentKey }
+    val ayahs = prepared?.ayahs.orEmpty()
+    val translations = prepared?.translations.orEmpty()
+    val editionTajweedAnnotations = prepared?.annotations.orEmpty()
+    var isLoadingAyahs by remember(contentKey) { mutableStateOf(prepared == null) }
+    LaunchedEffect(readingState, contentKey) {
+        try {
+            readingState.prepare(contentKey) { loadTodayReadingContent(context.applicationContext, assetRepository, contentKey) }
+        } finally {
+            isLoadingAyahs = false
         }
     }
 
@@ -5574,44 +5508,38 @@ private fun EditorialQuranReadingStage(
     val applyPinchZoom: (Float) -> Unit = { zoomChange ->
         arabicFontScale = (arabicFontScale * zoomChange).coerceIn(0.75f, 3f)
     }
-    // Keep translations paired with their verse. Arabic-only reading flows in
-    // bounded passages so even long Surahs retain lazy text layout.
-    val passages = remember(ayahs, translations) {
-        ayahs.chunked(if (showTranslation && translations.values.any(String::isNotBlank)) 1 else 12)
-    }
-    val readingShadow = androidx.compose.ui.graphics.Shadow(
-        color = Color.Black.copy(alpha = 0.8f),
-        offset = Offset(0f, 2f),
-        blurRadius = 6f,
-    )
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val typesetFontSize = com.starception.submission.feature.surah.mushafReadingFontSize(preferredArabicFontSize * arabicFontScale)
-        val arabicVerseStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontFamily = arabicFontFamily,
-            fontSize = typesetFontSize.sp,
-            // IndoPak and Uthmani diacritics extend beyond the glyph body.
-            lineHeight = (typesetFontSize * 1.55f).sp,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = 0.sp,
-            textDirection = TextDirection.Rtl,
-            shadow = readingShadow,
-        )
-        val blocks = passages.flatMap { passage ->
-            val translation = translations[passage.first().numberInSurah]?.takeIf { showTranslation && it.isNotBlank() }
-            listOfNotNull(
-                InsightTextBlock(
-                    passage.joinToString("  ") { "${it.text.trim()} ${it.numberInSurah.toArabicIndic()}" },
-                    arabicVerseStyle,
-                    16.dp,
-                ),
-                translation?.let {
-                    InsightTextBlock(it, insightReadingTranslationStyle(compression), 8.dp)
-                },
+        // The immersive reader already fills a fixed viewport. Measuring its prose
+        // again for an unused outer height only competes with the carousel's drag.
+        if (measurePreferredHeight) {
+            val passages = remember(ayahs, translations, showTranslation) {
+                ayahs.chunked(if (showTranslation && translations.values.any(String::isNotBlank)) 1 else 12)
+            }
+            val typesetFontSize = com.starception.submission.feature.surah.mushafReadingFontSize(preferredArabicFontSize * arabicFontScale)
+            val arabicVerseStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = QuranFonts.familyFor(selectedArabicFont),
+                fontSize = typesetFontSize.sp,
+                lineHeight = (typesetFontSize * 1.55f).sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.sp,
+                textDirection = TextDirection.Rtl,
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .8f), Offset(0f, 2f), 6f),
             )
-        }
-        val naturalHeight = insightTextHeight(blocks, maxWidth.coerceAtLeast(100.dp)) + 64.dp
-        LaunchedEffect(naturalHeight, ayahs.isEmpty()) {
-            if (ayahs.isNotEmpty()) onPreferredHeightChange(naturalHeight)
+            val translationStyle = insightReadingTranslationStyle(compression)
+            val blocks = remember(passages, translations, showTranslation, arabicVerseStyle, translationStyle) {
+                passages.flatMap { passage ->
+                    val translation = translations[passage.first().numberInSurah]?.takeIf { showTranslation && it.isNotBlank() }
+                    listOfNotNull(
+                        InsightTextBlock(passage.joinToString("  ") { "${it.text.trim()} ${it.numberInSurah.toArabicIndic()}" },
+                            arabicVerseStyle, 16.dp),
+                        translation?.let { InsightTextBlock(it, translationStyle, 8.dp) },
+                    )
+                }
+            }
+            val naturalHeight = insightTextHeight(blocks, maxWidth.coerceAtLeast(100.dp)) + 64.dp
+            LaunchedEffect(naturalHeight, ayahs.isEmpty()) {
+                if (ayahs.isNotEmpty()) onPreferredHeightChange(naturalHeight)
+            }
         }
         Column(
             modifier = Modifier
@@ -5685,7 +5613,8 @@ private fun EditorialQuranReadingStage(
                 translationCode = translationCode,
                 onOpenSurah = onOpenSurah,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                onPinchZoom = applyPinchZoom,
+                 onPinchZoom = applyPinchZoom,
+                 readingState = readingState,
             )
         }
     }

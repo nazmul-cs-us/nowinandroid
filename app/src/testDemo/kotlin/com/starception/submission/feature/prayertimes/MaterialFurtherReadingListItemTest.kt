@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.longClick
 import androidx.test.espresso.action.ViewActions.swipeUp
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -41,6 +42,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.starception.submission.R
 import org.hamcrest.Matchers.allOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -125,6 +127,24 @@ class MaterialFurtherReadingListItemTest {
                 assertEquals(view.rootView.width, parent.width)
             }
         }
+    }
+
+    @Test fun readingPreviewReportsItsLifetimeSoTimedRecommendationsCanWaitUntilItCloses() {
+        val shown = mutableStateOf(true)
+        var readingOpen = false
+        compose.setContent { MaterialTheme {
+            if (shown.value) MaterialFurtherReadingListItem(
+                title = "Morning remembrance", source = "Fortress of the Muslim", itemType = "Dua",
+                details = "Dua 79", excerpt = "O Allah, You are my Lord and I seek Your forgiveness.",
+                expanded = false, onExpandedChange = {}, onOpen = {},
+                onPreviewVisibleChange = { readingOpen = it },
+            )
+        } }
+        onView(withId(R.id.reading_card)).perform(longClick())
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(readingOpen); shown.value = false }
+        compose.waitForIdle()
+        assertFalse(readingOpen)
     }
 
     private fun settleNativeMotion() {

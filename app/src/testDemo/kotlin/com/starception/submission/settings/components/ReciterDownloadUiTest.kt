@@ -161,11 +161,12 @@ class ReciterDownloadUiTest {
         compose.onNodeWithTag("reciter-list").assertDoesNotExist()
         compose.onNodeWithText("Quran recitations").performClick()
         compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("Abdul Rahman Al-Sudais")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Loading reciters")).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithText("Reciters & offline audio").assertIsDisplayed()
         File("build/outputs/reciter-ui").mkdirs()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/reciter-ui/reciter-library-sheet.png")
+        compose.onNodeWithTag("reciter-list").performScrollToNode(hasText("Abdul Rahman Al-Sudais"))
         compose.onNodeWithContentDescription("Preview Abdul Rahman Al-Sudais")
             .assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Download remaining audio for Abdul Rahman Al-Sudais")
@@ -449,7 +450,9 @@ class ReciterDownloadUiTest {
                 MaterialTheme { Surface { ReciterStorageSection(initiallyExpanded = true, manageDownloads = !picker.value,
                     modifier = Modifier.heightIn(max = 620.dp)) } }
             }
-            compose.waitUntil(5_000) { compose.onAllNodes(hasText("Old Voice")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Loading reciters")).fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithTag("reciter-list").performScrollToNode(hasText("Old Voice"))
             compose.onNodeWithText("Previously saved partial recordings").assertExists()
             compose.onNodeWithText("Old Voice").assertIsNotEnabled()

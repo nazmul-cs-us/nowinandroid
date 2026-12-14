@@ -80,10 +80,10 @@ fun LivePrayerRecordingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (state.usesFrontPocketDetector) {
-                Text("Front trouser pocket detection", style = MaterialTheme.typography.labelMedium)
-            } else {
-                SalahModelStatusCard(modelStatus, compact = true)
+            SalahModelStatusCard(modelStatus, compact = true)
+            if (state.usesAutomaticPatternFallback) {
+                Text("Automatic sensor + model detection · estimated labels need review",
+                    style = MaterialTheme.typography.labelMedium)
             }
             when {
                 // Post-recording state

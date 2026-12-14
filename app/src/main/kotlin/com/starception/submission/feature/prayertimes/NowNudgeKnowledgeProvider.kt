@@ -87,6 +87,7 @@ internal data class NowNudgeKnowledgeCandidate(
     val quizQuestion: IslamicQuizQuestion? = null,
     val modelGenerated: Boolean = false,
     val hadithExcerpt: String? = null,
+    val interestRoutine: HomeInterestRoutine? = null,
 )
 
 internal data class NowNudgeKnowledgeRankingContext(
@@ -99,6 +100,7 @@ internal data class NowNudgeKnowledgeRankingContext(
     val isMediaPlaying: Boolean = false,
     val hasVerifiedLocation: Boolean = false,
     val dismissedNudgeIds: Set<String> = emptySet(),
+    val routinePrayerSchedule: HomeRoutinePrayerSchedule? = null,
 )
 
 internal data class KnowledgeEngagementSnapshot(
@@ -146,6 +148,8 @@ internal fun interface GroundedKnowledgeSourceLoader {
 
     suspend fun quranSurah(surahNumber: Int): GroundedKnowledgeSource? = null
 
+    suspend fun interestDuas(chapterId: Int): List<GroundedKnowledgeSource> = emptyList()
+
     suspend fun search(query: String, limit: Int): List<GroundedKnowledgeSource> = emptyList()
 
     suspend fun searchForKind(
@@ -189,10 +193,28 @@ internal class NowNudgeKnowledgeProvider(
         generateHeading: Boolean = true,
         requiredTopic: HomeRecommendationTopic? = null,
         recentHomeSourceIds: List<String> = emptyList(),
+        preferTimelyInterests: Boolean = false,
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
+        val requestedRoutine = rankingContext.interestRoutine.takeIf {
+            preferTimelyInterests && task == DeenlyKnowledgeTask.KNOWLEDGE &&
+                requiredSurahNumber == null && (sourceKind == null || sourceKind == KnowledgeSourceKind.DUA)
+        }
+        var selectedRoutine: HomeInterestRoutine? = null
         val sources = withContext(Dispatchers.IO) {
-            if (requiredSurahNumber != null) {
+            val routineSources = requestedRoutine?.let { routine ->
+                val available = try { sourceLoader.interestDuas(routine.chapterId) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { emptyList() }
+                available.filter { source ->
+                    val dua = (source.target as? NowNudgeKnowledgeTarget.FortressDua)?.dua
+                    dua != null && routine.accepts(dua) && source.id !in excludedSourceIds
+                }.distinctBy(GroundedKnowledgeSource::id)
+            }.orEmpty()
+            if (routineSources.isNotEmpty()) {
+                selectedRoutine = requestedRoutine
+                routineSources
+            } else if (requiredSurahNumber != null) {
                 listOfNotNull(sourceLoader.quranSurah(requiredSurahNumber)).filter {
                     (it.target as? NowNudgeKnowledgeTarget.QuranAyah)?.surahNumber == requiredSurahNumber
                 }
@@ -202,6 +224,7 @@ internal class NowNudgeKnowledgeProvider(
                     for (topicQuery in contextualQueries + requiredTopic.queries) {
                         val matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
                             it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matches(it) &&
+                                (!preferTimelyInterests || timelyDuaEligible(it, rankingContext)) &&
                                 (topicQuery !in contextualQueries ||
                                     containsWordBoundary("${it.topic} ${it.sourceText}".lowercase().replace('’', '\''), topicQuery))
                         }
@@ -252,11 +275,12 @@ internal class NowNudgeKnowledgeProvider(
                         determinate = true,
                     ))
                 }
-            }.filter { it.id !in excludedSourceIds && (sourceKind == null || sourceKind.matches(it.target)) }
+            }.filter { it.id !in excludedSourceIds && (sourceKind == null || sourceKind.matches(it.target)) &&
+                (!preferTimelyInterests || timelyDuaEligible(it, rankingContext)) }
                 .distinctBy(GroundedKnowledgeSource::id)
         }
         fun rank(context: NowNudgeKnowledgeRankingContext): List<RankedKnowledgeSource> {
-            val matches = rankSources(date, sources, context, query)
+            val matches = rankSources(date, sources, context, query.takeIf { selectedRoutine == null })
             return if (matches.isEmpty() && (sourceKind != null || requiredSurahNumber != null)) {
                 rankSources(date, sources, context)
             } else matches
@@ -277,7 +301,8 @@ internal class NowNudgeKnowledgeProvider(
             ?: return null
         val source = rankedSource.source
         if (task == DeenlyKnowledgeTask.KNOWLEDGE && !generateHeading) {
-            return buildCandidate(date, source, decision = null, rankingScore = rankedSource.score)
+            return buildCandidate(date, source, decision = null, rankingScore = rankedSource.score,
+                interestRoutine = selectedRoutine)
         }
         val envelope = DeenlySourceEnvelope(
             collection = source.collection,
@@ -398,6 +423,7 @@ internal class NowNudgeKnowledgeProvider(
                 source = source,
                 decision = decision,
                 rankingScore = rankedSource.score,
+                interestRoutine = selectedRoutine,
             )
         }
     }
@@ -605,6 +631,7 @@ internal class NowNudgeKnowledgeProvider(
             source: GroundedKnowledgeSource,
             decision: DeenlyKnowledgeDecision?,
             rankingScore: Float = 0f,
+            interestRoutine: HomeInterestRoutine? = null,
         ): NowNudgeKnowledgeCandidate {
             val title = (decision as? DeenlyKnowledgeDecision.Knowledge)
                 ?.title
@@ -613,7 +640,7 @@ internal class NowNudgeKnowledgeProvider(
                 ?.take(MAX_TITLE_CHARS)
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
-                ?: source.fallbackTitle()
+                ?: interestRoutine?.title ?: source.fallbackTitle()
             return NowNudgeKnowledgeCandidate(
                 nudge = DeenlyNudge(
                     id = source.nudgeId(date),
@@ -629,6 +656,7 @@ internal class NowNudgeKnowledgeProvider(
                 topic = source.topic,
                 rankingScore = rankingScore,
                 modelGenerated = decision is DeenlyKnowledgeDecision.Knowledge,
+                interestRoutine = interestRoutine,
             )
         }
 
@@ -1267,6 +1295,9 @@ private class AndroidGroundedKnowledgeSourceLoader(
     private val hadithRepository by lazy {
         HadithRepository(appContext, assetRepository)
     }
+
+    override suspend fun interestDuas(chapterId: Int): List<GroundedKnowledgeSource> =
+        duaRepository.getDuasByChapter(chapterId).mapNotNull(Dua::asGroundedInterestSource)
 
     override suspend fun load(date: LocalDate, variation: Int): GroundedKnowledgeSource? {
         val selectionDate = date.plusDays(variation.coerceAtLeast(0).toLong())

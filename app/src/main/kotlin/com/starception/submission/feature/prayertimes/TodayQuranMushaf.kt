@@ -20,16 +20,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.mutableFloatStateOf
 import com.starception.submission.core.qurandatabase.Ayah
 import com.starception.submission.feature.surah.MushafPagerView
 import com.starception.submission.feature.surah.tajweed.TajweedAnnotation
@@ -49,6 +44,7 @@ internal fun TodayQuranMushaf(
     onOpenSurah: () -> Unit,
     modifier: Modifier = Modifier,
     onPinchZoom: ((Float) -> Unit)? = null,
+    readingState: TodayReadingState? = null,
 ) {
     if (ayahs.isEmpty()) return
     key(ayahs.first().surahNumber) {
@@ -58,8 +54,9 @@ internal fun TodayQuranMushaf(
                 if (translation == null) ayah else ayah.copy(text = ayah.text + "\n\n" + translation)
             }
         }
-        var page by remember { mutableIntStateOf(0) }
-        var pageCount by remember { mutableIntStateOf(1) }
+        val retained = readingState ?: remember { TodayReadingState() }
+        val page = retained.page
+        val pageCount = retained.pageCount
         Column(modifier.fillMaxSize().testTag("todayQuranMushaf")) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 MushafPagerView(
@@ -73,23 +70,24 @@ internal fun TodayQuranMushaf(
                     textAlignment = textAlignment,
                     translationCode = translationCode,
                     onAyahLongPress = { onOpenSurah() },
-                    onPageChange = { current, total -> page = current; pageCount = total.coerceAtLeast(1) },
+                    onPageChange = { current, total -> retained.page = current; retained.pageCount = total.coerceAtLeast(1) },
                     embedded = true,
                     showEdgeControls = false,
                     requestedPage = page,
                     onPinchZoom = onPinchZoom,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                    paginationMemory = readingState?.pagination,
                 )
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).offset(y = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { page-- }, enabled = page > 0,
+                TextButton(onClick = { retained.page-- }, enabled = page > 0,
                     modifier = Modifier.semantics { contentDescription = "Previous Mushaf page" }) {
                     Text("Previous", color = Color.White.copy(alpha = if (page > 0) 1f else .38f))
                 }
                 Text("Page ${page + 1} of $pageCount", modifier = Modifier.testTag("todayQuranMushafPageNumber"),
                     style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = .85f), textAlign = TextAlign.Center)
-                TextButton(onClick = { page++ }, enabled = page < pageCount - 1,
+                TextButton(onClick = { retained.page++ }, enabled = page < pageCount - 1,
                     modifier = Modifier.semantics { contentDescription = "Next Mushaf page" }) {
                     Text("Next", color = Color.White.copy(alpha = if (page < pageCount - 1) 1f else .38f))
                 }

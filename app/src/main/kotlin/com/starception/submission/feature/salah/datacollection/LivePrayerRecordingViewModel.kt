@@ -20,7 +20,7 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.starception.submission.ml.FrontPocketSalahDetector
+import com.starception.submission.ml.AutomaticSalahRecognition
 import com.starception.submission.ml.SalahDataSample
 import com.starception.submission.ml.SalahDetectionEngine
 import com.starception.submission.ml.SalahPocketPlacement
@@ -49,7 +49,7 @@ data class LiveRecordingState(
     val prayerDetected: Boolean = false,
     val rakahCount: Int = 0,
     val recordedFilePath: String? = null,
-    val usesFrontPocketDetector: Boolean = false,
+    val usesAutomaticPatternFallback: Boolean = false,
 )
 
 @HiltViewModel
@@ -67,7 +67,7 @@ class LivePrayerRecordingViewModel @Inject constructor(
     private val collectionService = SalahDataCollectionService(context)
     @Volatile
     private var detectionEngine: SalahDetectionEngine? = null
-    private val sequenceValidator = SalahSequenceValidator()
+    private var recognition = AutomaticSalahRecognition(com.starception.submission.BuildConfig.DEBUG)
     private var timerJob: kotlinx.coroutines.Job? = null
 
     fun selectTargetRakahCount(count: Int) {
@@ -79,32 +79,26 @@ class LivePrayerRecordingViewModel @Inject constructor(
         if (_state.value.isRecording) return
 
         val targetRakahCount = _state.value.targetRakahCount
-        val frontPocketDetector = if (SalahRecordingContext.capture(context).pocket == SalahPocketPlacement.FRONT_TROUSER) {
-            FrontPocketSalahDetector(targetRakahCount)
-        } else {
-            null
-        }
-        sequenceValidator.reset()
+        val allowPattern = com.starception.submission.BuildConfig.DEBUG ||
+            SalahRecordingContext.capture(context).pocket == SalahPocketPlacement.FRONT_TROUSER
+        recognition = AutomaticSalahRecognition(allowPattern)
         Log.i(TAG, "Starting $targetRakahCount rak'ah live prayer recording...")
 
         val estimate = fun(sample: SalahDataSample): SalahDataCollectionService.LivePostureEstimate? {
             return try {
-                val result = if (frontPocketDetector != null) {
-                    frontPocketDetector.detect(sample)?.let { SalahDataCollectionService.LivePostureEstimate(it) }
-                } else {
-                    detectionEngine?.addSampleAndClassify(sample)?.let {
-                        sequenceValidator.processDetection(it.posture, it.confidence, sample.timestamp)
-                        SalahDataCollectionService.LivePostureEstimate(it.posture, it.confidence)
-                    }
+                val model = detectionEngine?.addSampleAndClassify(sample)
+                val detected = recognition.process(sample, model?.posture, model?.confidence)
+                val result = detected?.posture?.let {
+                    SalahDataCollectionService.LivePostureEstimate(it, detected.confidence, detected.labelSource)
                 }
                 _state.update {
                     it.copy(
                         detectedPosture = result?.posture,
                         detectedConfidence = result?.confidence,
                         prayerDetected = it.prayerDetected ||
-                            (frontPocketDetector?.hasDetectedPrayer ?: sequenceValidator.isPrayerConfirmed),
+                            (detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED),
                         sampleCount = it.sampleCount + 1,
-                        rakahCount = frontPocketDetector?.completedRakahs ?: sequenceValidator.completedRakahs,
+                        rakahCount = detected?.validation?.rakahCount?.takeIf { count -> count > 0 } ?: it.rakahCount,
                     )
                 }
                 result
@@ -128,22 +122,20 @@ class LivePrayerRecordingViewModel @Inject constructor(
         _state.value = LiveRecordingState(
             isRecording = true,
             targetRakahCount = targetRakahCount,
-            usesFrontPocketDetector = frontPocketDetector != null,
+            usesAutomaticPatternFallback = allowPattern,
         )
         collectionService.startLivePrayerRecording(targetRakahCount)
 
-        if (frontPocketDetector == null) {
-            viewModelScope.launch(Dispatchers.Default) {
-                try {
-                    val engine = SalahDetectionEngine(context)
-                    if (_state.value.isRecording && collectionService.predictLivePosture === estimate) {
-                        detectionEngine = engine
-                    } else {
-                        engine.close()
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to initialize ML engine, recording without predictions", e)
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val engine = SalahDetectionEngine(context)
+                if (_state.value.isRecording && collectionService.predictLivePosture === estimate) {
+                    detectionEngine = engine
+                } else {
+                    engine.close()
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to initialize ML engine, recording without predictions", e)
             }
         }
 

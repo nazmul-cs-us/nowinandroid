@@ -76,7 +76,8 @@ internal object PreparedInsightReadings {
                         postContext.orEmpty(), description.orEmpty(), audioUrl.orEmpty())
                 }
             } + listOf("model-generated-v1", item.modelGenerated.toString()) +
-            listOfNotNull(item.hadithExcerpt?.let { "hadith-excerpt:$it" }) +
+            listOfNotNull(item.hadithExcerpt?.let { "hadith-excerpt:$it" },
+                item.interestRoutine?.let { "home-interest-routine:${it.name}" }) +
             com.starception.submission.core.model.data.HadithSourceIdentity.CACHE_REVISION
     }
 
@@ -98,11 +99,15 @@ internal object PreparedInsightReadings {
         }
         val excerpt = fields.getOrNull(metadataIndex + 2)?.takeIf { it.startsWith("hadith-excerpt:") }
             ?.removePrefix("hadith-excerpt:")?.takeIf { it.isNotBlank() && it in fields[5] }
+        val routine = fields.drop(metadataIndex + 2).firstOrNull { it.startsWith("home-interest-routine:") }
+            ?.removePrefix("home-interest-routine:")?.let { name ->
+                requireNotNull(HomeInterestRoutine.entries.firstOrNull { it.name == name }) { "Unsupported Interests routine" }
+            }
         return NowNudgeKnowledgeCandidate(DeenlyNudge(fields[0], DeenlyNudgeAction.valueOf(fields[1]), fields[2],
             fields[3].ifEmpty { null }, fields[4], fields[5].ifEmpty { null }, fields[6].ifEmpty { null }),
             target, fields[7], fields[8], fields[9], fields[10].toFloat(),
             modelGenerated = fields.getOrNull(metadataIndex) == "model-generated-v1" && fields.getOrNull(metadataIndex + 1) == "true",
-            hadithExcerpt = excerpt,
+            hadithExcerpt = excerpt, interestRoutine = routine,
         )
     }
 }

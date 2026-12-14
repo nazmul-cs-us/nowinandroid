@@ -32,13 +32,18 @@ class SalahLabDashboardTest {
     }
 
     @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun fullPrayerSetupIsOneActionAndDoesNotStartRecording() {
         var setups = 0
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
             }
-            MaterialTheme { LivePrayerRecordingCard { setups++ } }
+            MaterialTheme {
+                SalahTrainingPage(SalahTrainingTab.RECORD, {}, isLandscape = false) {
+                    item { LivePrayerRecordingCard { setups++ } }
+                }
+            }
         }
         compose.onNodeWithText("Record a full prayer").assertIsDisplayed()
         compose.onNodeWithText("Set up recording").assertIsDisplayed().performClick()

@@ -21,6 +21,8 @@ import androidx.core.view.ViewCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,7 @@ internal fun MaterialFurtherReadingListItem(
     saved: Boolean = false,
     onSave: (() -> Unit)? = null,
     saveEnabled: Boolean = true,
+    onPreviewVisibleChange: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -78,6 +81,9 @@ internal fun MaterialFurtherReadingListItem(
     val currentPreviewEnabled = rememberUpdatedState(previewEnabled)
     val currentSave = rememberUpdatedState(onSave)
     var previewVisible by remember { mutableStateOf(false) }
+    val currentPreviewObserver = rememberUpdatedState(onPreviewVisibleChange)
+    LaunchedEffect(previewVisible) { currentPreviewObserver.value(previewVisible) }
+    DisposableEffect(Unit) { onDispose { currentPreviewObserver.value(false) } }
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->

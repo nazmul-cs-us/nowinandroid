@@ -1260,7 +1260,16 @@ fun PrayerTimesScreen(
     // pager's collapse control returns to the compact grid for the session.
     var expandedInsightPage by rememberSaveable { mutableStateOf<Int?>(0) }
     val preparedAiReadings = remember(screenContext.applicationContext) { PreparedInsightReadings.ai(screenContext) }
-    val suggestionContextKey = "$nudgeDay|${prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }?.name ?: (currentTime.hour / 3)}|grounded-heading-v1|${com.starception.submission.ml.DeenlyKnowledgeModel.ANSWER_MODEL_SHA256}"
+    val liveInterestRoutine = remember(prayerTimes, currentTime.hour, currentTime.minute) {
+        NowNudgeKnowledgeRankingContext(nowMinute = currentTime.hour * 60 + currentTime.minute,
+            currentPrayer = prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }?.name,
+            routinePrayerSchedule = prayerTimes?.homeRoutineSchedule()).interestRoutine
+    }
+    val liveSuggestionContextKey = "$nudgeDay|${prayerTimes?.getActualPrayers(currentTime)?.firstOrNull { it.isCurrently }?.name ?: (currentTime.hour / 3)}|interests-heading-v1|${liveInterestRoutine?.name ?: "DAYTIME"}|${com.starception.submission.ml.DeenlyKnowledgeModel.ANSWER_MODEL_SHA256}"
+    var suggestionContextKey by remember { mutableStateOf(liveSuggestionContextKey) }
+    LaunchedEffect(liveSuggestionContextKey, expandedInsightPage) {
+        if (expandedInsightPage != 4) suggestionContextKey = liveSuggestionContextKey
+    }
     var aiModelDownloadTick by remember { mutableStateOf(0) }
     // File metadata can take multiple frames on device storage. Never stat the
     // model from composition, which also reruns during scrolling and clock updates.
@@ -1274,7 +1283,7 @@ fun PrayerTimesScreen(
     }
     val expandedAiKey = "$suggestionContextKey|$screenKnowledgeModelAvailable"
     var expandedAiCandidate by remember(expandedAiKey) {
-        mutableStateOf(preparedAiReadings.peek(expandedAiKey)?.takeIf { it.modelGenerated })
+        mutableStateOf(preparedAiReadings.peek(expandedAiKey)?.takeIf { it.modelGenerated || it.interestRoutine != null })
     }
     var expandedAiProgress by remember(nudgeDay) { mutableStateOf(InsightSearchProgress()) }
     var expandedAiSearchFailed by remember(nudgeDay) { mutableStateOf(false) }
@@ -1297,11 +1306,13 @@ fun PrayerTimesScreen(
         nudgeDay,
         currentTime.hour,
         contextualDuasByChapter,
+        liveInterestRoutine,
     ) {
         buildContextualInsightRecommendation(
             date = LocalDate.now(),
             time = currentTime,
             fortressDuasByChapter = contextualDuasByChapter,
+            preferredRoutine = liveInterestRoutine,
         )
     }
     var launchGreetingPending by rememberSaveable { mutableStateOf(true) }
@@ -1459,6 +1470,7 @@ fun PrayerTimesScreen(
             hasVerifiedLocation = locationPermissionState.status is
                 com.google.accompanist.permissions.PermissionStatus.Granted,
             dismissedNudgeIds = dismissedNudgeIds,
+            routinePrayerSchedule = prayerTimes?.homeRoutineSchedule(),
         )
     }
 
@@ -1497,7 +1509,8 @@ fun PrayerTimesScreen(
                         rankingContext = rankingContext,
                         task = com.starception.submission.ml.DeenlyKnowledgeTask.KNOWLEDGE,
                         excludedSourceIds = setOfNotNull(preparedAiReadings.peek(expandedAiKey)?.sourceId, previous?.sourceId),
-                    )?.takeIf { it.modelGenerated }
+                        preferTimelyInterests = true,
+                    )?.takeIf { it.modelGenerated || it.interestRoutine != null }
                 }
                 val prepared = if (advanceRequested) preparedAiReadings.advance(expandedAiKey, load)
                     else preparedAiReadings.get(expandedAiKey, load)
@@ -3047,6 +3060,7 @@ fun PrayerTimesScreen(
                 // resize gestures may reveal one, two, or three readable rows.
                 var insightTileExpanded by remember { mutableStateOf(false) }
                 var insightReaderOpen by remember { mutableStateOf(false) }
+                var homeInlineReadingExpanded by remember { mutableStateOf(false) }
                 var insightReaderChromeHidden by remember { mutableStateOf(false) }
                 var immersiveScrollArmed by remember { mutableStateOf(false) }
                 val portraitScrollState = rememberScrollState()
@@ -3169,13 +3183,24 @@ fun PrayerTimesScreen(
                     HomePageRecommendationStore(screenContext.applicationContext)
                 }
                 val homeDate = remember(nudgeDay) { LocalDate.parse(nudgeDay) }
-                val homeRecommendationContextKey = with(latestExpandedKnowledgeContext) {
-                    "$suggestionContextKey|home-temporal-v1|$homePrayerName|$homeReadingTime"
+                var homeRecommendationContext by remember { mutableStateOf(latestExpandedKnowledgeContext) }
+                LaunchedEffect(nudgeDay, latestExpandedKnowledgeContext.homePrayerName,
+                    latestExpandedKnowledgeContext.homeReadingTime, latestExpandedKnowledgeContext.interestRoutine,
+                    latestExpandedKnowledgeContext.routinePrayerSchedule,
+                    insightTileExpanded, insightReaderOpen, homeInlineReadingExpanded) {
+                    if (insightTileExpanded || insightReaderOpen || homeInlineReadingExpanded) return@LaunchedEffect
+                    awaitHomeLayoutIdle(homeIsScrolling)
+                    homeRecommendationContext = latestExpandedKnowledgeContext
+                }
+                val homeRoutine = homeRecommendationContext.interestRoutine
+                val homeRecommendationContextKey = with(homeRecommendationContext) {
+                    "$suggestionContextKey|home-interests-v1|$homePrayerName|$homeReadingTime|${interestRoutine?.name ?: "DAYTIME"}"
                 }
                 val homeSessionId by HomeRecommendationSession.id.collectAsStateWithLifecycle()
                 val homePageGeneration = remember(nudgeDay, homeRecommendationContextKey, homeSessionId) {
                     HomePageGenerationCache.forDay(nudgeDay, "$homeRecommendationContextKey|$homeSessionId").also {
-                        homeRecommendationStore.restore(nudgeDay, it, homeRecommendationContextKey, homeSessionId)
+                        homeRecommendationStore.restore(nudgeDay, it, homeRecommendationContextKey, homeSessionId,
+                            rankingContext = homeRecommendationContext)
                     }
                 }
                 val generatedHomePages = homePageGeneration.generated
@@ -3223,7 +3248,8 @@ fun PrayerTimesScreen(
 
                 fun homeRecommendationSituation(page: Int): String = listOfNotNull(
                     latestExpandedAppSituation,
-                    "Local date: $homeDate. Time of day: ${latestExpandedKnowledgeContext.homeReadingTime}.",
+                    "Local date: $homeDate. Time of day: ${homeRecommendationContext.homeReadingTime}.",
+                    homeRoutine?.let { "Relevant Interests routine: ${it.title}. Use the original verified wording and notes." },
                     "Home tile: ${homeFeedPage(page).eyebrow}. ${homeFeedPage(page).prompt}",
                 ).joinToString(" ")
 
@@ -3244,7 +3270,7 @@ fun PrayerTimesScreen(
                 ): NowNudgeKnowledgeCandidate? {
                     val topic = HomeRecommendationTopic.forPage(page)
                     val situation = homeRecommendationSituation(page)
-                    val rankingContext = latestExpandedKnowledgeContext
+                    val rankingContext = homeRecommendationContext.copy(nowEpochMillis = System.currentTimeMillis())
                     return runHomeRecommendationWork {
                         nowNudgeKnowledgeProvider.load(
                             date = homeDate,
@@ -3258,6 +3284,7 @@ fun PrayerTimesScreen(
                             generateHeading = false,
                             requiredTopic = topic,
                             recentHomeSourceIds = recentHomeSourceIds,
+                            preferTimelyInterests = kind == KnowledgeSourceKind.DUA && page in setOf(0, 1, 4),
                         )
                     }
                 }
@@ -3267,10 +3294,10 @@ fun PrayerTimesScreen(
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
                     if (insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val featuredKind = homeFeaturedRecommendationKind(page)
+                    val featuredKind = homeFeaturedRecommendationKind(page, homeRoutine)
                     val recommendationKinds = if (homeScrollEngaged && homeModelAvailable) {
                         listOf(featuredKind) + homeRecommendationKinds(page).filterNot { it == featuredKind }
-                    } else listOf(featuredKind)
+                    } else listOf(featuredKind, homeFeaturedRecommendationKind(page)).distinct()
                     val readingSurah = com.starception.submission.feature.quran.dailyReading(
                         kotlinx.datetime.LocalDate.parse(nudgeDay),
                     ).number
@@ -3394,10 +3421,10 @@ fun PrayerTimesScreen(
                 LaunchedEffect(coverPage, homeScrollEngaged, homeModelAvailable, homePageGeneration, insightTileExpanded) {
                     if (!homeModelAvailable || insightTileExpanded) return@LaunchedEffect
                     val page = coverPage.coerceIn(0, 4)
-                    val featuredSlot = homeRecommendationSlot(page, homeFeaturedRecommendationKind(page))
+                    val featuredSlot = homeRecommendationSlot(page, homeFeaturedRecommendationKind(page, homeRoutine))
                     val slots = if (homeScrollEngaged) {
                         homeRecommendationKinds(page).map { homeRecommendationSlot(page, it) }
-                    } else listOf(featuredSlot)
+                    } else listOf(featuredSlot, homeRecommendationSlot(page, homeFeaturedRecommendationKind(page))).distinct()
                     val attempted = homePageGeneration.attemptedHeadings.getOrPut(page) { mutableSetOf() }
                     while (true) {
                         val candidate = snapshotFlow {
@@ -4323,9 +4350,7 @@ fun PrayerTimesScreen(
                                                 exit = fadeOut(tween(260)),
                                                 modifier = Modifier.matchParentSize(),
                                             ) {
-                                                val suggestedReading = generatedHomePages[
-                                                    homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
-                                                ]
+                                                val suggestedReading = homeFeaturedReading(4, generatedHomePages, homeRoutine)
                                                 val salahReading = generatedHomePages[
                                                     homeRecommendationSlot(1, homeFeaturedRecommendationKind(1))
                                                 ] ?: generatedHomePages[1]
@@ -4394,9 +4419,7 @@ fun PrayerTimesScreen(
 
                                         if (!insightTileExpanded) {
                                             val reflectionInsights = (0..4).mapNotNull { page ->
-                                                val preferred = homeRecommendationKinds(page).first()
-                                                val recommendation = generatedHomePages[homeRecommendationSlot(page, preferred)]
-                                                    ?: generatedHomePages[page]
+                                                val recommendation = homeFeaturedReading(page, generatedHomePages, homeRoutine)
                                                 recommendation?.let { page to it }
                                             }.toMap()
                                              HomeReflectionPrompt(
@@ -4864,6 +4887,7 @@ fun PrayerTimesScreen(
                                                      onModelDownloadComplete = { aiModelDownloadTick++ },
                                                      bookmarkStore = rememberHomeReadingBookmarks(),
                                                      onOpen = openExpandedAiCandidate,
+                                                     onReadingExpandedChange = { homeInlineReadingExpanded = it },
                                                 )
                                             }
                                             Spacer(Modifier.height(16.dp))

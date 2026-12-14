@@ -29,7 +29,8 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         context.applicationContext.getSharedPreferences("home_page_recommendations_local_record_v2", Context.MODE_PRIVATE),
     )
 
-    fun restore(day: String, state: HomePageGenerationState, contextKey: String = "default", sessionId: String = "") {
+    fun restore(day: String, state: HomePageGenerationState, contextKey: String = "default", sessionId: String = "",
+        rankingContext: NowNudgeKnowledgeRankingContext? = null) {
         (0 until 5 + 5 * KnowledgeSourceKind.entries.size).forEach { slot ->
             val stored = runCatching {
                 val fields = unpackInsightFields(preferences.getString("page_$slot", null) ?: return@runCatching null)
@@ -38,7 +39,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
                     PreparedInsightReadings.decodeAiCandidate(fields.last()))
             }.getOrNull() ?: return@forEach
             val page = if (slot < 5) slot else (slot - 5) / KnowledgeSourceKind.entries.size
-            if (!canRestore(page, stored.third)) return@forEach
+            if (!canRestore(page, stored.third, rankingContext)) return@forEach
             if (state.generated[slot] == null) state.generated[slot] = stored.third
             // Yesterday's recommendation stays visible while today's turn runs.
             if (stored.first == day && stored.second == recommendationContext(slot, contextKey, sessionId)) {
@@ -53,13 +54,15 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             if (fields.getOrNull(0) != day || fields.getOrNull(1) != contextKey) continue
             val readings = fields.drop(2).mapNotNull {
                 runCatching { PreparedInsightReadings.decodeAiCandidate(it) }.getOrNull()
-            }.filter { canRestore(page, it) }.distinctBy(NowNudgeKnowledgeCandidate::sourceId)
+            }.filter { canRestore(page, it, rankingContext) }.distinctBy(NowNudgeKnowledgeCandidate::sourceId)
             if (readings.isNotEmpty()) state.additionalRecommendations[page] = readings
         }
     }
 
-    private fun canRestore(page: Int, candidate: NowNudgeKnowledgeCandidate): Boolean =
-        !HomeRecommendationTopic.forPage(page).excludes("${candidate.topic} ${candidate.nudge.supportingText.orEmpty()}")
+    private fun canRestore(page: Int, candidate: NowNudgeKnowledgeCandidate,
+        rankingContext: NowNudgeKnowledgeRankingContext?): Boolean =
+        !HomeRecommendationTopic.forPage(page).excludes("${candidate.topic} ${candidate.nudge.supportingText.orEmpty()}") &&
+            (rankingContext == null || candidate.isCurrentInterestRoutine(rankingContext))
 
     fun save(
         day: String,

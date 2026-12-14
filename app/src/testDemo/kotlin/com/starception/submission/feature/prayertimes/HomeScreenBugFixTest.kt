@@ -735,6 +735,9 @@ class HomeScreenBugFixTest {
             topic = topic,
         )
         var opened: NowNudgeKnowledgeCandidate? = null
+        // Native Hadith rows render the complete inline passage, not the old
+        // chapter heading. Keep this test about width, wrapping and navigation.
+        val renderedHadithPassage = requireNotNull(homePreviewText(second.target, second.nudge.supportingText.orEmpty(), "en"))
         compose.setContent {
             MaterialTheme {
                 HomeReadingRecommendations(
@@ -746,9 +749,11 @@ class HomeScreenBugFixTest {
                 )
             }
         }
-        fun nativeText(text: String): android.widget.TextView {
+        fun nativeText(text: String, id: Int? = null): android.widget.TextView {
             var result: android.widget.TextView? = null
-            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(text))
+            val matcher = androidx.test.espresso.matcher.ViewMatchers.withText(text)
+            androidx.test.espresso.Espresso.onView(if (id == null) matcher else org.hamcrest.Matchers.allOf(
+                matcher, androidx.test.espresso.matcher.ViewMatchers.withId(id)))
                 .check { view, error ->
                     if (error != null) throw error
                     result = view as android.widget.TextView
@@ -761,10 +766,10 @@ class HomeScreenBugFixTest {
             return parent
         }
         val firstTitle = nativeText("Surah Al-Maun")
-        val secondTitle = nativeText(topic)
+        val secondTitle = nativeText(renderedHadithPassage)
         assertTrue(row(secondTitle).height >= row(firstTitle).height)
         assertEquals(3, firstTitle.maxLines)
-        val source = nativeText("Quran")
+        val source = nativeText("Quran", com.starception.submission.R.id.reading_source)
         val reference = nativeText("107:4")
         val sourcePosition = IntArray(2).also(source::getLocationOnScreen)
         val referencePosition = IntArray(2).also(reference::getLocationOnScreen)
@@ -780,7 +785,7 @@ class HomeScreenBugFixTest {
         assertEquals(titlePosition[0], excerptPosition[0])
         assertTrue(excerpt.lineCount in 3..6)
         assertEquals(6, excerpt.maxLines)
-        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(topic))
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(renderedHadithPassage))
             .perform(androidx.test.espresso.action.ViewActions.click())
         compose.runOnIdle { assertEquals(second, opened) }
     }

@@ -79,4 +79,31 @@ class FrontPocketSalahDetectorTest {
         session.prostrate()
         assertEquals(0, session.detector.completedRakahs)
     }
+
+    @Test fun smallFirstProstrationAndFlatterFinalSittingStillCompleteRealisticCycles() {
+        // Regression ranges from the observed failure, not independently labelled
+        // validation data. Counts must follow movements, never the requested target.
+        for (target in listOf(0, 2, 4)) {
+            val session = Session(target)
+            repeat(2) { index ->
+                session.hold(-4.4f, -8.7f, .45f)
+                session.hold(-3.25f, -9.21f, -.41f)
+                session.hold(-4.26f, -8.77f, .46f)
+                assertEquals(SalahPosture.SUJUD, session.hold(.02f, -9.77f, -.57f))
+                assertEquals(index, session.detector.completedRakahs)
+                assertEquals(SalahPosture.JALSA, session.hold(-7.7f, -2.24f, -5.51f))
+                assertEquals(SalahPosture.SUJUD, session.hold(.82f, -9.7f, -.96f))
+                assertEquals(index + 1, session.detector.completedRakahs)
+            }
+            assertEquals(SalahPosture.TASHAHHUD, session.hold(-9.66f, -.28f, -1.09f))
+            assertEquals(2, session.detector.completedRakahs)
+        }
+    }
+
+    @Test fun standingAndChairSittingAloneNeverBecomePrayer() {
+        val session = Session(0)
+        repeat(10) { session.stand(); session.sit() }
+        assertFalse(session.detector.hasDetectedPrayer)
+        assertEquals(0, session.detector.completedRakahs)
+    }
 }

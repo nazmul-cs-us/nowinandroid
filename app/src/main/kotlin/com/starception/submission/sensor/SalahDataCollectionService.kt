@@ -144,7 +144,8 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
 
     // Callbacks
     var onSampleRecorded: ((SalahDataSample) -> Unit)? = null
-    internal data class LivePostureEstimate(val posture: SalahPosture, val confidence: Float? = null)
+    internal data class LivePostureEstimate(val posture: SalahPosture, val confidence: Float? = null,
+        val labelSource: String = "model_prediction")
 
     internal var predictLivePosture: ((SalahDataSample) -> LivePostureEstimate?)? = null
     var onStatsUpdated: ((Map<SalahPosture, Int>, Int) -> Unit)? = null
@@ -597,7 +598,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                         when (mode) {
                             CollectionMode.MANUAL -> "manual_user"
                             CollectionMode.GUIDED -> "guided_instruction"
-                            CollectionMode.LIVE -> if (prediction == null) "unclassified" else "model_prediction"
+                            CollectionMode.LIVE -> prediction?.labelSource ?: "unclassified"
                         },
                     )
                     if (mode == CollectionMode.LIVE) {

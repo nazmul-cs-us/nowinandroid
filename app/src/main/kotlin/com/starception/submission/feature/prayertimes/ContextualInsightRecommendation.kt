@@ -114,8 +114,19 @@ internal fun buildContextualInsightRecommendation(
     time: LocalTime,
     fortressDuasByChapter: Map<Int, List<Dua>>,
     locale: Locale = Locale.getDefault(),
+    preferredRoutine: HomeInterestRoutine? = null,
 ): ContextualInsightRecommendation {
     val dayName = date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+
+    preferredRoutine?.let { routine ->
+        val available = fortressDuasByChapter[routine.chapterId].orEmpty().filter(routine::accepts)
+        if (available.isNotEmpty()) {
+            val dua = available[Math.floorMod(date.toEpochDay(), available.size.toLong()).toInt()]
+            return ContextualInsightRecommendation(routine.title, dua.previewText(),
+                "Fortress of the Muslim · Dua ${dua.position}", "Open ${dua.chapterTitle}",
+                ContextualRecommendationTarget.FortressDua(dua))
+        }
+    }
 
     if (date.dayOfWeek == DayOfWeek.FRIDAY) {
         val surah = QuranData.surahs.first { it.number == 18 }

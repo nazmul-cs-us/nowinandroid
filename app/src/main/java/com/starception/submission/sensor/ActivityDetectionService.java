@@ -40,6 +40,7 @@ import com.starception.submission.ml.SalahDataSample;
 import com.starception.submission.ml.SalahDetectionEngine;
 import com.starception.submission.ml.SalahPosture;
 import com.starception.submission.ml.SalahSequenceValidator;
+import com.starception.submission.ml.AutomaticSalahRecognition;
 
 /**
  * ENHANCED ACTIVITY DETECTION SERVICE: Multi-sensor activity recognition
@@ -185,6 +186,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     // Salah (prayer) posture detection via TFLite ML model
     private SalahDetectionEngine salahDetectionEngine;
     private SalahSequenceValidator salahSequenceValidator;
+    private AutomaticSalahRecognition automaticSalahRecognition;
+    private String lastSalahEstimateSource = "";
     private volatile boolean salahDetectionEnabled = false; // Explicitly enabled by the tracker/test controls.
     private static final int SALAH_WINDOW_SIZE = 5; // 5 samples per 100ms window (matching training)
     /**
@@ -404,11 +407,15 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         try {
             salahDetectionEngine = new SalahDetectionEngine(context);
             salahSequenceValidator = new SalahSequenceValidator();
+            automaticSalahRecognition = new AutomaticSalahRecognition(
+                    com.starception.submission.BuildConfig.DEBUG && salahDetectionEngine.isExperimental(),
+                    salahSequenceValidator);
             Log.i(TAG, "  🕌 Salah Detection Engine: ✓");
         } catch (Exception e) {
             Log.e(TAG, "  🕌 Salah Detection Engine: ✗ (" + e.getMessage() + ")");
             salahDetectionEngine = null;
             salahSequenceValidator = null;
+            automaticSalahRecognition = null;
             salahDetectionEnabled = false;
         }
 
@@ -657,6 +664,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         currentSalahPosture = null;
         currentSalahConfidence = 0f;
         if (salahSequenceValidator != null) salahSequenceValidator.reset();
+        if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
         if (salahDetectionEngine != null) salahDetectionEngine.reset();
 
         Log.i(TAG, "Activity detection stopped");
@@ -2015,7 +2023,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     }
 
     private synchronized void processSalahWindow() {
-        if (!salahDetectionEnabled || salahDetectionEngine == null) return;
+        if (!salahDetectionEnabled || salahDetectionEngine == null || automaticSalahRecognition == null) return;
         float[] ax, ay, az, gx, gy, gz;
 
         synchronized (salahAccelWindow) {
@@ -2067,7 +2075,10 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         );
 
         SalahDetectionEngine.ClassificationResult result = salahDetectionEngine.addSampleAndClassify(sample);
-        if (result == null) return;
+        AutomaticSalahRecognition.Result recognition = automaticSalahRecognition.process(sample,
+                result == null ? null : result.getPosture(),
+                result == null ? null : Float.valueOf(result.getConfidence()));
+        if (recognition == null) return;
 
         // Open log file on first inference if not already open
         if (salahLogWriter == null) {
@@ -2075,12 +2086,39 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         }
 
         long now = System.currentTimeMillis();
-        SalahPosture detectedPosture = result.getPosture();
-        float confidence = result.getConfidence();
+        SalahPosture detectedPosture = recognition.getPosture() == null ? SalahPosture.NOT_PRAYING : recognition.getPosture();
+        float confidence = recognition.getConfidence() == null ? 0f : recognition.getConfidence();
 
         // Run through sequence validator
-        SalahSequenceValidator.ValidationResult validation =
-                salahSequenceValidator.processDetection(detectedPosture, confidence, now);
+        SalahSequenceValidator.ValidationResult validation = recognition.getValidation();
+        if (validation.getPrayerState() == SalahSequenceValidator.PrayerState.IDLE && isPrayerActive) {
+            // An abandoned candidate must not suppress walking/driving forever
+            // merely because ordinary NOT_PRAYING windows continue to arrive.
+            isPrayerActive = false;
+            disablePrayerDnd();
+        }
+        if (!recognition.getLabelSource().equals(lastSalahEstimateSource)) {
+            lastSalahEstimateSource = recognition.getLabelSource();
+            writeSalahLogEvent("ESTIMATE SOURCE: " + lastSalahEstimateSource +
+                    (recognition.getConfidence() == null ? " (no calibrated model probability)" : ""));
+        }
+        if (validation.getPrayerState() == SalahSequenceValidator.PrayerState.COMPLETED) {
+            if (isPrayerActive) {
+                isPrayerActive = false;
+                disablePrayerDnd();
+                writeSalahLogEvent("PRAYER ENDED. Observed rak'ahs: " + validation.getRakahCount());
+                if (salahPostureCallback != null && currentSalahPosture != null) {
+                    salahPostureCallback.onPostureChanged(currentSalahPosture, 0f,
+                            SalahSequenceValidator.PrayerState.COMPLETED, validation.getRakahCount());
+                }
+                closeSalahLogFile();
+                currentSalahPosture = null;
+                currentSalahConfidence = 0f;
+                automaticSalahRecognition.reset();
+                salahDetectionEngine.reset();
+            }
+            return;
+        }
 
         // Log EVERY detection to file (accepted or not) for analysis
         writeSalahLog(detectedPosture, confidence,
@@ -2130,7 +2168,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             // Log significant posture changes
             if (now - lastSalahInferenceTime > 500) { // Throttle logging to every 500ms
                 Log.d(TAG, "🕌 Posture: " + confirmed.getDisplayName() +
-                        " (" + String.format("%.0f%%", confidence * 100) + ")" +
+                    " (" + (recognition.getConfidence() == null ? "motion pattern" : String.format("%.0f%%", confidence * 100)) + ")" +
                         " | Prayer: " + validation.getPrayerState() +
                         " | Rak'ah: " + validation.getRakahCount());
                 lastSalahInferenceTime = now;
@@ -2150,6 +2188,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                 writeSalahLogEvent("PRAYER ENDED. " + summary);
                 closeSalahLogFile(); // Close log file when prayer ends
                 salahSequenceValidator.reset();
+                automaticSalahRecognition.reset();
                 salahDetectionEngine.reset();
                 currentSalahPosture = null;
                 currentSalahConfidence = 0f;
@@ -2285,6 +2324,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             currentSalahPosture = null;
             currentSalahConfidence = 0f;
             if (salahSequenceValidator != null) salahSequenceValidator.reset();
+            if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
             if (salahDetectionEngine != null) salahDetectionEngine.reset();
         }
         Log.i(TAG, "🕌 Salah detection " + (this.salahDetectionEnabled ? "enabled" : "disabled"));
@@ -2383,7 +2423,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
     /** Get the current rak'ah count from the sequence validator */
     public int getCurrentRakahCount() {
-        return salahSequenceValidator != null ? salahSequenceValidator.getCompletedRakahs() : 0;
+        return automaticSalahRecognition != null ? automaticSalahRecognition.getCompletedRakahs() : 0;
     }
 
     /** Get the sequence validator for prayer state info */

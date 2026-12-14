@@ -5443,7 +5443,7 @@ private fun androidx.compose.ui.text.TextLayoutResult.rangeWordRects(
  * Kept out of the [AnnotatedString] on purpose: a colour span that begins inside a word
  * splits the shaping run, and Arabic letters either side of that split stop joining.
  */
-private data class TajweedSpan(val start: Int, val end: Int, val color: androidx.compose.ui.graphics.Color)
+internal data class TajweedSpan(val start: Int, val end: Int, val color: androidx.compose.ui.graphics.Color)
 
 /** A complete page mask for one Tajweed colour. */
 private data class TajweedLayer(
@@ -6590,6 +6590,7 @@ internal fun MushafPagerView(
     onContentBottom: ((Float) -> Unit)? = null,
     onWordTap: ((ReaderWordSelection) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    paginationMemory: MushafPaginationMemory? = null,
 ) {
     if (ayahs.isEmpty()) return
     val currentPinchZoom by rememberUpdatedState(onPinchZoom)
@@ -7165,29 +7166,18 @@ internal fun MushafPagerView(
                 ),
             )
 
-            data class PaginatedPage(
-                val text: AnnotatedString,
-                val pageNumber: Int,
-                val showBismillah: Boolean,
-                val ayahRanges: List<Pair<Int, IntRange>>,
-                /** Rules for this page's characters, painted over the finished layout. */
-                val tajweed: List<TajweedSpan> = emptyList(),
-                /** Extra line spacing used to balance the page vertically. */
-                val lineHeightSp: Float = typesetFontSize * lineSpacingMultiplier,
+            val paginationKey = MushafPaginationKey(
+                masterString, markerPlaceholders, ayahCharRanges, markerData.tajweed, measureStyle,
+                availableWidthPx.toInt(), fullPageHeightPx, firstPageHeightPx,
+                density.density, density.fontScale, androidx.compose.ui.platform.LocalLayoutDirection.current,
+                showBismillah, embedded, inlinedAyah, ayahs.first().surahNumber,
             )
-
-            val paginatedPages = remember(
-                masterString,
-                typesetFontSize,
-                arabicFont,
-                textAlignment,
-                availableWidthPx,
-                fullPageHeightPx,
-                firstPageHeightPx,
-            ) {
+            val paginatedPages = rememberMushafPages(paginationMemory, paginationKey, pageMeasurer) { pageMeasurer, checkCancellation ->
+                checkCancellation()
                 if (masterString.text.isEmpty() || availableWidthPx <= 0f || fullPageHeightPx <= 0f) {
-                    return@remember listOf(
-                        PaginatedPage(masterString, 1, showBismillah, ayahCharRanges, markerData.tajweed),
+                    return@rememberMushafPages listOf(
+                        MushafPaginatedPage(masterString, 1, showBismillah, ayahCharRanges, markerData.tajweed,
+                            typesetFontSize * lineSpacingMultiplier),
                     )
                 }
 
@@ -7202,8 +7192,9 @@ internal fun MushafPagerView(
                 )
 
                 if (fullLayout.lineCount == 0) {
-                    return@remember listOf(
-                        PaginatedPage(masterString, 1, showBismillah, ayahCharRanges, markerData.tajweed),
+                    return@rememberMushafPages listOf(
+                        MushafPaginatedPage(masterString, 1, showBismillah, ayahCharRanges, markerData.tajweed,
+                            typesetFontSize * lineSpacingMultiplier),
                     )
                 }
 
@@ -7220,12 +7211,13 @@ internal fun MushafPagerView(
                             fullLayout.getLineForOffset(annotation.end - 1)
                     }
 
-                val pages = mutableListOf<PaginatedPage>()
+                val pages = mutableListOf<MushafPaginatedPage>()
                 var currentLine = 0
                 var embeddedCursor = 0
                 var pageNum = 1
 
                 while (if (embedded) embeddedCursor < masterString.length else currentLine < fullLayout.lineCount) {
+                    checkCancellation()
                     if (embedded) currentLine = fullLayout.getLineForOffset(embeddedCursor)
                     val pageHeightPx = if (pageNum == 1) firstPageHeightPx else fullPageHeightPx
                     var linesOnPage = 0
@@ -7246,6 +7238,7 @@ internal fun MushafPagerView(
                         // paragraphs, and leave room for another complete line.
                         val sliceStart = embeddedCursor
                         fun sliceHeight(lineCount: Int): Float {
+                            checkCancellation()
                             val last = currentLine + lineCount - 1
                             val sliceEnd = if (last == fullLayout.lineCount - 1) masterString.length
                                 else fullLayout.getLineEnd(last, visibleEnd = true)
@@ -7296,6 +7289,7 @@ internal fun MushafPagerView(
                         val limit = fullLayout.getLineEnd((endLine + 1).coerceAtMost(fullLayout.lineCount - 1), visibleEnd = true)
                         var candidateEnd = endCharIndex
                         while (candidateEnd < limit) {
+                            checkCancellation()
                             var next = candidateEnd
                             while (next < limit && (masterString[next].isWhitespace() || masterString[next] == '\u200B')) next++
                             while (next < limit && !masterString[next].isWhitespace() && masterString[next] != '\u200B') next++
@@ -7367,7 +7361,7 @@ internal fun MushafPagerView(
                             stretchPerGapPx / (density.density * density.fontScale)
 
                     pages.add(
-                        PaginatedPage(
+                        MushafPaginatedPage(
                             text = pageString,
                             pageNumber = pageNum,
                             showBismillah = showBismillah && pageNum == 1,
@@ -7419,8 +7413,12 @@ internal fun MushafPagerView(
                 }
             }
 
-            LaunchedEffect(state.currentPage, paginatedPages.size) {
-                onPageChange(state.currentPage, paginatedPages.size)
+            LaunchedEffect(state.currentPage, paginatedPages.size, initialPageRestored) {
+                // A newly mounted Home reader starts with a one-page bootstrap.
+                // Do not overwrite its retained position before restoration runs.
+                if (initialPageRestored && paginatedPages.isNotEmpty()) {
+                    onPageChange(state.currentPage, paginatedPages.size)
+                }
             }
 
             // Publish current Mushaf page to PullToSyncContainer's mini-bar.
@@ -7678,6 +7676,10 @@ internal fun MushafPagerView(
             // effects attempted to snap, which could request an out-of-range page.
             val currentPageText = paginatedPages.getOrNull(state.currentPage)?.text
             val currentPageGeometry = currentPageText?.let(inkGeomCache::get)
+            if (paginationMemory != null && paginatedPages.isEmpty()) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp),
+                    color = Color.White.copy(alpha = .7f), strokeWidth = 2.dp)
+            }
             HorizontalPager(
                 state = state,
                 modifier = Modifier

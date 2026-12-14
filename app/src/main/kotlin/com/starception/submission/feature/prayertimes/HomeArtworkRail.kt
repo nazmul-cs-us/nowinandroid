@@ -106,6 +106,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -151,11 +152,15 @@ internal fun homeRecommendationKinds(page: Int): List<KnowledgeSourceKind> = whe
     else -> KnowledgeSourceKind.entries
 }
 
-internal fun homeFeaturedRecommendationKind(page: Int): KnowledgeSourceKind =
-    if (page == 2) KnowledgeSourceKind.HADITH else homeRecommendationKinds(page).first()
+internal fun homeFeaturedRecommendationKind(page: Int, routine: HomeInterestRoutine? = null): KnowledgeSourceKind = when {
+    routine != null && page in setOf(0, 4) -> KnowledgeSourceKind.DUA
+    page == 2 -> KnowledgeSourceKind.HADITH
+    else -> homeRecommendationKinds(page).first()
+}
 
 internal fun isHomeFeaturedRecommendation(slot: Int): Boolean =
-    (0..4).any { homeRecommendationSlot(it, homeFeaturedRecommendationKind(it)) == slot }
+    (0..4).any { homeRecommendationSlot(it, homeFeaturedRecommendationKind(it)) == slot } ||
+        listOf(0, 4).any { homeRecommendationSlot(it, KnowledgeSourceKind.DUA) == slot }
 
 @Composable
 internal fun HomeReadingRecommendations(
@@ -175,6 +180,7 @@ internal fun HomeReadingRecommendations(
     showModelDownload: Boolean = false,
     onModelDownloadComplete: () -> Unit = {},
     bookmarkStore: HomeReadingBookmarks? = null,
+    onReadingExpandedChange: (Boolean) -> Unit = {},
     onOpen: (NowNudgeKnowledgeCandidate) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -189,6 +195,11 @@ internal fun HomeReadingRecommendations(
         .filterNot { it.sourceId == featuredSourceId || it.sourceId in dismissed }
     val initialSources = remember(page) { recommendations.mapTo(mutableSetOf()) { it.sourceId } }
     var expandedReading by remember(page) { mutableStateOf<String?>(null) }
+    var previewedReading by remember(page) { mutableStateOf<String?>(null) }
+    LaunchedEffect(expandedReading, previewedReading) {
+        onReadingExpandedChange(expandedReading != null || previewedReading != null)
+    }
+    DisposableEffect(Unit) { onDispose { onReadingExpandedChange(false) } }
     val ink = MaterialTheme.colorScheme.onBackground
     AnimatedVisibility(
         visible = recommendations.isNotEmpty() || preparing || loadingMore || showModelDownload,
@@ -226,6 +237,10 @@ internal fun HomeReadingRecommendations(
                             first = index == 0,
                             last = index == recommendations.lastIndex,
                             expanded = expandedReading == candidate.sourceId,
+                            onPreviewVisibleChange = { visible ->
+                                if (visible) previewedReading = candidate.sourceId
+                                else if (previewedReading == candidate.sourceId) previewedReading = null
+                            },
                             onExpandedChange = { open ->
                                 if (open) expandedReading = candidate.sourceId
                                 else if (expandedReading == candidate.sourceId) expandedReading = null
@@ -280,6 +295,7 @@ private fun HomeReadingRecommendation(
     last: Boolean,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
+    onPreviewVisibleChange: (Boolean) -> Unit,
     onDelete: () -> Unit,
     bookmarkStore: HomeReadingBookmarks?,
     savedIds: Set<String>?,
@@ -345,6 +361,7 @@ private fun HomeReadingRecommendation(
     } else HadithReadingPreview(title, excerpt)
     MaterialFurtherReadingListItem(
         title = readingPreview.title,
+        onPreviewVisibleChange = onPreviewVisibleChange,
         source = citation,
         itemType = stringResource(
             when (candidate.target) {
@@ -779,7 +796,8 @@ internal fun homeReflectionMatchesReading(page: Int, surahNumber: Int, target: N
 internal fun homeReflectionHeading(fallback: String, candidate: NowNudgeKnowledgeCandidate?): String =
     when (val target = candidate?.target) {
         is NowNudgeKnowledgeTarget.Hadith -> candidate.hadithChapter(target) ?: fallback
-        else -> candidate?.takeIf { it.modelGenerated }?.nudge?.label?.takeIf(String::isNotBlank) ?: fallback
+        else -> candidate?.interestRoutine?.title
+            ?: candidate?.takeIf { it.modelGenerated }?.nudge?.label?.takeIf(String::isNotBlank) ?: fallback
     }
 
 private fun NowNudgeKnowledgeCandidate.hadithChapter(target: NowNudgeKnowledgeTarget.Hadith): String? =
