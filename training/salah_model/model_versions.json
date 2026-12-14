@@ -20,6 +20,18 @@
       "local_test_accuracy": 0.4196816208393632,
       "quality_gate_passed": false,
       "deployed_at_utc": "2026-12-10T07:52:10.892488+00:00"
+    },
+    {
+      "model_version": 4,
+      "feature_contract_version": 2,
+      "experimental": true,
+      "asset_variant": "demoDebug",
+      "experiment_id": "candidate",
+      "model_sha256": "b56ca9aa3705e9b5ec508f29f69061891946aa81d6808bb4c2d204a57d381e45",
+      "normalisation_sha256": "1694f55a05164f8174b674ef9c64e67682ecef097b00f4182d6ee14ba8ee8311",
+      "local_test_accuracy": 0.2431,
+      "quality_gate_passed": false,
+      "deployed_at_utc": "2026-12-14T06:57:09.306006+00:00"
     }
   ]
 }

@@ -16,6 +16,9 @@
 
 package com.starception.submission.feature.salah.datacollection
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Button
+
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -212,7 +215,7 @@ fun SalahDataCollectionScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Salah Training",
+                            text = "Salah Training Lab",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
@@ -281,10 +284,14 @@ fun SalahDataCollectionScreen(
             content = {
                 when (selectedTab) {
                     SalahTrainingTab.RECORD -> {
-                        if (!captureActive) {
-                            item("full-prayer") { LivePrayerRecordingCard(onNavigateToLiveRecording) }
-                        }
-                        item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
+                         if (!captureActive) {
+                             item("full-prayer") { LivePrayerRecordingCard(onNavigateToLiveRecording) }
+                         }
+                         item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
+                         if (!captureActive) item("lab-overview") {
+                             SalahLabOverview(uiState, syntheticSessions.size,
+                                 onLibrary = { selectedTab = SalahTrainingTab.LIBRARY })
+                         }
                         item("recording-tools") {
                             SalahRecordingTools(enabled = !captureActive,
                                 postureExpanded = showPostureTraining || captureActive,
@@ -307,6 +314,7 @@ fun SalahDataCollectionScreen(
                         }
                     }
                     SalahTrainingTab.LIBRARY -> {
+                        item("library-intro") { SalahLabSectionHeading("Review & explore", "Keep real recordings and simulated motion separate.") }
                         item("files-heading") { DataFilesHeader(uiState) }
                         items(uiState.dataFiles, key = { "file-${it.name}" }) { file ->
                             SwipeToDismissFileItem(
@@ -380,6 +388,7 @@ fun SalahDataCollectionScreen(
                         if (showDiagnostics) item("sensor-preview") { SensorPreview(uiState) }
                     }
                     SalahTrainingTab.TESTING -> {
+                        item("testing-intro") { SalahLabSectionHeading("Model testing", "Inspect the installed model and control experimental effects. These controls do not train a model.") }
                         item("test-model") { SalahModelStatusCard(installedModelStatus) }
                         if (installedModelStatus?.experimental == true && com.starception.submission.BuildConfig.DEBUG) {
                             item("test-controls") { SalahExperimentSettingsCard() }
@@ -521,7 +530,7 @@ internal fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -535,19 +544,19 @@ internal fun LivePrayerRecordingCard(onNavigateToLiveRecording: () -> Unit) {
                 Text("FULL PRAYER", style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             }
-            Text("Record a full prayer", style = MaterialTheme.typography.headlineSmall,
+            Text("Record a full prayer", style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold)
             Text("Keep your phone in a pocket. Review the estimated postures afterwards.",
                 style = MaterialTheme.typography.bodyMedium)
-            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNavigateToLiveRecording()
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
                     Text("Set up recording", style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
                     FlaticonIcon(glyph = FlaticonIcons.ANGLE_RIGHT, contentDescription = null, fontSize = 16.sp)
-                }
             }
         }
     }

@@ -50,4 +50,22 @@ class SalahExperimentalModelTest {
         assertEquals(2, legacy.featureContractVersion)
         assertFalse(legacy.experimental)
     }
+
+    @Test fun syntheticCandidateV4KeepsItsFailedScoreAndNeverAllowsAutomaticEffects() {
+        val status = SalahModelStatus.fromJson(JSONObject("""{"model_version":4,"feature_contract_version":2,
+            "experimental":true,"posture_labels":["a","b","c","d","e","f","g","h","i"],
+            "experiment_id":"candidate","experimental_local_test_accuracy":0.2431}"""))
+        assertEquals(4, status.version)
+        assertEquals(2, status.featureContractVersion)
+        assertEquals(9, status.labels)
+        assertFalse(status.allowsAutomaticEffects)
+        compose.setContent { MaterialTheme { SalahModelStatusCard(status) } }
+        compose.onNodeWithText("Experimental model v4").performClick()
+        compose.onNodeWithText("Testing only · predictions and counts may be wrong").assertIsDisplayed()
+        compose.onNodeWithText("Measured local test accuracy: 24% · Below the >90% target").assertIsDisplayed()
+        val options = com.starception.submission.ml.SalahExperimentalSettings.read(
+            ApplicationProvider.getApplicationContext<Application>())
+        assertFalse(options.dnd)
+        assertFalse(options.announcements)
+    }
 }

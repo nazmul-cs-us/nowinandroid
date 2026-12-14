@@ -64,6 +64,50 @@ class QdcMirrorCatalogTest {
         assertEquals(1, calls)
     }
 
+    @Test fun timingInventoryIsCachedAndNeverDownloadsProviderOrAudioFiles() = runTest {
+        val directory = files.newFolder()
+        var calls = 0
+        val mirror = QdcMirrorCatalog(directory, { url ->
+            assertEquals(QdcMirrorCatalog.CATALOG_URL, url)
+            calls++
+            catalog().toString().toByteArray()
+        }, now = { 1_000 })
+        assertEquals(mapOf(97 to setOf(1)), mirror.timingCoverage())
+        assertEquals(mapOf(97 to setOf(1)), mirror.timingCoverage())
+        assertEquals(1, calls)
+        val offline = QdcMirrorCatalog(directory, { error("Fresh disk cache must be reused") }, now = { 2_000 })
+        assertEquals(mapOf(97 to setOf(1)), offline.timingCoverage())
+        val stale = QdcMirrorCatalog(directory, { throw java.io.IOException("Offline") }, now = { 70_000 })
+        assertEquals(mapOf(97 to setOf(1)), stale.timingCoverage())
+    }
+
+    @Test fun timingInventoryRejectsAmbiguousIdsAndOmitsInvalidPairs() = runTest {
+        val root = catalog()
+        val tracks = root.getJSONArray("reciters").getJSONObject(0).getJSONObject("tracks")
+        tracks.put("2", JSONObject(tracks.getJSONObject("1").toString())) // wrong Surah keys
+        tracks.put("115", JSONObject(tracks.getJSONObject("1").toString()))
+        val broken = JSONObject(tracks.getJSONObject("1").toString()).put("audio_sha256", "invalid")
+        root.getJSONArray("reciters").put(JSONObject().put("id", 4).put("tracks", JSONObject().put("1", broken)))
+        val mirror = QdcMirrorCatalog(files.newFolder(), { root.toString().toByteArray() })
+        assertEquals(mapOf(97 to setOf(1), 4 to emptySet<Int>()), mirror.timingCoverage())
+        root.getJSONArray("reciters").put(JSONObject().put("id", 97))
+        val ambiguous = QdcMirrorCatalog(files.newFolder(), { root.toString().toByteArray() })
+        try { ambiguous.timingCoverage(); fail("Duplicate recording identity accepted") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun timingInventoryPropagatesCancellationAndKeepsUnknownDistinctFromEmpty() = runTest {
+        val cancelled = QdcMirrorCatalog(files.newFolder(), { throw kotlinx.coroutines.CancellationException("Stopped") })
+        try { cancelled.timingCoverage(); fail("Cancellation swallowed") }
+        catch (_: kotlinx.coroutines.CancellationException) { }
+        val unavailable = QdcMirrorCatalog(files.newFolder(), { throw java.io.IOException("Offline") })
+        assertNull(unavailable.timingCoverage())
+        val empty = QdcMirrorCatalog(files.newFolder(), {
+            JSONObject().put("schema", QdcMirrorCatalog.SCHEMA).put("reciters", JSONArray()).toString().toByteArray()
+        })
+        assertEquals(emptyMap<Int, Set<Int>>(), empty.timingCoverage())
+    }
+
     @Test fun incrementalPublicationBecomesDiscoverableWithoutWaitingADay() = runTest {
         var clock = 1_000L
         var root = catalog()

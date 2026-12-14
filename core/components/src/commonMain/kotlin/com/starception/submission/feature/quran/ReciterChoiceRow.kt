@@ -38,6 +38,8 @@ fun ReciterChoiceRow(
     onPreview: (() -> Unit)? = null,
     previewing: Boolean = false,
     previewLoading: Boolean = false,
+    statusText: String? = null,
+    statusPositive: Boolean = false,
 ) {
     val background by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
@@ -68,6 +70,8 @@ fun ReciterChoiceRow(
                 if (description.isNotBlank()) Text(description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                statusText?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                    color = if (statusPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             if (onPreview != null) ReciterPreviewButton(name, onPreview, previewing, previewLoading, enabled)
             RadioButton(selected = selected, onClick = null, enabled = enabled,

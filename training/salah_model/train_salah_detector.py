@@ -34,6 +34,7 @@ from dataset_report import build_report, write_report
 from public_background import append_public_background
 from training_callbacks import LocalValidationMetrics
 from training_metrics import classification_scores, session_metadata, scores_by_pocket
+from synthetic_training import append_synthetic_training
 
 # Small splits can miss rare classes entirely; passing explicit labels keeps
 # report/confusion-matrix shapes fixed at all model classes either way.
@@ -200,6 +201,8 @@ def train(args):
 
     if args.loso and args.public_data_dir:
         raise ValueError("Public background is not enabled for --loso; use the normal fixed-participant evaluation")
+    if args.loso and getattr(args, "synthetic_data_dir", None):
+        raise ValueError("Synthetic supplementation requires the explicit real train/validation/test experiment")
     keras.utils.set_random_seed(args.seed)
     print("Salah Posture Detection - Model Training")
     print("=" * 60)
@@ -320,6 +323,17 @@ def train(args):
     # Normalize test set using training mean/std
     X_test = (X_test - feat_mean) / (feat_std + 1e-8)
 
+    # All real validation/test arrays are fixed before loading synthetic data.
+    # Keep real-only scaling and cap both synthetic count and training weight.
+    sample_weights = None
+    synthetic_summary = None
+    if getattr(args, "synthetic_data_dir", None):
+        X_train, y_train, sample_weights, synthetic_summary = append_synthetic_training(
+            X_train, y_train, args.synthetic_data_dir, feat_mean, feat_std,
+            weight=args.synthetic_weight, max_ratio=args.synthetic_max_ratio, seed=args.seed)
+        print(f"Synthetic training-only supplement: {synthetic_summary['used_sequences']} sequences, "
+              f"weight={args.synthetic_weight}; real validation/test unchanged")
+
     print(f"\nFinal training set: {X_train.shape}")
     print(f"Final validation set: {X_val.shape}")
     print(f"Final test set: {X_test.shape}")
@@ -373,6 +387,7 @@ def train(args):
     print(f"\nTraining for up to {args.epochs} epochs...")
     history = model.fit(
         X_train, y_train,
+        sample_weight=sample_weights,
         validation_data=(X_val, y_val),
         epochs=args.epochs,
         batch_size=args.batch_size,
@@ -469,6 +484,8 @@ def train(args):
         y_test[:local_test_count], y_test_pred[:local_test_count], local_test_groups,
         local_metadata, participant_grouped=group_by_participant)
     report["required_pocket_coverage"] = ["front_trouser", "shirt_chest"]
+    if synthetic_summary is not None:
+        report["synthetic_training"] = synthetic_summary
     if public_sources:
         # Public negatives must not inflate the apparent quality of prayer detection.
         # Keep the untouched local held-out domain visible and deployment-gated too.
@@ -503,6 +520,12 @@ def main():
                         help="Directory to save model and artifacts")
     parser.add_argument("--public_data_dir", type=str, default=None,
                         help="Optional verified WISDM background export; uses fixed participant splits, never mixed into local recording splits")
+    parser.add_argument("--synthetic_data_dir", type=str, default=None,
+                        help="Explicit train-only synthetic manifest/NPZ directory; never used for validation or testing")
+    parser.add_argument("--synthetic_weight", type=float, default=.2,
+                        help="Synthetic sample loss weight, capped at 0.5; real samples retain weight 1")
+    parser.add_argument("--synthetic_max_ratio", type=float, default=.25,
+                        help="Synthetic sequence count relative to real training count, capped at 0.5")
     parser.add_argument("--epochs", type=int, default=100,
                         help="Maximum training epochs")
     parser.add_argument("--seed", type=int, default=42, help="Reproducible model and augmentation seed")

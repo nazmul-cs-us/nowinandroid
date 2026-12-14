@@ -33,8 +33,7 @@ internal class QdcMirrorCatalog(
     private var loaded = false
     private val disk get() = AtomicFile(File(directory, "catalog.json"))
 
-    suspend fun resolve(surah: Int, reciter: Int): MirroredRecitation? = lock.withLock {
-        require(surah in 1..114 && reciter > 0)
+    private fun refreshCatalogLocked(): JSONObject? {
         if (!loaded) {
             val saved = runCatching { JSONObject(disk.readFully().toString(Charsets.UTF_8)) }.getOrNull()
             current = saved?.optJSONObject("catalog")?.takeIf(::validCatalog)
@@ -64,7 +63,42 @@ internal class QdcMirrorCatalog(
                 lastCheck = now()
             }
         }
-        val root = current ?: return@withLock null
+        return current
+    }
+
+    /** Published matching-pair inventory only; does not download MP3s or every timing file. */
+    suspend fun timingCoverage(): Map<Int, Set<Int>>? = lock.withLock {
+        val root = refreshCatalogLocked() ?: return@withLock null
+        val reciters = root.getJSONArray("reciters")
+        buildMap {
+            for (i in 0 until reciters.length()) {
+                val entry = reciters.getJSONObject(i)
+                val id = entry.getInt("id")
+                require(id > 0 && !containsKey(id)) { "Ambiguous mirror recording identity" }
+                val tracks = entry.optJSONObject("tracks") ?: JSONObject()
+                val surahs = tracks.keys().asSequence().mapNotNull { key ->
+                    val surah = key.toIntOrNull()?.takeIf { it in 1..114 } ?: return@mapNotNull null
+                    val valid = runCatching {
+                        val t = tracks.getJSONObject(key)
+                        val provider = t.getString("provider_key"); val audio = t.getString("audio_key")
+                        validKey(provider, "provider.json") && validKey(audio, "mp3") &&
+                            provider.substringBeforeLast('/') == audio.substringBeforeLast('/') &&
+                            provider.endsWith("/%03d.provider.json".format(java.util.Locale.US, surah)) &&
+                            audio.endsWith("/%03d.mp3".format(java.util.Locale.US, surah)) &&
+                            t.getString("provider_sha256").matches(Regex("[0-9a-f]{64}")) &&
+                            t.getString("audio_sha256").matches(Regex("[0-9a-f]{64}")) &&
+                            t.getLong("audio_bytes") > 0 && t.getLong("recording_id") > 0
+                    }.getOrDefault(false)
+                    surah.takeIf { valid }
+                }.toSet()
+                put(id, surahs)
+            }
+        }
+    }
+
+    suspend fun resolve(surah: Int, reciter: Int): MirroredRecitation? = lock.withLock {
+        require(surah in 1..114 && reciter > 0)
+        val root = refreshCatalogLocked() ?: return@withLock null
         val recordings = root.getJSONArray("reciters")
         val matches = (0 until recordings.length()).map { recordings.getJSONObject(it) }
             .filter { it.optInt("id") == reciter }

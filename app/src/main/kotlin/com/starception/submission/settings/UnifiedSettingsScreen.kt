@@ -475,17 +475,7 @@ fun UnifiedSettingsScreen(
 
                     // Salah Training Section
                     item {
-                        SettingsSection(
-                            title = "Salah Training",
-                            subtitle = "Improve on-device posture detection",
-                            iconGlyph = FlaticonIcons.POSTURE_TRAINING,
-                            isExpanded = expandedSections.contains("salah"),
-                            onToggleExpanded = { viewModel.toggleSection("salah") },
-                        ) {
-                            SalahTrainingSection(
-                                onNavigateToDataCollection = onNavigateToSalahDataCollection,
-                            )
-                        }
+                        com.starception.submission.feature.salah.datacollection.SalahTrainingEntry(onNavigateToSalahDataCollection)
                     }
 
                     item { SettingsGroupLabel("App & support") }
@@ -757,37 +747,4 @@ private fun SettingsGroupLabel(title: String) {
         letterSpacing = 0.8.sp,
         modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
     )
-}
-
-@Composable
-private fun SalahTrainingSection(
-    onNavigateToDataCollection: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = "Build a more reliable on-device prayer model with guided posture recordings and clear quality checks.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
-
-        NiaOutlinedButton(
-            onClick = onNavigateToDataCollection,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-        ) {
-            FlaticonIcon(
-                glyph = FlaticonIcons.DEVELOPER,
-                contentDescription = null,
-                fontSize = 22.sp,
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Open Training Lab",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
 }

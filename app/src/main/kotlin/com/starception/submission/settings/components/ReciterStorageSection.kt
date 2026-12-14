@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -167,12 +168,18 @@ fun ReciterStorageSection(
 }
 
 @Composable
-private fun ReciterBrowser(
+internal fun ReciterBrowser(
     manageDownloads: Boolean,
     surahNumber: Int?,
     onReciterSelected: () -> Unit,
     onPreviewStart: () -> Unit,
     modifier: Modifier = Modifier,
+    loadReciters: suspend (android.content.Context, Boolean) -> List<ReciterCatalog.Reciter> = { context, refresh ->
+        ReciterCatalog.fetch(context, forceRefresh = refresh)
+    },
+    loadTimingCoverage: suspend (android.content.Context) -> Map<Int, Set<Int>>? = { context ->
+        com.starception.submission.core.qurandatabase.QdcMirrorCatalog.get(context).timingCoverage()
+    },
 ) {
     val context = LocalContext.current
     val manager = remember(context) { ReciterDownloadManager.get(context.applicationContext) }
@@ -190,6 +197,14 @@ private fun ReciterBrowser(
     var group by rememberSaveable { mutableStateOf<ReciterGroup?>(null) }
     var expandedReciterId by rememberSaveable { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var syncedOnly by rememberSaveable { mutableStateOf(false) }
+    val timingCoverage by produceState<Map<Int, Set<Int>>?>(null, context, refresh) {
+        value = withContext(Dispatchers.IO) {
+            try { loadTimingCoverage(context) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        }
+    }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val dismissKeyboard = { focusManager.clearFocus(); keyboard?.hide(); Unit }
@@ -211,7 +226,7 @@ private fun ReciterBrowser(
         try {
             if (reciters.isEmpty()) reciters = (ReciterCatalog.offline(context) +
                 ReciterCatalog.cached(context).orEmpty()).distinctBy(ReciterCatalog.Reciter::id)
-            val latest = ReciterCatalog.fetch(context, forceRefresh = refresh > 0)
+            val latest = loadReciters(context, refresh > 0)
             reciters = (latest + ReciterCatalog.offline(context, latest)).distinctBy(ReciterCatalog.Reciter::id)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -234,20 +249,21 @@ private fun ReciterBrowser(
             }.map(ReciterCatalog.Reciter::id).toSet()
         }
     }
-    val filtered = remember(allReciters, completedIds, offlineReciters, manageDownloads, surahNumber, query, group, selection.id) {
+    val filtered = remember(allReciters, completedIds, offlineReciters, manageDownloads, surahNumber, query, group, selection.id, syncedOnly, timingCoverage) {
         com.starception.submission.feature.quran.distinctReciterRecordings(allReciters,
             id = { it.id }, name = { it.name }, server = { it.server }, style = { it.riwaya }, surahs = { it.surahs },
             selectedId = selection.id, downloadedIds = offlineReciters.mapTo(mutableSetOf()) { it.id })
             .filter { (com.starception.submission.feature.quran.hasCompleteQuran(it.surahs) ||
                 (manageDownloads && offlineReciters.any { saved -> saved.id == it.id })) &&
                 (surahNumber == null || surahNumber in it.surahs) &&
-            (group == null || reciterGroup(it.name) == group) && ReciterCatalog.matchesSearch(it, query) }
+             (group == null || reciterGroup(it.name) == group) && ReciterCatalog.matchesSearch(it, query) &&
+                 (!syncedOnly || com.starception.submission.feature.quran.reciterTimingSupport(it, timingCoverage, surahNumber).available) }
             .sortedWith(compareByDescending<ReciterCatalog.Reciter> { it.id in completedIds }
                 .thenBy { it.name })
     }
     val defaultReciter = remember { ReciterCatalog.Reciter("default-cdn", "Mishary Rashid Al-Alafasy",
         "https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/", (1..114).toSet(), "Default recording · Hafs · Murattal") }
-    val showDefault = (group == null || group == ReciterGroup.CONTEMPORARY) && ReciterCatalog.matchesSearch(defaultReciter, query)
+    val showDefault = !syncedOnly && (group == null || group == ReciterGroup.CONTEMPORARY) && ReciterCatalog.matchesSearch(defaultReciter, query)
     val savedIds = offlineReciters.mapTo(mutableSetOf()) { it.id }
     // Selecting a voice must not reorder rows or move the scroll anchor.
     val people = com.starception.submission.feature.quran.groupReciters(
@@ -258,7 +274,7 @@ private fun ReciterBrowser(
     val downloadedCount = people.count { person -> person.recordings.any { com.starception.submission.feature.quran.hasCompleteQuran(it.surahs) } && person.recordings.any { it.id in completedIds } }
     val legacyStart = people.indexOfFirst { person -> person.recordings.none { com.starception.submission.feature.quran.hasCompleteQuran(it.surahs) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(query, group) { listState.scrollToItem(0) }
+    LaunchedEffect(query, group, syncedOnly) { listState.scrollToItem(0) }
     val selectReciter: (ReciterCatalog.Reciter) -> Unit = { reciter ->
         preview.stop(); dismissKeyboard()
         store.select(if (reciter.id == "default-cdn") null else reciter.copy(name = com.starception.submission.core.images.reciterDisplayName(reciter.name)))
@@ -290,6 +306,10 @@ private fun ReciterBrowser(
                         Text("Complete recordings · All 114 surahs", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ReciterGroupFilters(group) { preview.stop(); group = it; dismissKeyboard() }
+                        FilterChip(selected = syncedOnly, onClick = { preview.stop(); syncedOnly = !syncedOnly; dismissKeyboard() },
+                            label = { Text("Ayah-synced only") }, modifier = Modifier.testTag("ayah-sync-filter"))
+                        if (syncedOnly) Text("Based on matching audio/timing pairs${if (surahNumber != null) " for this Surah" else ""}. Downloads are verified before use.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (loading) item(key = "loading") {
@@ -304,7 +324,7 @@ private fun ReciterBrowser(
                 } }
                 if (!loading && filtered.isEmpty() && !showDefault) item(key = "empty") {
                     Text("No matching reciters", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { query = ""; group = null }) { Text("Clear filters") }
+                    TextButton(onClick = { query = ""; group = null; syncedOnly = false }) { Text("Clear filters") }
                 }
                 if (downloadedCount > 0) item(key = "offline-heading") {
                     Text("Downloaded reciters", style = MaterialTheme.typography.titleSmall,
@@ -319,9 +339,10 @@ private fun ReciterBrowser(
                     }
                     com.starception.submission.feature.quran.ReciterRecordingChooser(person,
                         id = { it.id }, style = { it.riwaya }, preferredId = selection.id ?: "default-cdn", savedIds = savedIds,
-                        subtitle = { (if (!com.starception.submission.feature.quran.hasCompleteQuran(it.surahs)) "Saved partial recording · " else "") + (if (it.id in completedIds) "Available offline · " else if (it.id in savedIds) "Some audio saved · " else "") + "${it.surahs.size} surahs" },
+                        subtitle = { com.starception.submission.feature.quran.reciterTimingSupport(it, timingCoverage, surahNumber).label + " · " + (if (!com.starception.submission.feature.quran.hasCompleteQuran(it.surahs)) "Saved partial recording · " else "") + (if (it.id in completedIds) "Available offline · " else if (it.id in savedIds) "Some audio saved · " else "") + "${it.surahs.size} surahs" },
                         onChange = { preview.stop(); expandedReciterId = null; if (!manageDownloads) selectReciter(it) }) { recording ->
                         val reciter = recording.copy(name = person.name)
+                        val timing = com.starception.submission.feature.quran.reciterTimingSupport(reciter, timingCoverage, surahNumber)
                         val completeCatalog = com.starception.submission.feature.quran.hasCompleteQuran(reciter.surahs)
                         if (!completeCatalog) Text("Previously saved · ${reciter.surahs.size} of 114 surahs available",
                             Modifier.padding(start = 72.dp, end = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall)
@@ -363,13 +384,15 @@ private fun ReciterBrowser(
                                     onRemove = { if (preview.activeId == reciter.id) preview.stop(); manager.delete(reciter) },
                                     onPreview = onPreview, previewing = preview.activeId == reciter.id,
                                     previewLoading = preview.activeId == reciter.id && preview.loading,
-                                    selectionEnabled = completeCatalog, allowDownload = completeCatalog)
+                                     selectionEnabled = completeCatalog, allowDownload = completeCatalog,
+                                     timingSupport = timing)
                             } else {
-                                ReciterChoiceRow(name = person.name,
+                                 ReciterChoiceRow(name = person.name,
                                     description = (if (reciter.id in completedIds) "Available offline · " else "") + reciterDescription(reciter),
                                     selected = !translationAudioSelected && selection.id == reciter.id,
-                                    onSelect = { selectReciter(reciter) }, onPreview = onPreview,
-                                    previewing = preview.activeId == reciter.id, previewLoading = preview.activeId == reciter.id && preview.loading)
+                                     onSelect = { selectReciter(reciter) }, onPreview = onPreview,
+                                     previewing = preview.activeId == reciter.id, previewLoading = preview.activeId == reciter.id && preview.loading,
+                                     statusText = timing.label, statusPositive = timing.available)
                             }
                         }
                     }
@@ -405,6 +428,7 @@ internal fun ReciterLibraryRow(
     previewLoading: Boolean,
     selectionEnabled: Boolean = true,
     allowDownload: Boolean = true,
+    timingSupport: com.starception.submission.feature.quran.ReciterTimingSupport? = null,
 ) {
     Surface(shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .06f) else Color.Transparent,
@@ -420,6 +444,8 @@ internal fun ReciterLibraryRow(
                             fontWeight = FontWeight.SemiBold)
                         Text(reciterDescription(reciter), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        timingSupport?.let { Text(it.label, style = MaterialTheme.typography.labelSmall,
+                            color = if (it.available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                         when {
                             status.downloading -> Text("Saving offline · ${(status.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

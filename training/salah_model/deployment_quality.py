@@ -33,6 +33,12 @@ def deployment_quality_issues(report_path: Path) -> list[str]:
         report = json.load(report_file)
 
     issues = []
+    synthetic = report.get("synthetic_training")
+    if synthetic is not None:
+        if synthetic.get("allowed_split") != "train" or synthetic.get("evaluation_allowed") is not False:
+            issues.append("synthetic source was not restricted to the training partition")
+        if synthetic.get("deployment_allowed") is not True:
+            issues.append("synthetic motion source is not approved for deployment; independent real-session validation is required")
     dataset = report.get("dataset", {})
     metrics = report.get("metrics") or {}
     if dataset.get("split_strategy") not in {"session_isolated", "participant_isolated"}:

@@ -58,21 +58,65 @@ Every model window is marked `collection_mode=synthetic`, `synthetic=true`,
 cannot count as different real people or independent validation/test sessions.
 
 The normal JSONL training loader deliberately rejects these synthetic rows.
-The NPZ tensors are available for explicit controlled training experiments, not
-automatic admission to the ordinary training pool. Any later integration must
-preserve provenance, prevent split leakage and evaluate gains on independently
-reviewed real held-out prayers and ordinary activities. No accuracy claim follows
-from performing well on scripted motion.
+An explicit `--synthetic_data_dir` option now admits hash-verified NPZ tensors
+only after the real train/validation/test split. It uses real-training-only
+normalization, defaults to a synthetic count cap of 25% of the real training
+count and sample loss weight 0.2, and keeps real validation/test arrays unchanged.
+It is not automatic admission to the ordinary training pool. The synthetic
+source remains unapproved for deployment; the exporter refuses ordinary
+deployment of such candidates even if window scores look high. No accuracy
+claim follows from performing well on scripted motion.
 
-The installed experimental v3 model, its feature-contract version, detection
-settings, original Samsung logs and existing local training recordings were not
-changed. Generated datasets stay under Git-ignored `work/`.
+Generating and replaying simulations did not change the then-installed v3 model,
+detection settings, original Samsung logs or real recordings. A subsequent
+user-authorized experimental replacement is documented below. Generated datasets
+stay under Git-ignored `work/`.
+
+## Controlled training comparison, December 14, 2026
+
+Both runs used a new curated copy of the real data, the same session-isolated
+split, exact same normalization statistics, seed 42, causal sequences, stride 3,
+40 maximum epochs, batch size 32 and learning rate 0.0005. Checkpoints were
+selected using real validation macro-F1, not test results.
+
+| Experiment | Epochs run | Real validation macro-F1 | Real held-out development accuracy |
+| --- | ---: | ---: | ---: |
+| Real-only baseline | 26 | 0.1461 | 32.56% |
+| Real + synthetic | 16 | 0.1675 | 24.31% |
+
+The candidate used 1,383 synthetic sequences at weight 0.2 in addition to 5,535
+balanced/augmented real training sequences. Its improvement in validation
+macro-F1 did not produce good held-out behavior. Both artifacts failed the
+deployment gates. Initially the converted, execution-checked candidate was left
+undeployed. After the user explicitly requested “replace,” the exact candidate
+was staged as **Experimental v4** in `app/src/demoDebug/assets/` only. This is an
+authorized unreliable debug experiment, not approval of the synthetic source
+for normal deployment or evidence of improved real recognition. The main/release
+v2 model remains unchanged, and no DND/announcement opt-ins are enabled by the
+replacement. See `SALAH_EXPERIMENTAL_MODEL.md` for identity and rollback backup.
+
+Artifacts and exact source snapshots are preserved under
+`work/salah_training/20261214_synthetic_candidate01/`. These are development
+recordings already inspected during earlier work, not an untouched,
+participant-held-out release benchmark. The old v3 result came from a different
+experiment and is not a directly comparable baseline for this controlled pair.
+
+Example candidate command (always choose a new output directory):
+
+```bash
+.venv-salah-public/bin/python training/salah_model/train_salah_detector.py \
+  --data_dir work/salah_training/20261214_synthetic_candidate01/real_data \
+  --output_dir work/salah_training/NEW_CANDIDATE \
+  --epochs 40 --batch_size 32 --lr 0.0005 --stride 3 --seed 42 \
+  --synthetic_data_dir work/salah_simulation/synthetic_4rakah_front_trouser_20261211_v1 \
+  --synthetic_weight 0.2 --synthetic_max_ratio 0.25
+```
 
 ## Humanoid replay in demoDebug
 
 The Training Lab's **Library → Simulated motion → Choose simulation** entry
 opens one generated session in the existing humanoid viewer. Reach the lab via
-**Settings → Salah Training → Open Training Lab**. Existing play, pause, seek,
+**Settings → Salah Training** (direct navigation). Existing play, pause, seek,
 speed, camera and body-shape controls are reused. The loaded sensor windows also
 work with the existing scatter/gravity views and explicit model analysis.
 
