@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.starception.submission.core.designsystem.animation.NiaMotion
@@ -87,7 +88,7 @@ internal fun AppGuideOverlay(
             repeat(4) {
                 Box(Modifier.pointerInput(Unit) { detectTapGestures { } }.clearAndSetSemantics { })
             }
-            Surface(
+            AppGuideGlassPanel(
                 modifier = Modifier.fillMaxWidth().testTag("appGuideTip")
                     .graphicsLayer {
                         alpha = entrance.value
@@ -100,47 +101,50 @@ internal fun AppGuideOverlay(
                         liveRegion = LiveRegionMode.Polite
                     },
                 shape = RoundedCornerShape(24.dp),
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurface,
-                tonalElevation = 6.dp,
-                shadowElevation = 12.dp,
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val colors = MaterialTheme.colorScheme
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
-                            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        Surface(shape = RoundedCornerShape(50), color = colors.onSurface.copy(alpha = .08f)) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(section.icon, null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
+                                Icon(section.icon, null, Modifier.size(18.dp), tint = colors.onSurface)
                                 Text("${step + 1} of $stepCount", style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onPrimaryContainer)
+                                    color = colors.onSurface)
                             }
                         }
-                        TextButton(onClick = onSkip, modifier = Modifier.testTag("appGuideTipDismiss")) {
-                            Text("Skip")
+                        TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp).testTag("appGuideTipDismiss"),
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)) {
+                            Text(if (step == stepCount - 1) "Close" else "Skip")
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(stepCount) { index ->
-                            Box(Modifier.weight(1f).height(3.dp).background(
-                                if (index <= step) colors.primary else colors.outlineVariant,
-                                RoundedCornerShape(50),
-                            ))
+                    if (stepCount > 1) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(stepCount) { index ->
+                                Box(Modifier.weight(1f).height(2.dp).background(
+                                    colors.onSurface.copy(alpha = if (index <= step) .65f else .14f),
+                                    RoundedCornerShape(50),
+                                ))
+                            }
                         }
                     }
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(section.guideTitle, style = MaterialTheme.typography.headlineSmall,
+                    Column(Modifier.weight(1f, fill = false).background(colors.surfaceContainerHigh, RoundedCornerShape(16.dp))
+                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(section.guideTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium,
                             modifier = Modifier.semantics { heading() })
                         Text(section.tip, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        if (step > 0) TextButton(onClick = onBack, modifier = Modifier.testTag("appGuideBack")) {
+                        if (step > 0) TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp).testTag("appGuideBack")) {
                             Text("Back")
                         } else Spacer(Modifier.width(64.dp))
-                        Button(onClick = onNext, modifier = Modifier.heightIn(min = 48.dp).testTag("appGuideNext")) {
+                        Button(onClick = onNext, modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 96.dp).testTag("appGuideNext"),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.onSurface.copy(alpha = .12f), contentColor = colors.onSurface)) {
                             Text(if (step == stepCount - 1) "Done" else "Next")
                         }
                     }

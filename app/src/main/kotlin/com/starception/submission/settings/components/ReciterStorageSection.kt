@@ -283,7 +283,9 @@ internal fun ReciterBrowser(
 
     // Only search is fixed. Filters and rows share the remaining viewport, even
     // at large font scales or when the keyboard leaves very little height.
-    Box(modifier.fillMaxWidth().heightIn(max = 720.dp)) {
+    com.starception.submission.ui.AppGuideGlassLayer(modifier.fillMaxWidth().heightIn(max = 720.dp), guide = {
+        com.starception.submission.settings.components.AppGuideHost(com.starception.submission.settings.components.GuideSection.RECITERS, modifier = Modifier.matchParentSize())
+    }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextField(value = query, onValueChange = { preview.stop(); query = it },
                 placeholder = { Text("Search reciters") },
@@ -399,7 +401,6 @@ internal fun ReciterBrowser(
                 }
             }
         }
-        com.starception.submission.settings.components.AppGuideHost(com.starception.submission.settings.components.GuideSection.RECITERS, modifier = Modifier.matchParentSize())
     }
 }
 

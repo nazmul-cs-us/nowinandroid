@@ -107,6 +107,65 @@ class AppGuideTest {
         assertEquals(setOf(GuideSection.HOME, GuideSection.SETTINGS, GuideSection.PRAYER_SCHEDULE), store.seenTips)
     }
 
+    @Test fun existingAndroidGlassKeepsWalkthroughControlsAndContentUsable() {
+        val store = Store()
+        compose.setContent { MaterialTheme {
+            com.starception.submission.ui.AppGuideGlassLayer(Modifier.fillMaxSize(), guide = {
+                AppGuideHost(GuideSection.HOME, store = store)
+            }) { HomeControls() }
+        } }
+        waitForTip()
+        compose.onNodeWithText("1 of 3").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideNext").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("appGuideBack").assertIsDisplayed()
+        compose.onNodeWithTag("appGuideTipDismiss").assertIsDisplayed()
+        capture("android-glass-user-guide")
+        compose.onNodeWithTag("appGuideTipDismiss").performClick()
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+    }
+
+    @Test fun glassRendererOwnsTheWholeFloatingPlateRatherThanOnlyTwoOpaqueInsets() {
+        val shapes = mutableListOf<androidx.compose.ui.graphics.Shape>()
+        val renderer = object : AppGuideGlassRenderer {
+            @Composable override fun Panel(modifier: Modifier, shape: androidx.compose.ui.graphics.Shape,
+                content: @Composable () -> Unit) {
+                shapes += shape
+                Surface(modifier, shape = shape, color = androidx.compose.ui.graphics.Color.Transparent, content = content)
+            }
+        }
+        val store = Store()
+        compose.setContent { MaterialTheme { CompositionLocalProvider(LocalAppGuideGlassRenderer provides renderer) {
+            Box(Modifier.fillMaxSize()) { HomeControls(); AppGuideHost(GuideSection.HOME, store = store) }
+        } } }
+        waitForTip()
+        assertTrue(shapes.isNotEmpty())
+        assertTrue(shapes.all { it == androidx.compose.foundation.shape.RoundedCornerShape(24.dp) })
+        compose.onNodeWithText(GuideSection.HOME.tip).assertIsDisplayed()
+        compose.onNodeWithTag("appGuideNext").assertIsDisplayed()
+        assertTrue(store.seenTips.isEmpty())
+    }
+
+    @Test fun singleStepKeepsQuietDismissalAndAnAccessiblePillAction() {
+        val store = Store()
+        compose.setContent { MaterialTheme {
+            com.starception.submission.ui.AppGuideGlassLayer(Modifier.fillMaxSize(), guide = {
+                AppGuideHost(GuideSection.SEARCH, store = store)
+            }) {
+                Column(Modifier.fillMaxSize().padding(24.dp)) {
+                    Text("Deenly", style = MaterialTheme.typography.headlineMedium)
+                    Button({}, Modifier.appGuideAnchor(GuideSection.SEARCH)) { Text("Search") }
+                }
+            }
+        } }
+        waitForTip()
+        compose.onNodeWithText("Close").assertIsDisplayed()
+        compose.onNodeWithText("Done").assertIsDisplayed()
+        assertTrue(compose.onNodeWithTag("appGuideNext").fetchSemanticsNode().boundsInRoot.height >= 48f)
+        capture("android-glass-refined-single-step")
+        compose.onNodeWithTag("appGuideTipDismiss").performClick()
+        compose.onNodeWithTag("appGuideTip").assertDoesNotExist()
+    }
+
     @Test fun spotlightPassesRealTouchesAndBlocksOtherControls() {
         val store = Store()
         var targetTaps = 0

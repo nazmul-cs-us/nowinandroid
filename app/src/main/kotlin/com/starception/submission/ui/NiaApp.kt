@@ -324,38 +324,40 @@ fun NiaApp(
             // Offline is now surfaced inside the PullToSyncContainer strip (see
             // NiaMainContent) rather than as a bottom snackbar.
 
-            CompositionLocalProvider(
-                com.starception.submission.settings.components.LocalAppGuideEnabled provides (!guideNativeSearchOpen && !guideCallActive && !familyOwnsAudio && !showProfileSheet && pendingCountrySwitch == null),
-                LocalProfileSignedIn provides (signedInProfile != null || familyAccount != null),
-                LocalProfileDisplayName provides (greetingName ?: accountDisplayName),
-                LocalProfileClick provides { showProfileSheet = true },
-                LocalProfileAvatarUrl provides signedInProfile?.avatarUrl,
-            ) {
-                NiaAppContent(
-                    appState = appState,
-                    snackbarHostState = snackbarHostState,
-                    onTopAppBarActionClick = { appState.navController.navigateToSettings() },
-                    windowAdaptiveInfo = windowAdaptiveInfo,
-                    mainViewModel = mainViewModel,
-                    deepLinkCourseId = deepLinkCourseId,
-                    familyUnreadCount = familyState?.unreadCount ?: 0,
-                    familyChatOpen = familyState?.chatPeer != null,
-                    familySignedIn = familySignedIn,
-                )
+            AppGuideGlassLayer(guide = {
+                val guideDestination = appState.currentDestination
+                val guideSection = when {
+                    guideDestination?.hasRoute<com.starception.submission.feature.surah.navigation.SurahRoute>() == true -> com.starception.submission.settings.components.GuideSection.READING
+                    guideDestination?.hasRoute<com.starception.submission.settings.navigation.SettingsRoute>() == true -> null
+                    guideDestination?.hasRoute<com.starception.submission.feature.search.navigation.SearchRoute>() == true -> com.starception.submission.settings.components.GuideSection.SEARCH
+                    selectedDestination == TopLevelDestination.HOME -> com.starception.submission.settings.components.GuideSection.HOME
+                    selectedDestination == TopLevelDestination.BOOKMARKS -> com.starception.submission.settings.components.GuideSection.SAVED
+                    selectedDestination == TopLevelDestination.FAMILY -> com.starception.submission.settings.components.GuideSection.FAMILY
+                    else -> null
+                }
+                com.starception.submission.settings.components.AppGuideHost(guideSection,
+                    enabled = !guideNativeSearchOpen && !showProfileSheet && pendingCountrySwitch == null && !familyOwnsAudio && !guideCallActive)
+            }) {
+                CompositionLocalProvider(
+                    com.starception.submission.settings.components.LocalAppGuideEnabled provides (!guideNativeSearchOpen && !guideCallActive && !familyOwnsAudio && !showProfileSheet && pendingCountrySwitch == null),
+                    LocalProfileSignedIn provides (signedInProfile != null || familyAccount != null),
+                    LocalProfileDisplayName provides (greetingName ?: accountDisplayName),
+                    LocalProfileClick provides { showProfileSheet = true },
+                    LocalProfileAvatarUrl provides signedInProfile?.avatarUrl,
+                ) {
+                    NiaAppContent(
+                        appState = appState,
+                        snackbarHostState = snackbarHostState,
+                        onTopAppBarActionClick = { appState.navController.navigateToSettings() },
+                        windowAdaptiveInfo = windowAdaptiveInfo,
+                        mainViewModel = mainViewModel,
+                        deepLinkCourseId = deepLinkCourseId,
+                        familyUnreadCount = familyState?.unreadCount ?: 0,
+                        familyChatOpen = familyState?.chatPeer != null,
+                        familySignedIn = familySignedIn,
+                    )
+                }
             }
-
-            val guideDestination = appState.currentDestination
-            val guideSection = when {
-                guideDestination?.hasRoute<com.starception.submission.feature.surah.navigation.SurahRoute>() == true -> com.starception.submission.settings.components.GuideSection.READING
-                guideDestination?.hasRoute<com.starception.submission.settings.navigation.SettingsRoute>() == true -> null
-                guideDestination?.hasRoute<com.starception.submission.feature.search.navigation.SearchRoute>() == true -> com.starception.submission.settings.components.GuideSection.SEARCH
-                selectedDestination == TopLevelDestination.HOME -> com.starception.submission.settings.components.GuideSection.HOME
-                selectedDestination == TopLevelDestination.BOOKMARKS -> com.starception.submission.settings.components.GuideSection.SAVED
-                selectedDestination == TopLevelDestination.FAMILY -> com.starception.submission.settings.components.GuideSection.FAMILY
-                else -> null
-            }
-            com.starception.submission.settings.components.AppGuideHost(guideSection,
-                enabled = !guideNativeSearchOpen && !showProfileSheet && pendingCountrySwitch == null && !familyOwnsAudio && !guideCallActive)
 
             if (showProfileSheet) {
                 ProfileSheet(
