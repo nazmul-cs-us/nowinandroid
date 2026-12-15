@@ -42,6 +42,13 @@ class DrivingActivityTransitionReceiver : BroadcastReceiver() {
         }
 
         val events = ActivityTransitionResult.extractResult(intent)?.transitionEvents.orEmpty()
+        // Preserve raw vehicle authority for prayer safety before the display/
+        // Travel Dua layer can reinterpret a temporary sensor STILL reading.
+        events.filter { it.activityType == DetectedActivity.IN_VEHICLE }.forEach { event ->
+            com.starception.submission.util.SalahVehicleGuard.recordTransition(context,
+                event.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER,
+                event.elapsedRealTimeNanos / 1_000_000L)
+        }
         events.forEach { event ->
             Log.d(
                 TAG,

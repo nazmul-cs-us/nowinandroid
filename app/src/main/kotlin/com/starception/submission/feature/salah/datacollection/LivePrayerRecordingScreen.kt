@@ -82,8 +82,12 @@ fun LivePrayerRecordingScreen(
         ) {
             SalahModelStatusCard(modelStatus, compact = true)
             if (state.usesAutomaticPatternFallback) {
-                Text("Automatic sensor + model detection · estimated labels need review",
+                Text("Automatic motion-sequence estimates · labels need review",
                     style = MaterialTheme.typography.labelMedium)
+            }
+            if (state.vehicleSuppressed) {
+                Text("Prayer counting paused by vehicle evidence. Raw recording continues for review; earlier estimates are not proof of prayer.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             when {
                 // Post-recording state

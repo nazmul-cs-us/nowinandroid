@@ -97,16 +97,15 @@ fun NotificationsSection(
     onOpenDndAccessSettings: () -> Unit = {},
     showSilentDuringPrayer: Boolean = true,
     /**
-     * Shows the platform's own volume bar (Android: the system volume panel on
-     * the notification stream — the stream the adhan plays on). Called when a
-     * prayer's adhan is turned on so the user can set the volume right away.
+     * Opens the device-wide alarm-volume ceiling when explicitly requested.
+     * This is separate from each prayer's own saved player level.
      * iOS has no system overlay API from Compose, so the default is a no-op.
      */
     onShowSystemVolume: () -> Unit = {},
     /**
      * Per-prayer speaker tap from the Adhan Playback rows — the host opens the
-     * system volume bar armed for that prayer (same interaction as the home
-     * tune tile's speaker). Falls back to [onShowSystemVolume] when null.
+     * prayer-specific editor (same interaction as the home tune tile's speaker).
+     * It must not treat a shared device stream as an independent prayer level.
      */
     onAdhanSpeakerTap: ((prayerName: String) -> Unit)? = null,
     /** Optional on/mute speaker painters (the tile's Flaticon PNGs on Android). */
@@ -285,10 +284,8 @@ private val ResetSettingsIcon: androidx.compose.ui.graphics.vector.ImageVector b
 }
 
 /**
- * Adhan playback controls: one speaker switch per prayer. Turning a prayer's
- * adhan on shows the platform's own volume bar (see [NotificationsSection]'s
- * onShowSystemVolume) — the adhan plays on the notification stream, so the
- * system volume panel IS the adhan volume control.
+ * Adhan controls: each speaker edits that prayer's own stored playback level
+ * when the platform supplies an editor; otherwise it retains the toggle behavior.
  */
 @Composable
 private fun AdhanPlaybackSection(
@@ -301,7 +298,7 @@ private fun AdhanPlaybackSection(
 ) {
     CollapsibleSubSection(
         title = "Adhan Playback",
-        subtitle = "Per-prayer adhan sound (volume follows the system volume bar)",
+        subtitle = "Separate saved adhan levels for each prayer",
     ) {
         val adhanToggles = listOf(
             "Fajr" to preferences.fajrAdhanEnabled to preferences.getAdhanVolumeForPrayer("fajr"),
@@ -314,16 +311,10 @@ private fun AdhanPlaybackSection(
             val (prayer, enabled) = adhanEntry.first
             val volumePercent = adhanEntry.second
             // Speaker row — same icons and morph as the home tune tile. On
-            // Android, tapping opens the system volume bar armed for this
-            // prayer (the adhan plays on the notification stream). When no
-            // speaker tap is wired — iOS, which has no system volume overlay
-            // and plays the adhan at the system volume — tapping the speaker
-            // toggles this prayer's adhan instead, persisting immediately.
-            val audible = if (onAdhanSpeakerTap != null || true) {
-                enabled && volumePercent > 0
-            } else {
-                volumePercent > 0
-            }
+            // Android, tapping opens this prayer's own saved volume. When no
+            // speaker tap is wired, tapping the speaker retains the existing
+            // per-prayer enable/disable behavior.
+            val audible = enabled && volumePercent > 0
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

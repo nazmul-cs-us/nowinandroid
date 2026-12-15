@@ -211,11 +211,14 @@ targets:
         # The Compose surface reports artwork contrast independently of app theme.
         UIViewControllerBasedStatusBarAppearance: false
         NSSupportsLiveActivities: true
+        BGTaskSchedulerPermittedIdentifiers:
+          - $(PRODUCT_BUNDLE_IDENTIFIER).salah-session.*
         # Quran and Fortress recitations keep playing with the app in the
         # background or the screen locked: the shared player runs an
         # AVAudioSession in the playback category.
         UIBackgroundModes:
           - audio
+          - processing
         # Empty by default. Set PRAYER_PUSH_BACKEND_URL externally to enable the
         # credential-free token snapshot uploader.
         PrayerPushBackendURL: $(PRAYER_PUSH_BACKEND_URL)

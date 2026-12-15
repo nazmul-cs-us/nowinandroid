@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.shared.ml.ForegroundSalahMonitoring
+import com.starception.submission.shared.ml.SalahContinuedProcessing
 
 @Composable
 internal fun SalahTrainingEntry(onOpen: () -> Unit) {
@@ -51,6 +52,17 @@ internal fun ForegroundPrayerMonitoringSettings() {
                 ForegroundSalahMonitoring.Mode.UNAVAILABLE -> "Motion sensors unavailable"
             }, style = MaterialTheme.typography.labelMedium)
             Text("Estimates do not mark prayers complete or change Focus, notification or audio settings.", style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            val experiment by SalahContinuedProcessing.status.collectAsState()
+            Text("Background sensor experiment · iOS 26+", style = MaterialTheme.typography.titleSmall)
+            Text("Start a session here before locking the phone. Up to 15 minutes; iOS may refuse or end it. Locked-screen sensor capture is not yet verified.",
+                style = MaterialTheme.typography.bodySmall)
+            Text(experiment.message, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.testTag("continued-prayer-status"))
+            OutlinedButton(onClick = { if (experiment.running) SalahContinuedProcessing.stop() else SalahContinuedProcessing.start() },
+                enabled = experiment.available, modifier = Modifier.heightIn(min = 48.dp).testTag("continued-prayer-toggle")) {
+                Text(if (experiment.running) "Stop sensor experiment" else "Start sensor experiment")
+            }
         }
     }
 }

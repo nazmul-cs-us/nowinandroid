@@ -363,9 +363,8 @@ fun UnifiedSettingsScreen(
                                         .openDndAccessSettings(dndContext)
                                 },
                                 onShowSystemVolume = {
-                                    // The adhan plays on the alarm stream; the
-                                    // system volume panel for that stream IS the adhan
-                                    // volume control.
+                                    // Explicit device-wide ceiling only; never save
+                                    // this shared alarm level as a prayer override.
                                     val audioManager = dndContext.getSystemService(
                                         android.content.Context.AUDIO_SERVICE,
                                     ) as android.media.AudioManager
@@ -376,12 +375,9 @@ fun UnifiedSettingsScreen(
                                     )
                                 },
                                 onAdhanSpeakerTap = { prayerName ->
-                                    // Same interaction as the home tune tile: show the
-                                    // real alarm level and capture its adjustment for
-                                    // this prayer.
                                     com.starception.submission.feature.prayertimes
-                                        .AdhanVolumeCapture
-                                        .beginSession(dndContext, prayerName)
+                                         .AdhanVolumeCapture
+                                        .beginSession(prayerName)
                                 },
                                 speakerOnPainter = androidx.compose.ui.res.painterResource(
                                     com.starception.submission.R.drawable.flaticon_sound_14925297,

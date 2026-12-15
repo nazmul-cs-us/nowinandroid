@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -84,6 +85,7 @@ class PrayerSettingsRepository @Inject constructor(
 ) {
     // Background scope for per-country store writes (Room DAO is suspend).
     private val storeScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val notificationMirrorMutex = kotlinx.coroutines.sync.Mutex()
 
     // A pending country-change CONSENT request. When the detected country differs from the active
     // one we surface a proposal here instead of changing anything; the UI shows a consent bottom
@@ -748,8 +750,7 @@ class PrayerSettingsRepository @Inject constructor(
      * prayer the user already disabled. This storage-backed accessor closes that
      * race and should be called off the main thread.
      */
-    fun getNotificationPreferencesFromStorage(): PrayerNotificationPreferences {
-        if (_settingsLoaded) return _notificationPreferencesFlow.value
+    @Synchronized fun getNotificationPreferencesFromStorage(): PrayerNotificationPreferences {
         return loadNotificationPreferences() ?: _notificationPreferencesFlow.value
     }
 
@@ -993,7 +994,7 @@ class PrayerSettingsRepository @Inject constructor(
         Log.i(TAG, "✅ LOCATION PREFERENCES UPDATE COMPLETE")
     }
 
-    fun updateNotificationPreferences(preferences: PrayerNotificationPreferences, forceCommit: Boolean = false) {
+    @Synchronized fun updateNotificationPreferences(preferences: PrayerNotificationPreferences, forceCommit: Boolean = false) {
         Log.i(TAG, "📝 NOTIFICATION PREFERENCES UPDATE - Starting process")
 
         saveNotificationPreferences(preferences)
@@ -1002,20 +1003,24 @@ class PrayerSettingsRepository @Inject constructor(
         updateLegacyCombinedFlow()
 
         // Mirror notification prefs into the synced store (global, not per-country) so they back up.
-        persistNotificationPrefsToStore(preferences)
+        persistNotificationPrefsToStore()
 
         Log.i(TAG, "✅ NOTIFICATION PREFERENCES UPDATE COMPLETE")
     }
 
     /** Persist the global notification preferences JSON into the per-user store and signal sync. */
-    private fun persistNotificationPrefsToStore(prefs: PrayerNotificationPreferences) {
+    private fun persistNotificationPrefsToStore() {
         storeScope.launch {
             try {
-                userSettingsStore.putMeta(
-                    UserSettingsStore.KEY_NOTIFICATION_PREFS_JSON,
-                    json.encodeToString(prefs),
-                )
-                userSettingsStore.markLocalChange()
+                notificationMirrorMutex.withLock {
+                    // Read the newest persisted snapshot inside the serialized job.
+                    // An older queued edit must not overwrite a newer backup value.
+                    val encoded = synchronized(this@PrayerSettingsRepository) {
+                        prefs.getString(KEY_NOTIFICATION_PREFERENCES_JSON, null)
+                    } ?: return@withLock
+                    userSettingsStore.putMeta(UserSettingsStore.KEY_NOTIFICATION_PREFS_JSON, encoded)
+                    userSettingsStore.markLocalChange()
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to persist notification prefs to store", e)
             }
@@ -1031,10 +1036,12 @@ class PrayerSettingsRepository @Inject constructor(
         val prefs = runCatching {
             json.decodeFromString<PrayerNotificationPreferences>(jsonStr)
         }.getOrNull() ?: return
-        saveNotificationPreferences(prefs)
-        _notificationPreferencesFlow.value = prefs
-        _notificationPreferencesFlow.tryEmit(prefs)
-        updateLegacyCombinedFlow()
+        synchronized(this) {
+            saveNotificationPreferences(prefs)
+            _notificationPreferencesFlow.value = prefs
+            _notificationPreferencesFlow.tryEmit(prefs)
+            updateLegacyCombinedFlow()
+        }
         Log.i(TAG, "🔔 Applied notification prefs from store (cloud restore)")
     }
 
@@ -1330,8 +1337,10 @@ class PrayerSettingsRepository @Inject constructor(
      * Set one prayer's individual adhan volume override. Pass null to clear the
      * override so the prayer follows the master volume.
      */
-    fun setAdhanVolumeForPrayer(prayerName: String, volume: Int?) {
-        val current = getNotificationPreferences()
+    @Synchronized fun setAdhanVolumeForPrayer(prayerName: String, volume: Int?) {
+        // A partial edit must start from persisted data, not startup defaults or
+        // a stale flow snapshot. Serialize read/modify/write across prayer edits.
+        val current = getNotificationPreferencesFromStorage()
         val coerced = volume?.coerceIn(0, 100)
         val updated = when (prayerName.lowercase()) {
             "fajr" -> current.copy(fajrAdhanVolume = coerced)
@@ -1341,7 +1350,10 @@ class PrayerSettingsRepository @Inject constructor(
             "isha" -> current.copy(ishaAdhanVolume = coerced)
             else -> return
         }
-        updateNotificationPreferences(updated, forceCommit = true)
+        saveNotificationPreferences(updated, forceCommit = true)
+        _notificationPreferencesFlow.value = updated
+        updateLegacyCombinedFlow()
+        persistNotificationPrefsToStore()
         Log.i(TAG, "🔔 Adhan volume for $prayerName set to ${coerced ?: "follow master"}")
     }
 
@@ -3080,7 +3092,7 @@ class PrayerSettingsRepository @Inject constructor(
      * If only some preferences are missing, we keep existing ones and only fill in gaps.
      * This prevents notification settings from being reset when location/calculation changes.
      */
-    private fun loadAllSettings() {
+    @Synchronized private fun loadAllSettings() {
         android.util.Log.w("PrayerSettingsRepository", "🔥 LOAD ALL SETTINGS CALLED")
 
         // Try loading separate preferences first
@@ -3141,10 +3153,10 @@ class PrayerSettingsRepository @Inject constructor(
     /**
      * LOAD DEFAULT SETTINGS: Set all flows to default values
      */
-    private fun loadDefaultSettings() {
+    @Synchronized private fun loadDefaultSettings() {
         _calculationSettingsFlow.value = getDefaultCalculationSettings()
         _locationPreferencesFlow.value = getDefaultLocationPreferences()
-        _notificationPreferencesFlow.value = getDefaultNotificationPreferences()
+        _notificationPreferencesFlow.value = loadNotificationPreferences() ?: getDefaultNotificationPreferences()
         _settingsFlow.value = getDefaultSettings()
     }
 
@@ -3274,7 +3286,7 @@ class PrayerSettingsRepository @Inject constructor(
         Log.i(TAG, "")
     }
 
-    private fun saveNotificationPreferences(preferences: PrayerNotificationPreferences) {
+    private fun saveNotificationPreferences(preferences: PrayerNotificationPreferences, forceCommit: Boolean = false) {
         val settingsJson = json.encodeToString(preferences)
         logPrefWriteJson(KEY_NOTIFICATION_PREFERENCES_JSON, settingsJson, "notification preferences")
 
@@ -3284,7 +3296,8 @@ class PrayerSettingsRepository @Inject constructor(
         Log.i(TAG, "🗂️ Storage Key: '$KEY_NOTIFICATION_PREFERENCES_JSON'")
         Log.i(TAG, "📊 Data: Enabled=${preferences.notificationsEnabled}, Sound=${preferences.notificationSound}, Vibration=${preferences.vibrationEnabled}")
 
-        prefs.edit().putString(KEY_NOTIFICATION_PREFERENCES_JSON, settingsJson).apply()
+        val editor = prefs.edit().putString(KEY_NOTIFICATION_PREFERENCES_JSON, settingsJson)
+        if (forceCommit) check(editor.commit()) { "Could not save notification preferences" } else editor.apply()
 
         verifyPrefWrite(KEY_NOTIFICATION_PREFERENCES_JSON, settingsJson, "notification preferences")
         Log.i(TAG, "✅ Notification preferences saved successfully")

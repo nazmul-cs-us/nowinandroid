@@ -38,6 +38,34 @@ class SalahParityTest {
         assertEquals(0, recognition.completedRakahs)
     }
 
+    @Test fun portableSessionRetainsLaterCyclesWithShallowBowsAndLateralPocketDrift() {
+        val recognition = AutomaticSalahRecognition()
+        var time = 1000L
+        fun hold(x: Float, y: Float, z: Float, windows: Int = 15) {
+            repeat(windows) {
+                val result = recognition.process(sample(time, x, y, z), null, null)
+                assertNotEquals(SalahSequenceValidator.PrayerState.COMPLETED, result?.validation?.prayerState)
+                time += 100
+            }
+        }
+        // Known ordered first-cycle fixture, followed by synthetic holds derived
+        // from the later-cycle failure. This is not an iPhone hardware replay.
+        hold(-4.16f, -8.8f, .73f); hold(-3.21f, -9.22f, .26f); hold(-3.86f, -8.95f, .70f)
+        hold(.56f, -9.72f, -.81f); hold(-8.56f, -2.51f, -3.9f); hold(.33f, -9.64f, -1.52f)
+        hold(-3.297f, -9.214f, .531f, 280); hold(-3.087f, -9.296f, .292f, 60)
+        hold(-3.786f, -9.035f, .265f); hold(1.790f, -9.607f, -.739f, 50)
+        hold(-7.753f, -3.200f, -5.069f, 30); hold(1.707f, -9.549f, -1.394f, 80)
+        hold(-7.753f, -3.200f, -5.069f, 180)
+        hold(-1.729f, -9.627f, .606f, 180); hold(-2.296f, -9.526f, .166f, 50)
+        hold(-1.193f, -9.721f, .355f, 20); hold(1.751f, -9.635f, -.387f, 40)
+        hold(-7.767f, -3.324f, -4.966f, 30); hold(.639f, -9.603f, -1.849f, 70)
+        hold(-2.167f, -9.537f, .632f, 180); hold(-3.099f, -9.297f, .065f, 40)
+        hold(-3.513f, -9.143f, .327f); hold(-.825f, -9.765f, -.102f, 40)
+        hold(-6.581f, -1.108f, -7.176f, 30); hold(-.807f, -9.694f, -1.190f, 60)
+        hold(-6.581f, -1.108f, -7.176f, 600)
+        assertEquals(4, recognition.completedRakahs)
+    }
+
     @Test fun coreMotionGravityIsConvertedToAndroidSpecificForceUnits() {
         assertEquals(9.80665f, SalahSensorWindowBuffer.coreMotionAcceleration(-1.0), .00001f)
         assertEquals(-9.80665f, SalahSensorWindowBuffer.coreMotionAcceleration(1.0), .00001f)

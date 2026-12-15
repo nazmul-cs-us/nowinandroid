@@ -184,7 +184,6 @@ import com.starception.submission.feature.prayertimes.weather.weatherThresholdPr
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
 import com.starception.submission.feature.prayertimes.wobble.PullToSyncContainer
 import com.starception.submission.feature.quran.QuranPlayerViewModel
-import com.starception.submission.prayer.service.ADHAN_AUDIO_STREAM
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -365,91 +364,19 @@ private sealed interface CurrentWeatherLoadState {
     data class Available(val weather: CurrentWeather) : CurrentWeatherLoadState
 }
 
-/**
- * Which prayer's speaker tap opened the system volume bar. While set, the
- * alarm-stream volume changes are captured as THAT prayer's own adhan
- * volume (as a percent of the stream max) instead of a shared value.
- */
+/** Prayer-specific editor request. Never captures or changes a device-wide audio stream. */
 internal object AdhanVolumeCapture {
-    @Volatile var prayer: String? = null
+    private val requestedPrayer = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val requests: kotlinx.coroutines.flow.StateFlow<String?> = requestedPrayer
+    val prayer: String? get() = requestedPrayer.value
 
-    @Volatile var audioManager: android.media.AudioManager? = null
-
-    @Volatile private var receiver: android.content.BroadcastReceiver? = null
-
-    @Volatile private var appContext: android.content.Context? = null
-
-    /**
-     * Opens the system alarm-volume bar at its real current level and arms the
-     * capture session for [prayerName] — registering its own
-     * VOLUME_CHANGED receiver so the capture works from ANY surface (the
-     * home tune tile and the Settings Adhan rows alike). Every adjustment is
-     * persisted straight to the repository, whose flow both UIs collect.
-     */
-    fun beginSession(context: android.content.Context, prayerName: String) {
-        val appCtx = context.applicationContext
-        val manager = appCtx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        if (prayer != null && prayer != prayerName) {
-            endSession()
-        }
-        audioManager = manager
-        appContext = appCtx
-        prayer = prayerName
-
-        // Register the session receiver (replaces any stale one).
-        receiver?.let { stale ->
-            runCatching { appCtx.unregisterReceiver(stale) }
-        }
-        receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
-                if (prayer != prayerName) return
-                val currentManager = audioManager ?: return
-                val streamVolume = currentManager.getStreamVolume(
-                    ADHAN_AUDIO_STREAM,
-                )
-                val currentMax = currentManager.getStreamMaxVolume(
-                    ADHAN_AUDIO_STREAM,
-                ).coerceAtLeast(1)
-                val percent = (streamVolume * 100 / currentMax).coerceIn(0, 100)
-                val capturedPrayer = prayerName
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching {
-                        val entryPoint = EntryPointAccessors.fromApplication(
-                            appCtx,
-                            com.starception.submission.feature.prayertimes.data.PrayerTimeCalculatorEntryPoint::class.java,
-                        )
-                        entryPoint.prayerSettingsRepository()
-                            .setAdhanVolumeForPrayer(capturedPrayer, percent)
-                    }
-                }
-            }
-        }.also { sessionReceiver ->
-            appCtx.registerReceiver(
-                sessionReceiver,
-                android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-            )
-        }
-
-        manager.adjustStreamVolume(
-            ADHAN_AUDIO_STREAM,
-            android.media.AudioManager.ADJUST_SAME,
-            android.media.AudioManager.FLAG_SHOW_UI,
-        )
+    fun beginSession(prayerName: String) {
+        if (prayerName !in listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")) return
+        requestedPrayer.value = prayerName
     }
 
-    /**
-     * Ends the capture session when tune mode or its host surface goes away.
-     * The alarm stream is intentionally not restored: it is the playback
-     * ceiling, and restoring a quiet level would make adhan inaudible.
-     */
     fun endSession() {
-        receiver?.let { stale ->
-            appContext?.let { ctx ->
-                runCatching { ctx.unregisterReceiver(stale) }
-            }
-        }
-        receiver = null
-        prayer = null
+        requestedPrayer.value = null
     }
 }
 
@@ -2694,10 +2621,8 @@ fun PrayerTimesScreen(
                                 ) { showAdhanControl ->
                                     if (showAdhanControl) {
                                         val tileContext = LocalContext.current
-                                        // Tapping the speaker opens the SYSTEM volume bar. The
-                                        // adjustment is captured as THIS prayer's own adhan volume
-                                        // (percent of the notification-stream max), so other
-                                        // prayers keep theirs. 0 shows the muted speaker.
+                                        // Edit this prayer's saved level, not the shared
+                                        // Android alarm stream. Zero shows the muted speaker.
                                         // Live-collect the repository's preferences
                                         // flow: dragging the system bar to 0
                                         // persists through this flow, so the
@@ -2717,8 +2642,7 @@ fun PrayerTimesScreen(
                                         val adhanVolume = livePreferences
                                             .getAdhanVolumeForPrayer(prayerName)
                                         val adhanAudible = adhanVolume > 0
-                                        // End the capture session when this tile leaves composition
-                                        // (leaving tune mode): restore the stream.
+                                        // Dismiss this tile's editor when leaving tune mode.
                                         androidx.compose.runtime.DisposableEffect(prayerName) {
                                             onDispose {
                                                 if (AdhanVolumeCapture.prayer == prayerName) {
@@ -2740,12 +2664,7 @@ fun PrayerTimesScreen(
                                                 )
                                                 .clickable {
                                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    // Show the real alarm level and capture its adjustment for
-                                                    // this prayer (works from the tile and Settings alike).
-                                                    AdhanVolumeCapture.beginSession(
-                                                        tileContext,
-                                                        prayerName,
-                                                    )
+                                                    AdhanVolumeCapture.beginSession(prayerName)
                                                 },
                                             contentAlignment = Alignment.Center,
                                         ) {

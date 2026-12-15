@@ -137,6 +137,37 @@ class AutomaticSalahRecognitionTest {
         assertTrue(session.results.any { it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED && it.validation.rakahCount == 1 })
     }
 
+    @Test fun vehicleContextVetoesEvenPrayerLookingSensorDataAndNeverEmitsCompletion() {
+        val detector = AutomaticSalahRecognition(true)
+        var time = 1_000L
+        repeat(4) {
+            for ((x, y, z) in listOf(Triple(-4.16f, -8.8f, .73f), Triple(-3.21f, -9.22f, .26f),
+                Triple(-3.86f, -8.95f, .70f), Triple(.56f, -9.72f, -.81f),
+                Triple(-8.56f, -2.51f, -3.9f), Triple(.33f, -9.64f, -1.52f))) {
+                repeat(15) {
+                    val sample = SalahDataSample(time, "vehicle", SalahPosture.NOT_PRAYING,
+                        FloatArray(5) { x }, FloatArray(5) { y }, FloatArray(5) { z },
+                        FloatArray(5), FloatArray(5), FloatArray(5), 0f, 0f, 9.8f, 0f)
+                    val result = detector.process(sample, SalahPosture.SUJUD, .99f, vehicleSuppressed = true)
+                    assertEquals(SalahSequenceValidator.PrayerState.IDLE, result?.validation?.prayerState)
+                    assertEquals(0, detector.completedRakahs)
+                    assertEquals("vehicle_suppressed", result?.labelSource)
+                    time += 100
+                }
+            }
+        }
+    }
+
+    @Test fun enteringVehicleContextAbortsAnActiveCandidateInsteadOfOfferingItAsCompletedPrayer() {
+        val session = Session()
+        session.cycle()
+        val sample = SalahDataSample(session.timestamp, "vehicle", SalahPosture.NOT_PRAYING,
+            FloatArray(5), FloatArray(5), FloatArray(5) { 9.8f }, FloatArray(5), FloatArray(5), FloatArray(5), 0f, 0f, 9.8f, 0f)
+        val aborted = session.detector.process(sample, null, null, true)
+        assertEquals(SalahSequenceValidator.PrayerState.IDLE, aborted?.validation?.prayerState)
+        assertEquals(0, session.detector.completedRakahs)
+    }
+
     @Test fun invalidSensorWindowsCannotAdvanceAPrayerEvenIfTheModelSuppliesAPosture() {
         val session = Session()
         session.cycle()
@@ -195,5 +226,36 @@ class AutomaticSalahRecognitionTest {
             assertEquals(before, session.detector.completedRakahs)
         }
         assertEquals(3, session.detector.completedRakahs)
+    }
+
+    @Test fun aShallowContinuationBowDoesNotEndTheSessionDuringItsSecondFloorSequence() {
+        val session = Session()
+        session.cycle()
+        repeat(20) { session.hold(-3.297f, -9.214f, .531f) }
+        repeat(4) { session.hold(-3.087f, -9.296f, .292f) }
+        session.hold(-3.786f, -9.035f, .265f)
+        repeat(3) { session.hold(1.790f, -9.607f, -.739f) }
+        repeat(2) { session.hold(-7.753f, -3.200f, -5.069f) }
+        repeat(5) { session.hold(1.707f, -9.549f, -1.394f) }
+        assertEquals(2, session.detector.completedRakahs)
+        repeat(12) { session.hold(-7.753f, -3.200f, -5.069f) }
+        repeat(12) { session.hold(-1.729f, -9.627f, .606f) }
+        repeat(3) { session.hold(-2.296f, -9.526f, .166f) }
+        session.hold(-1.193f, -9.721f, .355f)
+        repeat(3) { session.hold(1.751f, -9.635f, -.387f) }
+        repeat(2) { session.hold(-7.767f, -3.324f, -4.966f) }
+        repeat(5) { session.hold(.639f, -9.603f, -1.849f) }
+        assertEquals(3, session.detector.completedRakahs)
+        repeat(12) { session.hold(-2.167f, -9.537f, .632f) }
+        repeat(3) { session.hold(-3.099f, -9.297f, .065f) }
+        session.hold(-3.513f, -9.143f, .327f)
+        repeat(3) { session.hold(-.825f, -9.765f, -.102f) }
+        repeat(2) { session.hold(-6.581f, -1.108f, -7.176f) }
+        repeat(4) { session.hold(-.807f, -9.694f, -1.190f) }
+        repeat(40) { session.hold(-6.581f, -1.108f, -7.176f) }
+        assertEquals(4, session.detector.completedRakahs)
+        assertFalse(session.results.any {
+            it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED
+        })
     }
 }

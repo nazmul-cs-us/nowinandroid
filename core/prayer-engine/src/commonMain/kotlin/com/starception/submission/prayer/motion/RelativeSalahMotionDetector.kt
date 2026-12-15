@@ -50,6 +50,8 @@ class RelativeSalahMotionDetector {
     private var upright: Vector? = null
     private var bow: Vector? = null
     private var firstProstration: Vector? = null
+    private var secondProstration: Vector? = null
+    private var prostrationFamily: Vector? = null
     private var seatedReference: Vector? = null
     private var candidate: Vector? = null
     private var candidateCount = 0
@@ -70,6 +72,8 @@ class RelativeSalahMotionDetector {
         upright = null
         bow = null
         firstProstration = null
+        secondProstration = null
+        prostrationFamily = null
         seatedReference = null
         candidate = null
         candidateCount = 0
@@ -106,14 +110,16 @@ class RelativeSalahMotionDetector {
         val previous = candidate
         val reference = upright
         val bowed = bow
+        val minimumBow = if (completedCycles > 0) 1.5 else 5.0
         // Bowing and the upright return can be closer than the permitted pocket
         // wobble. Do not average the two sides of that transition into one hold.
         val crossedReturnBoundary = stage == Stage.RETURN && previous != null && reference != null && bowed != null &&
-            ((direction.angle(reference) < direction.angle(bowed)) != (previous.angle(reference) < previous.angle(bowed)))
+            (((direction.angle(reference) < direction.angle(bowed)) != (previous.angle(reference) < previous.angle(bowed))) ||
+                (completedCycles > 0 && previous.angle(bowed) < 1.5 && direction.angle(bowed) >= 1.5))
         // Likewise, a slow bow must start its own hold rather than being averaged
         // together with the preceding upright hold just because both are low-spin.
         val crossedBowBoundary = stage == Stage.BOW && previous != null && reference != null &&
-            previous.angle(reference) < 5.0 && direction.angle(reference) in 5.0..18.0
+            previous.angle(reference) < minimumBow && direction.angle(reference) in minimumBow..18.0
         // Allow normal low-spin leg/pocket wobble during the brief return to
         // upright. A three-degree plateau repeatedly discarded that real hold.
         if (previous == null || crossedReturnBoundary || crossedBowBoundary || previous.angle(direction) > 5.0) {
@@ -136,26 +142,36 @@ class RelativeSalahMotionDetector {
         val distance = reference.angle(direction)
         val bowDistance = bow?.let(reference::angle) ?: 0.0
         val bowDeparture = bow?.angle(direction) ?: 0.0
+        val continuing = completedCycles > 0
+        val minimumBow = if (continuing) 1.5 else 5.0
         // A pocket can settle sideways after a bow. Requiring a near-exact return
         // to its old direction lost a stable upright hold and split a real session.
         // Accept a distinct held return progressing toward upright within a bounded
         // cone, never a direct jump from bow to prostration (minimum 12 degrees).
         val returnedWithDrift = distance <= 10.0 && bowDeparture >= 4.0 &&
             bowDistance - distance >= maxOf(1.5, bowDistance * .15)
-        val returned = distance <= maxOf(4.0, bowDistance * .6) || returnedWithDrift
-        val prostrating = distance in maxOf(12.0, bowDistance * 1.2)..50.0 && bow?.let { bowed ->
+        // Once a complete ordered cycle establishes the floor families, later
+        // bows may be shallow and a distinct return can drift sideways rather
+        // than approach the old standing direction. The bow itself must never
+        // satisfy its own return, even when it is inside the old four-degree cone.
+        val minimumReturnDeparture = if (continuing) maxOf(1.5, minOf(3.0, bowDistance * .4)) else 1.5
+        val returned = bowDeparture >= minimumReturnDeparture &&
+            (distance <= maxOf(4.0, bowDistance * .6) || returnedWithDrift || (continuing && distance <= 12.0))
+        val inBowHalfPlane = bow?.let { bowed ->
             // A larger displacement in the bow's half-plane, not an unrelated
             // sideways phone adjustment. This comparison is frame invariant.
             val tangent = bowed - reference * reference.dot(bowed)
             tangent.dot(direction) > 0.0
         } == true
+        val prostrating = distance in maxOf(12.0, bowDistance * 1.2)..50.0 &&
+            (if (continuing) prostrationFamily?.angle(direction)?.let { it <= 25.0 && it < distance } == true else inBowHalfPlane)
         // Learn the seated family from the first intervening sit. A large angle
         // from standing alone also describes putting the phone flat on a desk.
         val seated = distance >= 38.0 && (seatedReference?.angle(direction)?.let { it <= 45.0 } != false)
         return when (stage) {
             Stage.ACQUIRE -> null
             Stage.BOW -> when {
-                distance in 5.0..18.0 -> {
+                distance in minimumBow..18.0 -> {
                     refineUprightOnce = false
                     bow = direction
                     orderedCycleStartedAt = timestampMs
@@ -205,7 +221,10 @@ class RelativeSalahMotionDetector {
                 else -> null
             }
             Stage.SIT -> when {
-                seated -> {
+                // The broad angle regions overlap. A single held phone tilt
+                // must not become prostration -> sit -> second prostration on
+                // successive 100ms callbacks without distinct physical holds.
+                seated && firstProstration?.angle(direction)?.let { it >= 25.0 } == true -> {
                     if (seatedReference == null) seatedReference = direction
                     stage = Stage.SECOND_PROSTRATION
                     Posture.BETWEEN_PROSTRATIONS
@@ -214,8 +233,11 @@ class RelativeSalahMotionDetector {
                 else -> null
             }
             Stage.SECOND_PROSTRATION -> when {
-                prostrating && firstProstration?.angle(direction)?.let { it <= 20.0 } == true -> {
+                prostrating && firstProstration?.angle(direction)?.let { it <= 20.0 } == true &&
+                    seatedReference?.angle(direction)?.let { it >= 25.0 } == true -> {
                     completedCycles++
+                    secondProstration = direction
+                    prostrationFamily = firstProstration
                     stage = Stage.NEXT_CYCLE
                     Posture.PROSTRATING
                 }
@@ -223,7 +245,11 @@ class RelativeSalahMotionDetector {
                 else -> null
             }
             Stage.NEXT_CYCLE -> when {
-                distance <= 6.0 -> {
+                // Carry a settled lateral pocket shift into the next standing
+                // frame, without calling either of the two floor holds upright.
+                distance <= 15.0 && firstProstration?.angle(direction)?.let { it >= 8.0 } == true &&
+                    secondProstration?.angle(direction)?.let { it >= 8.0 } == true &&
+                    seatedReference?.angle(direction)?.let { it >= 25.0 } == true -> {
                     upright = direction
                     refineUprightOnce = true
                     bow = null
@@ -242,6 +268,8 @@ class RelativeSalahMotionDetector {
         upright = direction
         bow = null
         firstProstration = null
+        secondProstration = null
+        prostrationFamily = null
         seatedReference = null
         hasOrderedBow = false
         orderedCycleStartedAt = 0

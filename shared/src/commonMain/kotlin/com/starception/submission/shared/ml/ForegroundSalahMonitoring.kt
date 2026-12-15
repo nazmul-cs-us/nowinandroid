@@ -18,6 +18,7 @@ internal object ForegroundSalahMonitoring {
     private var recorder: SalahSensorRecorder? = null
     private var appActive = false
     private var captureActive = false
+    private var continuedSessionActive = false
     private var generation = 0L
     private var starting: Job? = null
     private var watchdog: Job? = null
@@ -32,17 +33,24 @@ internal object ForegroundSalahMonitoring {
     fun setEnabled(enabled: Boolean) {
         platformKeyValueStore().putString(KEY, enabled.toString())
         stop(if (enabled) Mode.PAUSED else Mode.DISABLED, enabled)
-        if (enabled && appActive && !captureActive) start()
+        if (enabled && appActive && !captureActive && !continuedSessionActive) start()
     }
     fun setAppActive(active: Boolean) {
         appActive = active
         if (!active) stop(if (state.value.enabled) Mode.PAUSED else Mode.DISABLED, state.value.enabled)
-        else if (!captureActive && state.value.enabled && state.value.mode !in setOf(Mode.MONITORING, Mode.STARTING)) start()
+        else if (!captureActive && !continuedSessionActive && state.value.enabled && state.value.mode !in setOf(Mode.MONITORING, Mode.STARTING)) start()
     }
     fun setCaptureActive(active: Boolean) {
         captureActive = active
+        if (active && continuedSessionActive) SalahContinuedProcessing.stop()
         if (active && state.value.enabled) stop(Mode.PAUSED, true, "Paused while Training Lab is open.")
-        else if (!active && appActive && state.value.enabled) start()
+        else if (!active && !continuedSessionActive && appActive && state.value.enabled) start()
+    }
+    fun setContinuedSessionActive(active: Boolean) {
+        if (continuedSessionActive == active) return
+        continuedSessionActive = active
+        if (active) stop(Mode.PAUSED, state.value.enabled, "Paused during the continued-processing experiment.")
+        else if (appActive && !captureActive && state.value.enabled) start()
     }
     private fun stop(mode: Mode, enabled: Boolean, reason: String? = null) {
         generation++; starting?.cancel(); starting = null; watchdog?.cancel(); watchdog = null
@@ -54,7 +62,7 @@ internal object ForegroundSalahMonitoring {
         state.value = Status(true, Mode.STARTING)
         starting = scope.launch {
             val classifier = withContext(Dispatchers.Default) { runCatching { factory?.invoke() }.getOrNull() }
-            if (!appActive || token != generation || !state.value.enabled) return@launch
+            if (!appActive || captureActive || continuedSessionActive || token != generation || !state.value.enabled) return@launch
             val recognition = AutomaticSalahRecognition()
             val capture = SalahSensorRecorder(); recorder = capture
             lastInput.value = Clock.System.now().toEpochMilliseconds()

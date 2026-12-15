@@ -35,6 +35,7 @@ class SalahDetectionNotifierTest {
         context.getSharedPreferences(DetectedPrayerSessions.PREFERENCES, 0).edit().clear().commit()
         context.getSharedPreferences("prayer_tracker_prefs", 0).edit().clear().commit()
         context.getSharedPreferences(SalahExperimentalSettings.PREFERENCES, 0).edit().clear().commit()
+        context.getSharedPreferences("salah_vehicle_context_v1", 0).edit().clear().commit()
         PrayerTracker.initialize(context)
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(manager).setNotificationsEnabled(true)
@@ -196,5 +197,22 @@ class SalahDetectionNotifierTest {
         assertNotEquals(firstIntent.data, secondIntent.data)
         assertEquals(first.id, firstIntent.getStringExtra(PrayerDetectionReviewBus.EXTRA_SESSION))
         assertEquals(second.id, secondIntent.getStringExtra(PrayerDetectionReviewBus.EXTRA_SESSION))
+    }
+
+    @Test fun vehicleEvidenceBlocksBothStartAndCompletionReviewWithoutMarkingAnyPrayer() {
+        SalahVehicleGuard.recordTransition(context, true, android.os.SystemClock.elapsedRealtime())
+        assertFalse(notifier.onState(PrayerState.CONFIRMED, 1, true))
+        assertFalse(notifier.onState(PrayerState.COMPLETED, 4, true))
+        assertEquals(0, shadowOf(manager).allNotifications.size)
+        assertTrue(DetectedPrayerSessions(context).pending().isEmpty())
+        assertTrue(PrayerTracker.getPrayedPrayersToday().isEmpty())
+    }
+
+    @Test fun enteringVehicleAfterAnEstimateCancelsItsStartNotificationWithoutCreatingAReview() {
+        notifier.onState(PrayerState.CONFIRMED, 1, true)
+        SalahVehicleGuard.recordTransition(context, true, android.os.SystemClock.elapsedRealtime())
+        assertFalse(notifier.onState(PrayerState.COMPLETED, 1, true))
+        assertNull(shadowOf(manager).getNotification(SalahDetectionNotifier.NOTIFICATION_ID))
+        assertTrue(DetectedPrayerSessions(context).pending().isEmpty())
     }
 }

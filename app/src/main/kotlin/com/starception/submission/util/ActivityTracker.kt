@@ -381,6 +381,13 @@ object ActivityTracker {
                         prayerState: com.starception.submission.ml.SalahSequenceValidator.PrayerState,
                         rakahCount: Int,
                     ) {
+                        val trackerContext = context
+                        if (trackerContext != null && SalahVehicleGuard.isSuppressed(trackerContext)) {
+                            salahDetectionNotifier?.suppressForVehicle()
+                            if (wasPrayerConfirmed) _currentActivity.value = "Detecting..."
+                            wasPrayerConfirmed = false
+                            return
+                        }
                         // Update activity display with current posture and rak'ah count
                         val confirmed = prayerState == com.starception.submission.ml.SalahSequenceValidator.PrayerState.CONFIRMED
                         salahDetectionNotifier?.onState(prayerState, rakahCount,
@@ -912,6 +919,7 @@ object ActivityTracker {
      */
     private fun announcePrayerDetected() {
         val ctx = context ?: return
+        if (SalahVehicleGuard.isSuppressed(ctx)) return
         val experimental = activityDetectionService?.isSalahModelExperimental() == true
         val testOptions = if (experimental) com.starception.submission.ml.SalahExperimentalSettings.read(ctx) else null
         if (experimental && (!com.starception.submission.BuildConfig.DEBUG || testOptions?.detection != true || testOptions?.announcements != true)) return
@@ -946,8 +954,9 @@ object ActivityTracker {
     }
 
     private fun speakPrayerAnnouncement(ctx: Context, text: String = "Praying", experimental: Boolean = false) {
-        fun permittedNow(): Boolean = !experimental || com.starception.submission.ml.SalahExperimentalSettings.read(ctx)
-            .let { it.detection && it.announcements }
+        fun permittedNow(): Boolean = !SalahVehicleGuard.isSuppressed(ctx) &&
+            (!experimental || com.starception.submission.ml.SalahExperimentalSettings.read(ctx)
+                .let { it.detection && it.announcements })
         if (!permittedNow()) return
         if (textToSpeech == null) {
             textToSpeech = TextToSpeech(ctx) { status ->

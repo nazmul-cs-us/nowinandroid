@@ -39,7 +39,15 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         completedRakahs = 0
     }
 
-    fun process(sample: SalahDataSample, modelPosture: SalahPosture?, modelConfidence: Float?): Result? {
+    @JvmOverloads
+    fun process(sample: SalahDataSample, modelPosture: SalahPosture?, modelConfidence: Float?, vehicleSuppressed: Boolean = false): Result? {
+        if (vehicleSuppressed) {
+            reset()
+            // Aborted vehicle evidence is not a completed prayer and must never
+            // generate a completion-review suggestion.
+            return Result(null, null, "vehicle_suppressed", SalahSequenceValidator.ValidationResult(
+                false, null, SalahSequenceValidator.PrayerState.IDLE, 0, "Prayer counting paused by vehicle evidence"))
+        }
         val now = sample.timestamp
         if (listOf(sample.accelX, sample.accelY, sample.accelZ, sample.gyroX, sample.gyroY, sample.gyroZ)
                 .any { axis -> axis.size != 5 || axis.any { !it.isFinite() } }) {

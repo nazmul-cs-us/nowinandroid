@@ -50,6 +50,7 @@ data class LiveRecordingState(
     val rakahCount: Int = 0,
     val recordedFilePath: String? = null,
     val usesAutomaticPatternFallback: Boolean = false,
+    val vehicleSuppressed: Boolean = false,
 )
 
 @HiltViewModel
@@ -84,19 +85,25 @@ class LivePrayerRecordingViewModel @Inject constructor(
         recognition = AutomaticSalahRecognition(allowPattern)
         Log.i(TAG, "Starting $targetRakahCount rak'ah live prayer recording...")
 
+        var wasVehicleSuppressed = false
         val estimate = fun(sample: SalahDataSample): SalahDataCollectionService.LivePostureEstimate? {
             return try {
-                val model = detectionEngine?.addSampleAndClassify(sample)
-                val detected = recognition.process(sample, model?.posture, model?.confidence)
-                val result = detected?.posture?.let {
+                val vehicleSuppressed = com.starception.submission.util.SalahVehicleGuard.isSuppressed(context)
+                if (vehicleSuppressed != wasVehicleSuppressed) detectionEngine?.reset()
+                wasVehicleSuppressed = vehicleSuppressed
+                val model = if (vehicleSuppressed) null else detectionEngine?.addSampleAndClassify(sample)
+                val detected = recognition.process(sample, model?.posture, model?.confidence, vehicleSuppressed)
+                val result = if (vehicleSuppressed) SalahDataCollectionService.LivePostureEstimate(
+                    SalahPosture.NOT_PRAYING, null, "vehicle_suppressed") else detected?.posture?.let {
                     SalahDataCollectionService.LivePostureEstimate(it, detected.confidence, detected.labelSource)
                 }
                 _state.update {
                     it.copy(
                         detectedPosture = result?.posture,
                         detectedConfidence = result?.confidence,
-                        prayerDetected = it.prayerDetected ||
-                            (detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED),
+                        prayerDetected = !vehicleSuppressed && (it.prayerDetected ||
+                            (detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED)),
+                        vehicleSuppressed = vehicleSuppressed,
                         sampleCount = it.sampleCount + 1,
                         rakahCount = detected?.validation?.rakahCount?.takeIf { count -> count > 0 } ?: it.rakahCount,
                     )

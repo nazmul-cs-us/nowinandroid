@@ -211,6 +211,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     private SalahPosture currentSalahPosture = null;
     private float currentSalahConfidence = 0f;
     private boolean isPrayerActive = false;
+    private boolean salahSuppressedByVehicle = false;
     private long lastSalahPostureLogTimeMs = 0;
 
     // File-based salah detection logging (for testing with phone in pocket)
@@ -1672,6 +1673,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     @Override
     public void onLocationChanged(Location location) {
         if (!isRunning.get()) return;
+        com.starception.submission.util.SalahVehicleGuard.recordLocation(context, location);
 
         // IMPROVED: Only trust GPS speed if accuracy is good
         // Poor GPS accuracy can cause false high speed readings
@@ -2036,6 +2038,17 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /** Process only fresh, hardware-timestamped, paired ~100ms windows. */
     private synchronized void processSalahWindow(SalahSensorWindowBuffer.Window window) {
         if (!salahDetectionEnabled || salahDetectionEngine == null || automaticSalahRecognition == null) return;
+        String vehicleReason = com.starception.submission.util.SalahVehicleGuard.reason(context);
+        if (vehicleReason != null) {
+            suppressSalahForVehicle(vehicleReason);
+            return;
+        }
+        if (salahSuppressedByVehicle) {
+            salahSuppressedByVehicle = false;
+            automaticSalahRecognition.reset();
+            salahDetectionEngine.reset();
+            writeSalahLogEvent("VEHICLE SUPPRESSION CLEARED: waiting for a new ordered pattern");
+        }
         // Pose durations follow the hardware timestamps even if callbacks arrive
         // in a burst. Pairing and freshness checks precede inference.
         SalahDataSample sample = window.asSample(salahWallAnchorMs, salahSensorAnchorNs);
@@ -2043,6 +2056,11 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         float accelMag = sample.getAccelMagnitude(), gyroMag = sample.getGyroMagnitude();
 
         SalahDetectionEngine.ClassificationResult result = salahDetectionEngine.addSampleAndClassify(sample);
+        vehicleReason = com.starception.submission.util.SalahVehicleGuard.reason(context);
+        if (vehicleReason != null) {
+            suppressSalahForVehicle(vehicleReason);
+            return;
+        }
         if (!SalahSensorWindowBuffer.isCurrent(window.getSensorTimestampNs(), android.os.SystemClock.elapsedRealtimeNanos())) {
             Log.w(TAG, "Discarded delayed Salah inference instead of publishing late prayer evidence");
             writeSalahLogEvent("STREAM delayed inference discarded");
@@ -2124,6 +2142,11 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                 validation.getRakahCount(),
                 pitch, roll, accelMag, gyroMag);
 
+        vehicleReason = com.starception.submission.util.SalahVehicleGuard.reason(context);
+        if (vehicleReason != null) {
+            suppressSalahForVehicle(vehicleReason);
+            return;
+        }
         if (validation.getAccepted() && validation.getConfirmedPosture() != null) {
             SalahPosture confirmed = validation.getConfirmedPosture();
             boolean wasActive = isPrayerActive;
@@ -2176,6 +2199,27 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         // Do not run a second wall-clock timeout using lastSalahPostureLogTimeMs:
         // that field is a throttled log timestamp, and its model-only summary can
         // discard an active motion count before the real completion result arrives.
+    }
+
+    private void suppressSalahForVehicle(String reason) {
+        lastSalahWindowElapsedMs = android.os.SystemClock.elapsedRealtime();
+        if (!salahSuppressedByVehicle) {
+            salahSuppressedByVehicle = true;
+            automaticSalahRecognition.reset();
+            salahDetectionEngine.reset();
+            if (isPrayerActive) disablePrayerDnd();
+            isPrayerActive = false;
+            currentSalahPosture = null;
+            currentSalahConfidence = 0f;
+            if (salahLogWriter == null) openSalahLogFile();
+            writeSalahLogEvent("VEHICLE SUPPRESSED: " + reason + "; candidate aborted, not completed");
+            if (salahPostureCallback != null) salahPostureCallback.onPostureChanged(
+                    SalahPosture.NOT_PRAYING, 0f, SalahSequenceValidator.PrayerState.IDLE, 0);
+        }
+        if (lastSalahWindowElapsedMs - lastSalahStreamLogMs >= 30_000L) {
+            lastSalahStreamLogMs = lastSalahWindowElapsedMs;
+            writeSalahLogEvent("VEHICLE SUPPRESSED: " + reason + "; fresh sensor input; no prayer inference/effects");
+        }
     }
 
     private float mean(float[] arr) {
@@ -2336,6 +2380,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
      * Saves the current DND state so it can be restored after prayer ends.
      */
     private void enablePrayerDnd() {
+        if (com.starception.submission.util.SalahVehicleGuard.isSuppressed(context)) return;
         if (salahDetectionEngine == null || !com.starception.submission.ml.SalahExperimentalSettings.dndAllowed(context, salahDetectionEngine.getModelStatus())) return;
         if (dndEnabledByPrayer) return; // Already enabled by prayer
         if (notificationManager == null) return;

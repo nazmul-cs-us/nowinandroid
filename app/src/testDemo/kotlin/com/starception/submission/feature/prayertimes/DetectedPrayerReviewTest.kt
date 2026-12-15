@@ -16,6 +16,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w393dp-h852dp", sdk = [35])
@@ -59,10 +62,16 @@ class DetectedPrayerReviewTest {
     }
 
     @Test fun aNonDailyPrayerCanBeDismissedWithoutMarkingAnyDailyPrayer() {
-        var dismissed = false
-        compose.setContent { MaterialTheme { DetectedPrayerReviewDialog(session.id) { dismissed = true } } }
+        val dismissed = AtomicBoolean(false)
+        compose.setContent { MaterialTheme { DetectedPrayerReviewDialog(session.id) { dismissed.set(true) } } }
         compose.onNodeWithText("Not a daily prayer / dismiss suggestion").performScrollTo().performClick()
-        compose.waitUntil(10_000) { dismissed }
+        compose.waitUntil(10_000) {
+            // Persistence runs on IO, dismissal explicitly returns to Android
+            // Main. Drain that real Looper rather than racing a plain Boolean
+            // against the Compose test scheduler.
+            shadowOf(Looper.getMainLooper()).idle()
+            dismissed.get()
+        }
         assertTrue(PrayerTracker.getPrayedPrayersToday().isEmpty())
         assertTrue(store.pending().isEmpty())
     }

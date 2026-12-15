@@ -23,7 +23,12 @@ internal class AutomaticSalahRecognition(
         lastMotionPosture = null; completedRakahs = 0
     }
 
-    fun process(sample: SalahDataSample, modelPosture: SalahPosture?, modelConfidence: Float?): Result? {
+    fun process(sample: SalahDataSample, modelPosture: SalahPosture?, modelConfidence: Float?, vehicleSuppressed: Boolean = false): Result? {
+        if (vehicleSuppressed) {
+            reset()
+            return Result(null, null, "vehicle_suppressed", SalahSequenceValidator.ValidationResult(
+                false, null, SalahSequenceValidator.PrayerState.IDLE, 0, "Prayer counting paused by vehicle evidence"))
+        }
         val now = sample.timestamp
         if (listOf(sample.accelX, sample.accelY, sample.accelZ, sample.gyroX, sample.gyroY, sample.gyroZ)
                 .any { a -> a.size != 5 || a.any { !it.isFinite() } }) return interrupt("Invalid sensor window")

@@ -181,4 +181,17 @@ class RelativeSalahMotionDetectorTest {
         assertTrue(session.detector.hasOrderedBow)
         assertEquals(0, session.detector.completedCycles)
     }
+
+    @Test fun aSingleHeldPhoneTiltCannotCountAsBothProstrationsAndTheInterveningSit() {
+        val session = Session()
+        session.hold(0.0, 0.0, 9.8)
+        session.hold(0.0, 2.04, 9.59)
+        session.hold(0.0, 0.0, 9.8)
+        // Synthetic regression for the logged driving failure: a held phone
+        // near 44 degrees satisfied overlapping floor-pose regions. There is
+        // no separate sitting/second-prostration movement in this input.
+        repeat(5) { session.hold(0.0, 6.81, 7.05) }
+        assertEquals(0, session.detector.completedCycles)
+        assertFalse(session.detector.hasDetectedPrayer)
+    }
 }

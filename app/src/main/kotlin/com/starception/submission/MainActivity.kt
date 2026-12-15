@@ -340,6 +340,7 @@ class MainActivity : FragmentActivity() {
                             familyClient = familyClient,
                         )
                         WidgetDiscoveryPrompt()
+                        com.starception.submission.feature.prayertimes.AdhanVolumeEditorHost()
                         com.starception.submission.feature.prayertimes.DetectedPrayerReviewHost()
                     }
                 }

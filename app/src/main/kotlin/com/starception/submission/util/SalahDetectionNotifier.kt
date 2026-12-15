@@ -41,9 +41,19 @@ internal class SalahDetectionNotifier(
     @Synchronized
     fun resetEpisode() { confirmedEpisode = false; candidateStartedAt = null; episode = null }
 
+    @Synchronized
+    fun suppressForVehicle() {
+        resetEpisode()
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
+
     /** Called for actual detector states, not service startup, simulations or model previews. */
     @Synchronized
     fun onState(state: SalahSequenceValidator.PrayerState, rakahCount: Int, experimental: Boolean): Boolean {
+        if (SalahVehicleGuard.isSuppressed(context)) {
+            suppressForVehicle()
+            return false
+        }
         if (state == SalahSequenceValidator.PrayerState.COMPLETED) {
             val ended = episode
             resetEpisode()
@@ -131,6 +141,11 @@ internal class SalahDetectionNotifier(
     }
 
     private fun postReview(session: DetectedPrayerSession): Boolean {
+        if (SalahVehicleGuard.isSuppressed(context)) {
+            sessions.dismiss(session.id)
+            suppressForVehicle()
+            return false
+        }
         val manager = notificationManager() ?: return false
         val source = context.getString(if (session.method == PrayerDetectionMethod.MOTION_PATTERN)
             R.string.detected_prayer_source_motion else R.string.detected_prayer_source_ai)
