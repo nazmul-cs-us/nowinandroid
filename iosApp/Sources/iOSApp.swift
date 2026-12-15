@@ -46,6 +46,7 @@ struct iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingStartup = !ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--start-") }
+    @State private var showingPrayerSensorGuide = false
     @AppStorage("ios_dark_theme_config") private var savedDarkTheme = "FOLLOW_SYSTEM"
 
     private var appPreferredColorScheme: ColorScheme? {
@@ -71,6 +72,7 @@ struct iOSApp: App {
         // draws. Appears in the Xcode console via NSLog.
         SharedFramework.shared.logSmokeTest()
         PrayerNotificationCoordinator.shared.start()
+        PrayerSensorGuide.shared.register(provider: PrayerSensorGuidePresenter.shared)
     }
 
 
@@ -93,6 +95,10 @@ struct iOSApp: App {
                 }
             }
                 .modifier(FamilyCallPresentation())
+                .onReceive(NotificationCenter.default.publisher(for: .showPrayerSensorGuide)) { _ in
+                    showingPrayerSensorGuide = true
+                }
+                .sheet(isPresented: $showingPrayerSensorGuide) { PrayerSensorGuideSheet() }
                 .preferredColorScheme(appPreferredColorScheme)
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("sharedBarAppearanceChanged"))) { notification in
             guard let value = notification.object as? String else { return }

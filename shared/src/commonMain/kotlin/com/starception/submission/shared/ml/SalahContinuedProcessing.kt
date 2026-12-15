@@ -21,7 +21,14 @@ object SalahContinuedProcessing {
         mutableStatus.value = Status(available, running, message)
         ForegroundSalahMonitoring.setContinuedSessionActive(running)
     }
-    internal fun start() { if (mutableStatus.value.available && !mutableStatus.value.running) provider?.start() }
+    internal fun start() {
+        if (!mutableStatus.value.available || mutableStatus.value.running) return
+        if (ForegroundSalahMonitoring.isCaptureActive) {
+            mutableStatus.value = mutableStatus.value.copy(message = "Close Training Lab, then start this experiment from prayer settings.")
+            return
+        }
+        provider?.start()
+    }
     fun stop() { provider?.stop() }
 }
 
@@ -32,6 +39,8 @@ class SalahContinuedSensorEngine(private val wallAnchorMs: Long, private val sen
     var processedWindows: Long = 0; private set
     var lastWindowArrivalNs: Long = 0; private set
     var observedRakahs: Int = 0; private set
+    var failureMessage: String? = null; private set
+    private var lastSensorWindowNs: Long = 0
     val staleSamples: Long get() = buffer.staleSamples
     val droppedSamples: Long get() = buffer.droppedSamples
     fun accelerometer(timeNs: Long, x: Double, y: Double, z: Double, arrivalNs: Long) {
@@ -42,7 +51,13 @@ class SalahContinuedSensorEngine(private val wallAnchorMs: Long, private val sen
         accept(buffer.addGyroscope(timeNs, x.toFloat(), y.toFloat(), z.toFloat(), arrivalNs), arrivalNs)
     }
     private fun accept(window: SalahSensorWindowBuffer.Window?, arrivalNs: Long) {
-        if (window == null || !SalahSensorWindowBuffer.isCurrent(window.sensorTimestampNs, arrivalNs)) return
+        if (failureMessage != null || window == null || !SalahSensorWindowBuffer.isCurrent(window.sensorTimestampNs, arrivalNs)) return
+        if (lastSensorWindowNs != 0L && (window.sensorTimestampNs <= lastSensorWindowNs ||
+                window.sensorTimestampNs - lastSensorWindowNs > 2_000_000_000L)) {
+            failureMessage = "Sensor timeline interrupted; start a new experiment."
+            return
+        }
+        lastSensorWindowNs = window.sensorTimestampNs
         val result = recognition.process(window.asSample(wallAnchorMs, sensorAnchorNs, "continued-processing-experiment"), null, null)
         processedWindows++
         lastWindowArrivalNs = arrivalNs

@@ -242,8 +242,9 @@ targets:
         # CoreMotion (accelerometer + gyroscope) refuses to start without this
         # on a real device — the Salah Training Lab's posture recordings use it.
         NSMotionUsageDescription: >-
-          Motion sensors capture prayer posture recordings for the on-device
-          Salah training model. Recordings stay on your device.
+          Motion sensors estimate prayer posture and support recordings you start
+          in Training Lab. Optional background sensor experiments run only when
+          you start a session. Processing and recordings stay on your device.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

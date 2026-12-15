@@ -18,6 +18,7 @@ internal object ForegroundSalahMonitoring {
     private var recorder: SalahSensorRecorder? = null
     private var appActive = false
     private var captureActive = false
+    internal val isCaptureActive: Boolean get() = captureActive
     private var continuedSessionActive = false
     private var generation = 0L
     private var starting: Job? = null

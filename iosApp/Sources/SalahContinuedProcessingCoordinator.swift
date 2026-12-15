@@ -55,12 +55,22 @@ final class SalahContinuedProcessingCoordinator: NSObject, @preconcurrency Salah
         // A delayed start would no longer reflect the person's explicit session.
         request.strategy = .fail
         publish(true, "Requesting background runtime…")
-        do { try BGTaskScheduler.shared.submit(request) }
+        let token = generation
+        do {
+            timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.generation == token, self.task == nil else { return }
+                    self.finish("Background task did not start; use app-open monitoring.", success: false)
+                }
+            }
+            try BGTaskScheduler.shared.submit(request)
+        }
         catch { finish("iOS refused background runtime. Use app-open monitoring.", success: false) }
     }
 
     private func begin(_ task: BGContinuedProcessingTask) {
         guard task.identifier == identifier else { task.setTaskCompleted(success: false); return }
+        timer?.invalidate(); timer = nil
         self.task = task
         let token = generation
         startUptime = ProcessInfo.processInfo.systemUptime
@@ -103,6 +113,7 @@ final class SalahContinuedProcessingCoordinator: NSObject, @preconcurrency Salah
 
     private func checkHealth() {
         guard let engine, let task else { return }
+        if let failure = engine.failureMessage { finish(failure, success: false); return }
         let elapsed = ProcessInfo.processInfo.systemUptime - startUptime
         let age = engine.lastWindowArrivalNs == 0 ? elapsed : Double(nowNs() - engine.lastWindowArrivalNs) / 1e9
         guard age <= 3 else { finish("Sensor input stopped for over 3 seconds; no continued-capture claim.", success: false); return }

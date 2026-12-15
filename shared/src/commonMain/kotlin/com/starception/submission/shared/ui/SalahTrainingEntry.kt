@@ -55,6 +55,12 @@ internal fun ForegroundPrayerMonitoringSettings() {
             HorizontalDivider()
             val experiment by SalahContinuedProcessing.status.collectAsState()
             Text("Background sensor experiment · iOS 26+", style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = PrayerSensorGuide::show,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("prayer-sensor-user-guide")) {
+                FlaticonIcon(FlaticonIcons.INFO, null, Modifier.size(18.dp), fontSize = 18.sp)
+                Spacer(Modifier.width(8.dp))
+                Text("User guide")
+            }
             Text("Start a session here before locking the phone. Up to 15 minutes; iOS may refuse or end it. Locked-screen sensor capture is not yet verified.",
                 style = MaterialTheme.typography.bodySmall)
             Text(experiment.message, style = MaterialTheme.typography.labelMedium,

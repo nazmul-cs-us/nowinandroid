@@ -835,19 +835,6 @@ extension String {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func systemControlGlass<S: InsettableShape>(in shape: S) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.12)) }
-                .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
-        }
-    }
-}
-
 extension View {
     @ViewBuilder
     func navigationMorphSource<ID: Hashable>(_ id: ID, in namespace: Namespace.ID, reduceMotion: Bool) -> some View {
