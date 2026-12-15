@@ -13,7 +13,7 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         val validation: SalahSequenceValidator.ValidationResult,
     )
 
-    private val motion = FrontPocketSalahDetector()
+    private val motion = RelativeSalahDetector()
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
     private var lastAcceptedEvidence = 0L
@@ -63,7 +63,7 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
 
         if (!motionOwnsSession && !modelOwnsSession) {
             if (motion.hasDetectedPrayer) motionOwnsSession = true
-            else if (model?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED) modelOwnsSession = true
+            else if (!patternFallbackEnabled && model?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED) modelOwnsSession = true
         }
 
         val evidence = when {
@@ -93,7 +93,12 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
                     else SalahSequenceValidator.PrayerState.IDLE)
             }
         }
-        return model?.let { Result(modelPosture, modelConfidence, "model_prediction", it) }
+        return model?.let {
+            Result(modelPosture, modelConfidence, if (patternFallbackEnabled) "model_preview" else "model_prediction",
+                if (patternFallbackEnabled) it.copy(accepted = false,
+                    prayerState = SalahSequenceValidator.PrayerState.IDLE, rakahCount = 0,
+                    message = "Waiting for a complete ordered motion cycle; model output is diagnostic only") else it)
+        }
     }
 
     private fun interrupt(message: String): Result? {
@@ -108,6 +113,6 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
     private fun motionResult(pose: SalahPosture?, state: SalahSequenceValidator.PrayerState): Result =
         Result(pose, null, "motion_pattern", SalahSequenceValidator.ValidationResult(
             pose != null, pose ?: lastMotionPosture, state, motion.completedRakahs,
-            if (state == SalahSequenceValidator.PrayerState.CONFIRMED) "Ordered standing, bowing and prostration observed"
+            if (state == SalahSequenceValidator.PrayerState.CONFIRMED) "Complete ordered relative-motion cycle observed"
             else "Waiting for an ordered prayer pattern"))
 }

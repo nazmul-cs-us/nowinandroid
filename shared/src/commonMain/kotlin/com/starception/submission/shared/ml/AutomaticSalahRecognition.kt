@@ -7,7 +7,7 @@ internal class AutomaticSalahRecognition(
 ) {
     data class Result(val posture: SalahPosture?, val confidence: Float?, val labelSource: String,
         val validation: SalahSequenceValidator.ValidationResult)
-    private val motion = FrontPocketSalahDetector()
+    private val motion = RelativeSalahDetector()
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
     private var lastAcceptedEvidence = 0L
@@ -38,7 +38,7 @@ internal class AutomaticSalahRecognition(
             modelValidator.processDetection(modelPosture, modelConfidence, now) else null
         if (!motionOwnsSession && !modelOwnsSession) {
             if (motion.hasDetectedPrayer) motionOwnsSession = true
-            else if (model?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED) modelOwnsSession = true
+            else if (!patternFallbackEnabled && model?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED) modelOwnsSession = true
         }
         val evidence = when { motionOwnsSession -> pose != null; modelOwnsSession -> model?.accepted == true; else -> false }
         if (evidence) lastAcceptedEvidence = now
@@ -53,7 +53,11 @@ internal class AutomaticSalahRecognition(
             if (lastMotionEvidence != 0L && now - lastMotionEvidence > 10_000) { motion.reset(); lastMotionPosture = null }
             else return motionResult(pose, if (motion.hasOrderedBow) SalahSequenceValidator.PrayerState.DETECTING else SalahSequenceValidator.PrayerState.IDLE)
         }
-        return model?.let { Result(modelPosture, modelConfidence, "model_prediction", it) }
+        return model?.let {
+            Result(modelPosture, modelConfidence, if (patternFallbackEnabled) "model_preview" else "model_prediction",
+                if (patternFallbackEnabled) it.copy(accepted = false, prayerState = SalahSequenceValidator.PrayerState.IDLE,
+                    rakahCount = 0, message = "Waiting for a complete ordered motion cycle; model output is diagnostic only") else it)
+        }
     }
 
     private fun interrupt(message: String): Result? {
@@ -65,5 +69,5 @@ internal class AutomaticSalahRecognition(
     private fun motionResult(pose: SalahPosture?, state: SalahSequenceValidator.PrayerState) =
         Result(pose, null, "motion_pattern", SalahSequenceValidator.ValidationResult(pose != null,
             pose ?: lastMotionPosture, state, motion.completedRakahs, if (state == SalahSequenceValidator.PrayerState.CONFIRMED)
-                "Ordered standing, bowing and prostration observed" else "Waiting for an ordered prayer pattern"))
+                "Complete ordered relative-motion cycle observed" else "Waiting for an ordered prayer pattern"))
 }

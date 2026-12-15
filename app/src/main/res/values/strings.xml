@@ -41,6 +41,46 @@
   <string name="not_connected">No internet access</string>
   <string name="live_notification_title">Prayer Time</string>
   <string name="live_notification_content">%1$s prayer time</string>
+  <string name="salah_detection_channel_name">Prayer detection</string>
+  <string name="salah_detection_channel_description">Notifications when a prayer-motion pattern is confirmed</string>
+  <string name="salah_detection_notification_title">Prayer detected</string>
+  <string name="salah_detection_experimental_notification_body">Automatic detection · experimental. %1$s. Not marked as prayed.</string>
+  <string name="salah_detection_notification_body">AI detection suggestion · %1$s. Not marked as prayed.</string>
+  <string name="salah_detection_pattern_observed">Prayer-motion pattern observed</string>
+  <plurals name="salah_detection_cycles_observed">
+    <item quantity="one">%d complete rak’ah observed</item>
+    <item quantity="other">%d complete rak’ahs observed</item>
+  </plurals>
+  <string name="detected_prayer_source_motion">Automatic detection · experimental</string>
+  <string name="detected_prayer_source_ai">AI detection suggestion</string>
+  <string name="detected_prayer_review_title">Confirm detected prayer</string>
+  <string name="detected_prayer_review_action">Confirm prayer completed</string>
+  <string name="detected_prayer_review_notification_body">%1$s · %2$s. Not marked as prayed.</string>
+  <plurals name="detected_prayer_estimated_cycles">
+    <item quantity="one">%d estimated rak’ah</item>
+    <item quantity="other">%d estimated rak’ahs</item>
+  </plurals>
+  <string name="detected_prayer_review_question">Did you complete a daily prayer?</string>
+  <string name="detected_prayer_review_explanation">Detection can be wrong and cannot identify which prayer you performed. Nothing is marked until you confirm.</string>
+  <string name="detected_prayer_review_date">Prayer date: %1$s</string>
+  <string name="detected_prayer_already_marked">Already marked</string>
+  <string name="detected_prayer_choose">Choose a prayer</string>
+  <string name="detected_prayer_confirm">Confirm and mark %1$s</string>
+  <string name="detected_prayer_not_now">Not now</string>
+  <string name="detected_prayer_not_daily">Not a daily prayer / dismiss suggestion</string>
+  <string name="detected_prayer_marked">%1$s marked as prayed for %2$s.</string>
+  <string name="detected_prayer_already_saved">%1$s was already marked for %2$s. Its original source is unchanged.</string>
+  <string name="detected_prayer_unavailable">This suggestion is no longer available. You can still mark your prayer manually.</string>
+  <string name="detected_prayer_save_failed">Couldn’t confirm the save. Check your prayer list before retrying.</string>
+  <string name="detected_prayer_provenance_motion">Suggested by automatic detection · confirmed by you</string>
+  <string name="detected_prayer_provenance_ai">Suggested by AI detection · confirmed by you</string>
+  <string name="detected_prayer_provenance_names">%1$s: %2$s</string>
+  <string name="detected_prayer_badge_auto">Auto</string>
+  <string name="detected_prayer_badge_ai">AI</string>
+  <plurals name="detected_prayer_pending_reviews">
+    <item quantity="one">%d detected session to review</item>
+    <item quantity="other">%d detected sessions to review</item>
+  </plurals>
   
   <string name="cat_music_player_album_cover_content_description" description="Content description of album cover [CHAR_LIMIT=NONE]">Album cover</string>
 

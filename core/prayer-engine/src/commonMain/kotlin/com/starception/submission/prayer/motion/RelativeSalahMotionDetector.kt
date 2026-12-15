@@ -1,0 +1,252 @@
+/*
+ * Copyright 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.starception.submission.prayer.motion
+
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.sqrt
+
+/**
+ * Experimental, rotation-relative motion sequence estimator, not a learned classifier.
+ *
+ * No labels, pocket choice, participant, or requested count are inputs. A stable
+ * reference is acquired automatically and only an ordered bow, upright return,
+ * prostration, sit and second prostration confirms the first observed cycle.
+ * Static sitting labels are derived from sequence context, never an imagined
+ * distinction between almost identical seated sensor windows.
+ *
+ * All angular comparisons use dot products, avoiding the +/-180 degree boundary.
+ * This does not establish reliability for every placement or non-prayer activity.
+ */
+class RelativeSalahMotionDetector {
+    enum class Posture { UPRIGHT, BOWED, PROSTRATING, BETWEEN_PROSTRATIONS, SEATED_AFTER_CYCLE }
+    private enum class Stage { ACQUIRE, BOW, RETURN, PROSTRATE, SIT, SECOND_PROSTRATION, NEXT_CYCLE }
+
+    private data class Vector(val x: Double, val y: Double, val z: Double) {
+        operator fun plus(other: Vector) = Vector(x + other.x, y + other.y, z + other.z)
+        operator fun minus(other: Vector) = Vector(x - other.x, y - other.y, z - other.z)
+        operator fun times(scale: Double) = Vector(x * scale, y * scale, z * scale)
+        fun dot(other: Vector) = x * other.x + y * other.y + z * other.z
+        fun norm() = sqrt(dot(this))
+        fun unit() = this * (1.0 / norm())
+        fun angle(other: Vector) = acos((dot(other) / (norm() * other.norm())).coerceIn(-1.0, 1.0)) * 180.0 / PI
+    }
+
+    private var stage = Stage.ACQUIRE
+    private var upright: Vector? = null
+    private var bow: Vector? = null
+    private var firstProstration: Vector? = null
+    private var seatedReference: Vector? = null
+    private var candidate: Vector? = null
+    private var candidateCount = 0
+    private var candidateSince = 0L
+    private var lastTimestamp = 0L
+    private var orderedCycleStartedAt = 0L
+    private var refineUprightOnce = false
+
+    var completedCycles = 0
+        private set
+    var hasOrderedBow = false
+        private set
+    val hasDetectedPrayer get() = completedCycles > 0
+    val isTracking get() = upright != null
+
+    fun reset() {
+        stage = Stage.ACQUIRE
+        upright = null
+        bow = null
+        firstProstration = null
+        seatedReference = null
+        candidate = null
+        candidateCount = 0
+        candidateSince = 0
+        lastTimestamp = 0
+        orderedCycleStartedAt = 0
+        refineUprightOnce = false
+        completedCycles = 0
+        hasOrderedBow = false
+    }
+
+    fun diagnosticSummary(): String =
+        "relative_stage=$stage tracking=$isTracking candidate_windows=$candidateCount cycles=$completedCycles"
+
+    /** Acceleration includes gravity in m/s²; gyroRms is rad/s, not magnitude of mean gyro. */
+    fun detect(timestampMs: Long, ax: Double, ay: Double, az: Double, gyroRms: Double): Posture? {
+        if (timestampMs <= 0 || listOf(ax, ay, az, gyroRms).any { !it.isFinite() } || gyroRms < 0) {
+            reset()
+            return null
+        }
+        if (timestampMs == lastTimestamp) return null
+        if (lastTimestamp != 0L && (timestampMs < lastTimestamp || timestampMs - lastTimestamp > 2_000)) reset()
+        // Do not join a forgotten, unconfirmed bow to unrelated floor activity
+        // minutes later merely because the phone kept supplying a stable hold.
+        if (completedCycles == 0 && orderedCycleStartedAt != 0L && timestampMs - orderedCycleStartedAt > 120_000) reset()
+        lastTimestamp = timestampMs
+        val gravity = Vector(ax, ay, az)
+        if (gyroRms > .27 || gravity.norm() !in 9.3..10.3) {
+            candidate = null
+            candidateCount = 0
+            return null
+        }
+        val direction = gravity.unit()
+        val previous = candidate
+        val reference = upright
+        val bowed = bow
+        // Bowing and the upright return can be closer than the permitted pocket
+        // wobble. Do not average the two sides of that transition into one hold.
+        val crossedReturnBoundary = stage == Stage.RETURN && previous != null && reference != null && bowed != null &&
+            ((direction.angle(reference) < direction.angle(bowed)) != (previous.angle(reference) < previous.angle(bowed)))
+        // Likewise, a slow bow must start its own hold rather than being averaged
+        // together with the preceding upright hold just because both are low-spin.
+        val crossedBowBoundary = stage == Stage.BOW && previous != null && reference != null &&
+            previous.angle(reference) < 5.0 && direction.angle(reference) in 5.0..18.0
+        // Allow normal low-spin leg/pocket wobble during the brief return to
+        // upright. A three-degree plateau repeatedly discarded that real hold.
+        if (previous == null || crossedReturnBoundary || crossedBowBoundary || previous.angle(direction) > 5.0) {
+            candidate = direction
+            candidateCount = 1
+            candidateSince = timestampMs
+        } else {
+            candidateCount++
+            candidate = (previous + (direction - previous) * (1.0 / candidateCount)).unit()
+        }
+        if (timestampMs - candidateSince < 800) return null
+        return advance(requireNotNull(candidate), timestampMs)
+    }
+
+    private fun advance(direction: Vector, timestampMs: Long): Posture? {
+        val reference = upright
+        if (reference == null) {
+            return acquireReference(direction)
+        }
+        val distance = reference.angle(direction)
+        val bowDistance = bow?.let(reference::angle) ?: 0.0
+        val bowDeparture = bow?.angle(direction) ?: 0.0
+        // A pocket can settle sideways after a bow. Requiring a near-exact return
+        // to its old direction lost a stable upright hold and split a real session.
+        // Accept a distinct held return progressing toward upright within a bounded
+        // cone, never a direct jump from bow to prostration (minimum 12 degrees).
+        val returnedWithDrift = distance <= 10.0 && bowDeparture >= 4.0 &&
+            bowDistance - distance >= maxOf(1.5, bowDistance * .15)
+        val returned = distance <= maxOf(4.0, bowDistance * .6) || returnedWithDrift
+        val prostrating = distance in maxOf(12.0, bowDistance * 1.2)..50.0 && bow?.let { bowed ->
+            // A larger displacement in the bow's half-plane, not an unrelated
+            // sideways phone adjustment. This comparison is frame invariant.
+            val tangent = bowed - reference * reference.dot(bowed)
+            tangent.dot(direction) > 0.0
+        } == true
+        // Learn the seated family from the first intervening sit. A large angle
+        // from standing alone also describes putting the phone flat on a desk.
+        val seated = distance >= 38.0 && (seatedReference?.angle(direction)?.let { it <= 45.0 } != false)
+        return when (stage) {
+            Stage.ACQUIRE -> null
+            Stage.BOW -> when {
+                distance in 5.0..18.0 -> {
+                    refineUprightOnce = false
+                    bow = direction
+                    orderedCycleStartedAt = timestampMs
+                    hasOrderedBow = true
+                    stage = Stage.RETURN
+                    Posture.BOWED
+                }
+                distance <= 3.0 -> {
+                    // The first 800ms after rising can still contain pocket
+                    // settling. Refine once from the longer, clearly upright
+                    // hold, then freeze it so a slow bow is not learned away.
+                    if (refineUprightOnce && timestampMs - candidateSince >= 2_000) {
+                        upright = direction
+                        refineUprightOnce = false
+                    }
+                    Posture.UPRIGHT
+                }
+                // The first hold may have been the phone resting before it was
+                // pocketed. Reacquire before any ordered bow, not during a cycle.
+                !hasOrderedBow && completedCycles == 0 && distance > 18.0 && timestampMs - candidateSince >= 2_000 -> {
+                    acquireReference(direction)
+                }
+                else -> null
+            }
+            Stage.RETURN -> when {
+                returned -> {
+                    // Carry the observed return frame forward, rather than making
+                    // the remaining cycle inherit the earlier pocket alignment.
+                    upright = direction
+                    stage = Stage.PROSTRATE
+                    Posture.UPRIGHT
+                }
+                // A phone held/tilted before being pocketed is not a completed
+                // bow. Discard that unconfirmed candidate and acquire the new
+                // stable frame rather than requiring a manual restart.
+                completedCycles == 0 && distance > 45.0 && timestampMs - candidateSince >= 2_000 -> acquireReference(direction)
+                bow?.angle(direction)?.let { it <= 3.0 } == true -> Posture.BOWED
+                else -> null
+            }
+            Stage.PROSTRATE -> when {
+                prostrating -> {
+                    firstProstration = direction
+                    stage = Stage.SIT
+                    Posture.PROSTRATING
+                }
+                returned -> Posture.UPRIGHT
+                else -> null
+            }
+            Stage.SIT -> when {
+                seated -> {
+                    if (seatedReference == null) seatedReference = direction
+                    stage = Stage.SECOND_PROSTRATION
+                    Posture.BETWEEN_PROSTRATIONS
+                }
+                firstProstration?.angle(direction)?.let { it <= 12.0 } == true -> Posture.PROSTRATING
+                else -> null
+            }
+            Stage.SECOND_PROSTRATION -> when {
+                prostrating && firstProstration?.angle(direction)?.let { it <= 20.0 } == true -> {
+                    completedCycles++
+                    stage = Stage.NEXT_CYCLE
+                    Posture.PROSTRATING
+                }
+                seated -> Posture.BETWEEN_PROSTRATIONS
+                else -> null
+            }
+            Stage.NEXT_CYCLE -> when {
+                distance <= 6.0 -> {
+                    upright = direction
+                    refineUprightOnce = true
+                    bow = null
+                    firstProstration = null
+                    stage = Stage.BOW
+                    Posture.UPRIGHT
+                }
+                seated -> Posture.SEATED_AFTER_CYCLE
+                firstProstration?.angle(direction)?.let { it <= 20.0 } == true -> Posture.PROSTRATING
+                else -> null
+            }
+        }
+    }
+
+    private fun acquireReference(direction: Vector): Posture {
+        upright = direction
+        bow = null
+        firstProstration = null
+        seatedReference = null
+        hasOrderedBow = false
+        orderedCycleStartedAt = 0
+        refineUprightOnce = true
+        stage = Stage.BOW
+        return Posture.UPRIGHT
+    }
+}

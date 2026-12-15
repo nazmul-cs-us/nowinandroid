@@ -141,6 +141,7 @@ object ActivityTracker {
 
     // Prayer detection announcement state
     private var wasPrayerConfirmed = false
+    private var salahDetectionNotifier: SalahDetectionNotifier? = null
     private var lastPrayerAnnouncementTime = 0L
     private const val PRAYER_ANNOUNCEMENT_COOLDOWN_MS = 60_000L
 
@@ -285,6 +286,7 @@ object ActivityTracker {
     fun initialize(context: Context, startDetectionNow: Boolean = true) {
         try {
             this.context = context.applicationContext
+            if (salahDetectionNotifier == null) salahDetectionNotifier = SalahDetectionNotifier(context)
 
             // Only create service instance once
             if (activityDetectionService == null) {
@@ -381,6 +383,8 @@ object ActivityTracker {
                     ) {
                         // Update activity display with current posture and rak'ah count
                         val confirmed = prayerState == com.starception.submission.ml.SalahSequenceValidator.PrayerState.CONFIRMED
+                        salahDetectionNotifier?.onState(prayerState, rakahCount,
+                            experimental = activityDetectionService?.isSalahModelExperimental() == true)
                         if (confirmed) {
                             val rakahText = if (rakahCount > 0) " - Rak'ah $rakahCount" else ""
                             val label = if (activityDetectionService?.isSalahModelExperimental() == true) "Experimental prayer detection" else "Praying"
@@ -751,6 +755,7 @@ object ActivityTracker {
         releaseResources: Boolean = false,
         preserveDrivingSession: Boolean = false,
     ) {
+        salahDetectionNotifier?.resetEpisode()
         if (!preserveDrivingSession) {
             googleDrivingConfirmed = false
             persistGoogleDrivingConfirmation(false)
@@ -834,6 +839,7 @@ object ActivityTracker {
     fun refreshSalahExperimentOptions() {
         activityDetectionService?.refreshSalahExperimentOptions()
         val service = activityDetectionService
+        if (service?.isSalahDetectionEnabled() != true) salahDetectionNotifier?.resetEpisode()
         if (service?.isSalahDetectionEnabled() == true && !service.isRunning()) startDetection()
     }
 

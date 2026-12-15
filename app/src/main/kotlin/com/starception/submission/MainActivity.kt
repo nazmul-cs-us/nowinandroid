@@ -215,6 +215,7 @@ class MainActivity : FragmentActivity() {
         // deepLinkCourseId already shows what that plumbing costs.
         WidgetNavigationBus.consume(intent)?.let(WidgetNavigationBus::request)
         com.starception.submission.voice.assistant.AssistantEntryBus.accept(intent)
+        com.starception.submission.util.PrayerDetectionReviewBus.accept(intent)
 
         // GOOGLE SAMPLE LIVE UPDATE - Initialize for prayer notifications
         if (Build.VERSION.SDK_INT >= 35) { // Android 16+ (BAKLAVA = 35)
@@ -339,6 +340,7 @@ class MainActivity : FragmentActivity() {
                             familyClient = familyClient,
                         )
                         WidgetDiscoveryPrompt()
+                        com.starception.submission.feature.prayertimes.DetectedPrayerReviewHost()
                     }
                 }
                 }
@@ -560,6 +562,7 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         WidgetNavigationBus.consume(intent)?.let(WidgetNavigationBus::request)
         com.starception.submission.voice.assistant.AssistantEntryBus.accept(intent)
+        com.starception.submission.util.PrayerDetectionReviewBus.accept(intent)
     }
 
     /**

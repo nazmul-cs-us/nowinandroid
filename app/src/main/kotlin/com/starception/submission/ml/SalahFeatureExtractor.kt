@@ -42,6 +42,32 @@ object SalahFeatureExtractor {
 
     const val FEATURES_PER_WINDOW = 30
     const val SEQUENCE_LENGTH = 20
+    const val CIRCULAR_CANDIDATE_CONTRACT_VERSION = 3
+
+    /**
+     * Explicit opt-in only: bundled v2/v4 models still receive extractFeatures().
+     * Contract 3 encodes pitch/roll as mean sine/cosine at 16..19, not discontinuous
+     * degree values/variances, and uses minimal circular ranges at 24..25.
+     */
+    fun extractCircularCandidateFeatures(sample: SalahDataSample): FloatArray {
+        val result = extractFeatures(sample)
+        fun stats(axis: FloatArray) = com.starception.submission.prayer.motion.CircularAngleStatistics.calculate(
+            DoubleArray(axis.size) { Math.toDegrees(atan2(axis[it].toDouble(), sample.accelZ[it].toDouble())) },
+        )
+        val pitch = stats(sample.accelY)
+        val roll = stats(sample.accelX)
+        fun component(axis: FloatArray, sine: Boolean): Float = axis.indices.map {
+            val angle = atan2(axis[it].toDouble(), sample.accelZ[it].toDouble())
+            if (sine) kotlin.math.sin(angle) else kotlin.math.cos(angle)
+        }.average().toFloat()
+        result[16] = component(sample.accelY, true)
+        result[17] = component(sample.accelY, false)
+        result[18] = component(sample.accelX, true)
+        result[19] = component(sample.accelX, false)
+        result[24] = pitch.rangeDegrees.toFloat()
+        result[25] = roll.rangeDegrees.toFloat()
+        return result
+    }
 
     fun extractFeatures(sample: SalahDataSample): FloatArray {
         val ax = sample.accelX

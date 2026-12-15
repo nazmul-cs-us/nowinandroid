@@ -104,6 +104,39 @@ class AutomaticSalahRecognitionTest {
         assertEquals(.95f, session.results.last().confidence)
     }
 
+    @Test fun anUnreliableModelCannotConfirmExperimentalPrayerWithoutAnOrderedMotionCycle() {
+        val session = Session(enabled = true)
+        for (posture in listOf(SalahPosture.QIYAM, SalahPosture.RUKU, SalahPosture.QIYAM_RISING,
+            SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD, SalahPosture.JALSA, SalahPosture.SUJUD)) {
+            // The model claims a full prayer, but the phone has not moved.
+            session.hold(0f, 0f, 9.8f, model = posture)
+        }
+        assertFalse(session.confirmed())
+        assertEquals(0, session.detector.completedRakahs)
+    }
+
+    @Test fun experimentalConfirmationWaitsForBothProstrationsAndTheInterveningSit() {
+        val session = Session()
+        session.hold(-4.4f, -8.7f, .45f)
+        session.hold(-3.25f, -9.21f, -.41f)
+        session.hold(-4.26f, -8.77f, .46f)
+        session.hold(.02f, -9.77f, -.57f)
+        session.hold(-7.7f, -2.24f, -5.51f)
+        assertFalse(session.confirmed())
+        session.hold(.82f, -9.7f, -.96f)
+        assertTrue(session.confirmed())
+        assertEquals(1, session.detector.completedRakahs)
+    }
+
+    @Test fun puttingThePhoneDownEndsTheSessionInsteadOfRecalibratingTheDeskAsPrayer() {
+        val session = Session()
+        session.cycle()
+        assertEquals(1, session.detector.completedRakahs)
+        repeat(10) { session.hold(0f, 0f, 9.8f) }
+        assertEquals(0, session.detector.completedRakahs)
+        assertTrue(session.results.any { it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED && it.validation.rakahCount == 1 })
+    }
+
     @Test fun invalidSensorWindowsCannotAdvanceAPrayerEvenIfTheModelSuppliesAPosture() {
         val session = Session()
         session.cycle()
@@ -146,11 +179,12 @@ class AutomaticSalahRecognitionTest {
             val sample = SalahDataSample(1000L + index * 100, "no-model-prediction", SalahPosture.NOT_PRAYING,
                 FloatArray(5), FloatArray(5), FloatArray(5) { 9.8f },
                 FloatArray(5), FloatArray(5), FloatArray(5), 0f, 0f, 9.8f, 0f)
-            assertNull(detector.process(sample, null, null))
+            val result = detector.process(sample, null, null)
+            assertNotEquals(SalahSequenceValidator.PrayerState.CONFIRMED, result?.validation?.prayerState)
+            assertNull(result?.confidence)
             val before = detector.diagnosticSummary()
             repeat(3) { assertEquals(before, detector.diagnosticSummary()) }
-            assertTrue(before.contains("tracking=false"))
-            assertTrue(before.contains("stage=START"))
+            assertTrue(before.contains("relative_stage="))
             assertEquals(0, detector.completedRakahs)
         }
         val session = Session()

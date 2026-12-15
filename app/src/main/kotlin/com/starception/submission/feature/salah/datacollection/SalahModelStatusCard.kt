@@ -31,7 +31,7 @@ internal fun SalahModelStatusCard(status: SalahModelStatus?, compact: Boolean = 
     status ?: return
     var expanded by rememberSaveable(status.version) { mutableStateOf(false) }
     val title = "${if (status.experimental) "Experimental model" else "Salah model"} v${status.version}"
-    val summary = if (status.experimental) "Testing only · predictions and counts may be wrong"
+    val summary = if (status.experimental) "Relative-motion estimates · live verification pending"
         else "${status.labels} posture classes"
     if (compact) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -55,6 +55,8 @@ internal fun SalahModelStatusCard(status: SalahModelStatus?, compact: Boolean = 
             HorizontalDivider()
             Text("${status.labels} posture classes", style = MaterialTheme.typography.bodySmall)
             Text("Feature contract v${status.featureContractVersion}", style = MaterialTheme.typography.labelSmall)
+            if (status.experimental) Text("Counts require a complete ordered motion cycle. Model output is diagnostic only; estimates can still be wrong.",
+                style = MaterialTheme.typography.bodySmall)
             status.localTestAccuracy?.let { Text("Measured local test accuracy: ${(it * 100).roundToInt()}% · " +
                 if (it <= .90) "Below the >90% target" else "Classification score only—not a rak'ah guarantee",
                 style = MaterialTheme.typography.bodySmall) }

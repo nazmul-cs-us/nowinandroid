@@ -32,23 +32,26 @@ object PrayerTracker {
     private const val TAG = "PrayerTracker"
     private const val PREFS_NAME = "prayer_tracker_prefs"
     private const val KEY_PRAYED_PRAYERS_PREFIX = "prayed_prayers_"
+    private const val KEY_DETECTION_COMPLETION_PREFIX = "detected_confirmation_"
 
     private lateinit var prefs: SharedPreferences
     private var observedDate: String? = null
     private val _prayedPrayersToday = MutableStateFlow<Set<String>>(emptySet())
     val prayedPrayersToday: StateFlow<Set<String>> = _prayedPrayersToday.asStateFlow()
+    private val _detectedCompletionsToday = MutableStateFlow<Map<String, DetectedPrayerCompletion>>(emptyMap())
+    val detectedCompletionsToday: StateFlow<Map<String, DetectedPrayerCompletion>> = _detectedCompletionsToday.asStateFlow()
 
     /**
      * Initialize the tracker with application context
      */
-    fun initialize(context: Context) {
+    @Synchronized fun initialize(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         refreshToday()
         Log.d(TAG, "PrayerTracker initialized")
     }
 
     /** Refreshes the reactive snapshot, including across a midnight date change. */
-    fun refreshToday() {
+    @Synchronized fun refreshToday() {
         if (!::prefs.isInitialized) return
         val today = todayKey()
         val current = getPrayedPrayersForDate(today).toSet()
@@ -56,12 +59,16 @@ object PrayerTracker {
             observedDate = today
             _prayedPrayersToday.value = current
         }
+        val origins = DetectedPrayerSessions.DAILY_PRAYERS.filter { it in current }.mapNotNull { prayer ->
+            DetectedPrayerCompletion.parse(prefs.getString(detectionKey(today, prayer), null))?.let { prayer to it }
+        }.toMap()
+        if (_detectedCompletionsToday.value != origins) _detectedCompletionsToday.value = origins
     }
 
     /**
      * Mark a prayer as prayed for today
      */
-    fun markPrayerAsPrayed(prayerName: String) {
+    @Synchronized fun markPrayerAsPrayed(prayerName: String) {
         if (!::prefs.isInitialized) {
             Log.e(TAG, "PrayerTracker not initialized!")
             return
@@ -72,6 +79,7 @@ object PrayerTracker {
 
         // Get existing prayed prayers for today
         val prayedPrayers = getPrayedPrayersForDate(today).toMutableSet()
+        if (prayerName in prayedPrayers) { refreshToday(); return }
 
         // Add the new prayer
         prayedPrayers.add(prayerName)
@@ -79,9 +87,11 @@ object PrayerTracker {
         // Save back to preferences
         prefs.edit()
             .putStringSet(key, prayedPrayers)
+            .remove(detectionKey(today, prayerName))
             .apply()
         observedDate = today
         _prayedPrayersToday.value = prayedPrayers.toSet()
+        refreshToday()
 
         Log.i(TAG, "✅ Marked $prayerName as prayed for $today. Total prayed: ${prayedPrayers.size}")
     }
@@ -89,7 +99,7 @@ object PrayerTracker {
     /**
      * Unmark a prayer as prayed for today (toggle off)
      */
-    fun unmarkPrayerAsPrayed(prayerName: String) {
+    @Synchronized fun unmarkPrayerAsPrayed(prayerName: String) {
         if (!::prefs.isInitialized) {
             Log.e(TAG, "PrayerTracker not initialized!")
             return
@@ -107,9 +117,11 @@ object PrayerTracker {
         // Save back to preferences
         prefs.edit()
             .putStringSet(key, prayedPrayers)
+            .remove(detectionKey(today, prayerName))
             .apply()
         observedDate = today
         _prayedPrayersToday.value = prayedPrayers.toSet()
+        refreshToday()
 
         Log.i(TAG, "❌ Unmarked $prayerName as prayed for $today. Total prayed: ${prayedPrayers.size}")
     }
@@ -117,7 +129,7 @@ object PrayerTracker {
     /**
      * Toggle prayer status for today (mark if not marked, unmark if marked)
      */
-    fun togglePrayerStatus(prayerName: String) {
+    @Synchronized fun togglePrayerStatus(prayerName: String) {
         if (isPrayerMarkedToday(prayerName)) {
             unmarkPrayerAsPrayed(prayerName)
         } else {
@@ -143,6 +155,24 @@ object PrayerTracker {
         return _prayedPrayersToday.value
     }
 
+    @Synchronized fun getPrayedPrayers(date: LocalDate): Set<String> = getPrayedPrayersForDate(date.toString()).toSet()
+
+    @Synchronized internal fun markDetectedPrayerAsPrayed(
+        prayerName: String,
+        date: LocalDate,
+        completion: DetectedPrayerCompletion,
+    ): DetectedPrayerConfirmationResult {
+        if (!::prefs.isInitialized || prayerName !in DetectedPrayerSessions.DAILY_PRAYERS) return DetectedPrayerConfirmationResult.INVALID
+        val day = date.toString()
+        val existing = getPrayedPrayersForDate(day)
+        if (prayerName in existing) return DetectedPrayerConfirmationResult.ALREADY_MARKED
+        val saved = prefs.edit().putStringSet("$KEY_PRAYED_PRAYERS_PREFIX$day", existing + prayerName)
+            .putString(detectionKey(day, prayerName), completion.toJson()).commit()
+        if (!saved) return DetectedPrayerConfirmationResult.FAILED
+        refreshToday()
+        return DetectedPrayerConfirmationResult.MARKED
+    }
+
     /**
      * Get all prayers marked as prayed for a specific date
      */
@@ -166,26 +196,32 @@ object PrayerTracker {
     /**
      * Clear all prayed prayers for today (useful for testing)
      */
-    fun clearToday() {
+    @Synchronized fun clearToday() {
         if (!::prefs.isInitialized) {
             return
         }
 
         val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
         val key = "$KEY_PRAYED_PRAYERS_PREFIX$today"
-        prefs.edit().remove(key).apply()
+        prefs.edit().also { editor ->
+            editor.remove(key)
+            DetectedPrayerSessions.DAILY_PRAYERS.forEach { editor.remove(detectionKey(today, it)) }
+        }.apply()
         observedDate = today
         _prayedPrayersToday.value = emptySet()
+        _detectedCompletionsToday.value = emptyMap()
         Log.d(TAG, "Cleared prayed prayers for $today")
     }
 
     private fun todayKey(): String =
         LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
 
+    private fun detectionKey(day: String, prayerName: String) = "$KEY_DETECTION_COMPLETION_PREFIX${day}_$prayerName"
+
     /**
      * Clean up old prayer records (older than 7 days)
      */
-    fun cleanupOldRecords() {
+    @Synchronized fun cleanupOldRecords() {
         if (!::prefs.isInitialized) {
             return
         }
@@ -193,8 +229,9 @@ object PrayerTracker {
         val sevenDaysAgo = LocalDate.now().minusDays(7).format(DateTimeFormatter.ISO_LOCAL_DATE)
         val allKeys = prefs.all.keys
         val keysToRemove = allKeys.filter { key ->
-            key.startsWith(KEY_PRAYED_PRAYERS_PREFIX) &&
-                key.removePrefix(KEY_PRAYED_PRAYERS_PREFIX) < sevenDaysAgo
+            (key.startsWith(KEY_PRAYED_PRAYERS_PREFIX) && key.removePrefix(KEY_PRAYED_PRAYERS_PREFIX) < sevenDaysAgo) ||
+                (key.startsWith(KEY_DETECTION_COMPLETION_PREFIX) &&
+                    key.removePrefix(KEY_DETECTION_COMPLETION_PREFIX).take(10) < sevenDaysAgo)
         }
 
         if (keysToRemove.isNotEmpty()) {

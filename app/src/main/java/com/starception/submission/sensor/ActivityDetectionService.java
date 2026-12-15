@@ -211,7 +211,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     private SalahPosture currentSalahPosture = null;
     private float currentSalahConfidence = 0f;
     private boolean isPrayerActive = false;
-    private long lastSalahInferenceTime = 0;
+    private long lastSalahPostureLogTimeMs = 0;
 
     // File-based salah detection logging (for testing with phone in pocket)
     private BufferedWriter salahLogWriter = null;
@@ -2030,7 +2030,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         }
         currentSalahPosture = null;
         currentSalahConfidence = 0f;
-        lastSalahInferenceTime = 0L;
+        lastSalahPostureLogTimeMs = 0L;
     }
 
     /** Process only fresh, hardware-timestamped, paired ~100ms windows. */
@@ -2133,10 +2133,11 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             // Override activity type to PRAYING when prayer is confirmed
             if (validation.getPrayerState() == SalahSequenceValidator.PrayerState.CONFIRMED ||
                 validation.getPrayerState() == SalahSequenceValidator.PrayerState.DETECTING) {
-                isPrayerActive = true;
-
                 // Only change activity type if confirmed (not just detecting)
                 if (validation.getPrayerState() == SalahSequenceValidator.PrayerState.CONFIRMED) {
+                    // A candidate bow must not freeze ordinary activity tracking
+                    // or claim an active prayer before a complete cycle is seen.
+                    isPrayerActive = true;
                     // Enable DND when prayer is confirmed
                     enablePrayerDnd();
 
@@ -2162,34 +2163,19 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             }
 
             // Log significant posture changes
-            if (now - lastSalahInferenceTime > 500) { // Throttle logging to every 500ms
+            if (now - lastSalahPostureLogTimeMs > 500) { // Throttle logging to every 500ms
                 Log.d(TAG, "🕌 Posture: " + confirmed.getDisplayName() +
                     " (" + (recognition.getConfidence() == null ? "motion pattern" : String.format("%.0f%%", confidence * 100)) + ")" +
                         " | Prayer: " + validation.getPrayerState() +
                         " | Rak'ah: " + validation.getRakahCount());
-                lastSalahInferenceTime = now;
+                lastSalahPostureLogTimeMs = now;
             }
         }
 
-        // Check if prayer ended (was active, now not getting valid detections for a while)
-        if (isPrayerActive && currentSalahPosture != null) {
-            // If no confirmed posture in last 10 seconds, prayer likely ended
-            if (now - lastSalahInferenceTime > 10000 && lastSalahInferenceTime > 0) {
-                isPrayerActive = false;
-                // Disable DND when prayer ends
-                disablePrayerDnd();
-                salahSequenceValidator.completePrayer();
-                String summary = salahSequenceValidator.getSessionSummary();
-                Log.i(TAG, "🕌 Prayer ended. " + summary);
-                writeSalahLogEvent("PRAYER ENDED. " + summary);
-                closeSalahLogFile(); // Close log file when prayer ends
-                salahSequenceValidator.reset();
-                automaticSalahRecognition.reset();
-                salahDetectionEngine.reset();
-                currentSalahPosture = null;
-                currentSalahConfidence = 0f;
-            }
-        }
+        // AutomaticSalahRecognition owns session completion using sensor time.
+        // Do not run a second wall-clock timeout using lastSalahPostureLogTimeMs:
+        // that field is a throttled log timestamp, and its model-only summary can
+        // discard an active motion count before the real completion result arrives.
     }
 
     private float mean(float[] arr) {

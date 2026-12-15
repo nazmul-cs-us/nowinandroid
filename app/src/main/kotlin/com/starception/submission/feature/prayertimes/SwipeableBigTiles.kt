@@ -1622,7 +1622,8 @@ internal fun SwipeableBigTiles(
     }
     val (_, totalPrayers) = getPrayerProgress()
     val prayedCount = getPrayed().coerceIn(0, totalPrayers)
-    val prayerRecap = remember(prayedPrayers, currentTime, prayerTimes) {
+    val detectedCompletions by com.starception.submission.util.PrayerTracker.detectedCompletionsToday.collectAsState()
+    val prayerRecap = remember(prayedPrayers, currentTime, prayerTimes, detectedCompletions) {
         val prayerStartTimes = prayerTimes?.let { times ->
             mapOf(
                 "Fajr" to times.fajr,
@@ -1643,6 +1644,7 @@ internal fun SwipeableBigTiles(
                 name = name,
                 initial = initial,
                 isPrayed = name in prayedPrayers,
+                detectionMethod = detectedCompletions[name]?.method,
                 isAvailable = prayerStartTimes[name]?.let { prayerTime ->
                     !currentTime.isBefore(prayerTime)
                 } ?: false,
@@ -2314,7 +2316,8 @@ internal fun SwipeableBigTiles(
                                 (pagerState.currentPage - page) +
                                     pagerState.currentPageOffsetFraction
                             },
-                            prayerRecap = prayerRecap,
+                             prayerRecap = prayerRecap,
+                             detectedPrayerContent = { DetectedPrayerStatusSummary(onArtwork = true) },
                             onPrayerToggle = { prayerName ->
                                 prayerRecap.firstOrNull { it.name == prayerName }?.let { prayer ->
                                     if (prayer.isAvailable || prayer.isPrayed) {
@@ -3076,6 +3079,7 @@ internal data class PrayerRecapIndicator(
     val initial: String,
     val isPrayed: Boolean,
     val isAvailable: Boolean,
+    val detectionMethod: com.starception.submission.util.PrayerDetectionMethod? = null,
 )
 
 /**
@@ -3418,6 +3422,7 @@ internal fun InsightPreviewCard(
     footerText: String? = null,
     timelineProgress: Float? = null,
     prayerRecap: List<PrayerRecapIndicator> = emptyList(),
+    detectedPrayerContent: (@Composable () -> Unit)? = null,
     onPrayerToggle: ((String) -> Unit)? = null,
     undoPrayerName: String? = null,
     onPrayerUndo: (() -> Unit)? = null,
@@ -3444,6 +3449,7 @@ internal fun InsightPreviewCard(
     // card's long-press detector flashes before the scroll takes control.
     disableCardGesturesWhenExpanded: Boolean = false,
 ) {
+    val detectionLabelContext = LocalContext.current
     val editorialExpanded = isExpanded && useEditorialExpandedLayout
     val engravedHomeHeader = isExpanded && fluidFullBleed
     val homeNavigationHidden by com.starception.submission.ui.InsightImmersiveBus.immersive
@@ -4479,6 +4485,10 @@ internal fun InsightPreviewCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         prayerRecap.forEach { prayer ->
+                            val detectionOrigin = if (prayer.isPrayed) prayer.detectionMethod?.let { method ->
+                                detectionLabelContext.getString(if (method == com.starception.submission.util.PrayerDetectionMethod.MOTION_PATTERN)
+                                    R.string.detected_prayer_provenance_motion else R.string.detected_prayer_provenance_ai)
+                            } else null
                             Box(
                                 modifier = Modifier
                                     // Each item is exactly the circle's width; the Row's
@@ -4494,7 +4504,7 @@ internal fun InsightPreviewCard(
                                     .semantics {
                                         contentDescription = when {
                                             prayer.isPrayed ->
-                                                "${prayer.name} completed. Tap to unmark"
+                                                "${prayer.name} completed. ${detectionOrigin?.let { "$it. " }.orEmpty()}Tap to unmark"
                                             prayer.isAvailable ->
                                                 "${prayer.name} not completed. Tap to mark"
                                             else ->
@@ -4561,7 +4571,9 @@ internal fun InsightPreviewCard(
                                         )
                                     }
                                     Text(
-                                        text = prayer.name,
+                                        text = if (detectionOrigin != null) prayer.name + " · " + detectionLabelContext.getString(
+                                            if (prayer.detectionMethod == com.starception.submission.util.PrayerDetectionMethod.MOTION_PATTERN)
+                                                R.string.detected_prayer_badge_auto else R.string.detected_prayer_badge_ai) else prayer.name,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = (8.5f - (1.5f * compactProgress)).sp,
                                             lineHeight = (9.5f - compactProgress).sp,
@@ -4586,6 +4598,8 @@ internal fun InsightPreviewCard(
                         }
                     }
                 }
+
+                if (isExpanded) detectedPrayerContent?.invoke()
 
                 title.takeIf { it.isNotBlank() }?.let { text ->
                     Text(

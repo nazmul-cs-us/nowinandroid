@@ -36,7 +36,7 @@ class SalahExperimentalModelTest {
         assertFalse(status.allowsAutomaticEffects)
         compose.setContent { MaterialTheme { SalahModelStatusCard(status) } }
         compose.onNodeWithText("Experimental model v3").assertIsDisplayed()
-        compose.onNodeWithText("Testing only · predictions and counts may be wrong").assertIsDisplayed()
+        compose.onNodeWithText("Relative-motion estimates · live verification pending").assertIsDisplayed()
         compose.onNodeWithText("Feature contract v2").assertDoesNotExist()
         compose.onNodeWithText("Experimental model v3").performClick()
         compose.onNodeWithText("Feature contract v2").assertIsDisplayed()
@@ -61,7 +61,8 @@ class SalahExperimentalModelTest {
         assertFalse(status.allowsAutomaticEffects)
         compose.setContent { MaterialTheme { SalahModelStatusCard(status) } }
         compose.onNodeWithText("Experimental model v4").performClick()
-        compose.onNodeWithText("Testing only · predictions and counts may be wrong").assertIsDisplayed()
+        compose.onNodeWithText("Relative-motion estimates · live verification pending").assertIsDisplayed()
+        compose.onNodeWithText("Counts require a complete ordered motion cycle. Model output is diagnostic only; estimates can still be wrong.").assertIsDisplayed()
         compose.onNodeWithText("Measured local test accuracy: 24% · Below the >90% target").assertIsDisplayed()
         val options = com.starception.submission.ml.SalahExperimentalSettings.read(
             ApplicationProvider.getApplicationContext<Application>())
