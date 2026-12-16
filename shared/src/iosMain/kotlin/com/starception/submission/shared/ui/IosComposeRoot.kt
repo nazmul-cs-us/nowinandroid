@@ -63,7 +63,6 @@ import com.starception.submission.shared.assets.iosCloudAssets
 import com.starception.submission.shared.location.DeviceLocation
 import com.starception.submission.shared.location.LocationProvider
 import com.starception.submission.shared.notifications.IosPrayerSchedulePublisher
-import com.starception.submission.shared.salah.SalahProgress
 import com.starception.submission.shared.salah.SalahTracker
 import com.starception.submission.shared.settings.LastLocationStore
 import com.starception.submission.shared.settings.UserAppearanceSettings
@@ -961,10 +960,14 @@ private fun createPrayerTimesViewController(
         }
         // Prayer times belong to the resolved location, not necessarily the device's
         // current timezone (for example, when viewing a cached location while travelling).
-        val localNow = now.toLocalDateTime(timeZoneForOffset(place.timeZoneOffset))
+        val prayerTimeZone = timeZoneForOffset(place.timeZoneOffset)
+        val localNow = now.toLocalDateTime(prayerTimeZone)
         val today = localNow.date
 
-        var completed by remember(today) { mutableStateOf(tracker.completed(today)) }
+        var salahProgress by remember(today) { mutableStateOf(tracker.progress(today)) }
+        DetectedPrayerReviewHost(tracker, today, prayerTimeZone) {
+            salahProgress = tracker.progress(today)
+        }
 
         // Keyed, not recomputed on every recomposition. The calculator is not cheap
         // and logs several thousand lines per run, all synchronously on the main
@@ -1120,8 +1123,12 @@ private fun createPrayerTimesViewController(
                         homeCountryName = country?.countryName.orEmpty(),
                         homeCountryCode = place.countryCode,
                         day = day,
-                        salah = SalahProgress.from(completed),
-                        onTogglePrayer = { completed = tracker.toggle(today, it) },
+                        salah = salahProgress,
+                        onTogglePrayer = {
+                            tracker.toggle(today, it)
+                            salahProgress = tracker.progress(today)
+                        },
+                        prayerTimeZone = prayerTimeZone,
                         offsets = prayerSettings.timeOffsets,
                         onAdjustPrayer = { prayer, delta ->
                             prayerSettings = settingsStore.adjust(

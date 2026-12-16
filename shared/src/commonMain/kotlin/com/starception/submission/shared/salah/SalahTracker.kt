@@ -32,24 +32,39 @@ val FARD_PRAYERS = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
  */
 class SalahTracker(private val store: KeyValueStore = platformKeyValueStore()) {
 
-    fun completed(date: LocalDate): Set<String> =
-        store.getString(keyFor(date))
-            ?.split(SEPARATOR)
-            ?.filter { it.isNotBlank() }
-            ?.toSet()
-            .orEmpty()
+    fun completed(date: LocalDate): Set<String> = entries(date).keys
+
+    internal fun progress(date: LocalDate): SalahProgress {
+        val entries = entries(date)
+        return SalahProgress.from(entries.keys).copy(detectionSources = entries.mapNotNull { (prayer, origin) ->
+            PrayerDetectionSource.entries.firstOrNull { it.name == origin }?.let { prayer to it.label }
+        }.toMap())
+    }
 
     /** Marks [prayer] prayed, or unmarks it if it already was. */
     fun toggle(date: LocalDate, prayer: String): Set<String> {
-        val current = completed(date)
-        val updated = if (prayer in current) current - prayer else current + prayer
-        // Written in the canonical prayer order rather than set order, so the
-        // stored value is stable and readable when inspected by hand.
-        store.putString(
-            keyFor(date),
-            FARD_PRAYERS.filter { it in updated }.joinToString(SEPARATOR),
-        )
-        return updated
+        val current = entries(date).toMutableMap()
+        if (prayer !in FARD_PRAYERS) return current.keys
+        if (prayer in current) current.remove(prayer) else current[prayer] = ""
+        save(date, current)
+        return current.keys
+    }
+
+    internal fun markDetected(date: LocalDate, prayer: String, source: PrayerDetectionSource) {
+        val current = entries(date)
+        if (prayer in FARD_PRAYERS && prayer !in current) save(date, current + (prayer to source.name))
+    }
+
+    private fun entries(date: LocalDate): Map<String, String> =
+        store.getString(keyFor(date)).orEmpty().split(SEPARATOR).mapNotNull { entry ->
+            val prayer = entry.substringBefore(':')
+            if (prayer in FARD_PRAYERS) prayer to entry.substringAfter(':', "") else null
+        }.toMap()
+
+    private fun save(date: LocalDate, entries: Map<String, String>) {
+        store.putString(keyFor(date), FARD_PRAYERS.mapNotNull { prayer ->
+            entries[prayer]?.let { source -> if (source.isEmpty()) prayer else "$prayer:$source" }
+        }.joinToString(SEPARATOR))
     }
 
     private fun keyFor(date: LocalDate) = "$KEY_PREFIX$date"
@@ -70,6 +85,7 @@ class SalahTracker(private val store: KeyValueStore = platformKeyValueStore()) {
 data class SalahProgress(
     val completed: Set<String>,
     val nextUnprayed: String?,
+    val detectionSources: Map<String, String> = emptyMap(),
 ) {
     val completedCount: Int get() = completed.size
     val remainingCount: Int get() = FARD_PRAYERS.size - completed.size

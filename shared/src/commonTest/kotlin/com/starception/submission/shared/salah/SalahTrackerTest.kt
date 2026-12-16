@@ -59,6 +59,25 @@ class SalahTrackerTest {
     }
 
     @Test
+    fun detectedCompletionPreservesExistingMarksAndClearsSourceWhenUnmarked() {
+        val store = InMemoryKeyValueStore()
+        val tracker = SalahTracker(store)
+        tracker.toggle(today, "Fajr")
+        tracker.markDetected(today, "Fajr", PrayerDetectionSource.AI_MODEL)
+        tracker.markDetected(today, "Asr", PrayerDetectionSource.MOTION_PATTERN)
+        tracker.markDetected(today, "Asr", PrayerDetectionSource.AI_MODEL)
+
+        val restored = SalahTracker(store)
+        assertEquals(setOf("Fajr", "Asr"), restored.completed(today))
+        assertEquals(mapOf("Asr" to "Motion pattern"), restored.progress(today).detectionSources)
+
+        restored.toggle(today, "Asr")
+        restored.toggle(today, "Asr")
+        assertTrue(restored.progress(today).detectionSources.isEmpty())
+        assertTrue(restored.completed(tomorrow).isEmpty())
+    }
+
+    @Test
     fun nextUnprayedIsByOrderNotByTime() {
         // Someone who prayed Dhuhr and Asr but never marked Fajr should still be
         // prompted about Fajr, not skipped past it.

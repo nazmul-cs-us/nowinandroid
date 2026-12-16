@@ -1,5 +1,6 @@
 package com.starception.submission.shared.ml
 
+import com.starception.submission.shared.salah.DetectedPrayerReviews
 import com.starception.submission.shared.storage.platformKeyValueStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,7 @@ internal object ForegroundSalahMonitoring {
             val classifier = withContext(Dispatchers.Default) { runCatching { factory?.invoke() }.getOrNull() }
             if (!appActive || captureActive || continuedSessionActive || token != generation || !state.value.enabled) return@launch
             val recognition = AutomaticSalahRecognition()
+            var firstConfirmedAt: Long? = null
             val capture = SalahSensorRecorder(); recorder = capture
             lastInput.value = Clock.System.now().toEpochMilliseconds()
             val started = capture.start("foreground-monitor", onInterrupted = { reason ->
@@ -77,8 +79,18 @@ internal object ForegroundSalahMonitoring {
                     val update = Status(true, Mode.MONITORING, detected?.validation?.confirmedPosture,
                         detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED,
                         detected?.validation?.rakahCount ?: 0)
-                    scope.launch {
-                        if (token == generation && state.value.enabled && appActive && !captureActive) state.value = update
+                    if (update.praying && firstConfirmedAt == null) firstConfirmedAt = sample.timestamp
+                    val startedAt = firstConfirmedAt
+                    val source = detected?.reviewSource
+                    if (detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.COMPLETED) {
+                        firstConfirmedAt = null
+                    }
+                    scope.launch updateStatus@{
+                        if (token != generation || !state.value.enabled || !appActive || captureActive) return@updateStatus
+                        state.value = update
+                        if (source != null && startedAt != null) {
+                            DetectedPrayerReviews.add(startedAt, detected.validation.rakahCount, source)
+                        }
                     }
                 }
             }

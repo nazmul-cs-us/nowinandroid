@@ -53,14 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +109,7 @@ fun PrayerNowTile(
     onCompactContentHeightChange: (androidx.compose.ui.unit.Dp) -> Unit = {},
     expandedContent: (@Composable () -> Unit)? = null,
     backgroundPageOffset: () -> Float = { 0f },
+    showCompass: Boolean = true,
 ) {
     val readerInsets = WindowInsets.safeDrawing.asPaddingValues()
     val immersiveReader = fluidFullBleed && isExpanded
@@ -155,7 +152,9 @@ fun PrayerNowTile(
                 .fillMaxSize()
                 .clip(shape)
                 .then(
-                    if (onLongClick != null) {
+                    if (isExpanded && expandedContent != null) {
+                        Modifier
+                    } else if (onLongClick != null) {
                         Modifier.combinedClickable(
                             onClick = onClick,
                             onLongClick = onLongClick,
@@ -241,32 +240,7 @@ fun PrayerNowTile(
             ) {
                 TileLabel("Prayer now")
             }
-            CupertinoSurface(
-                onClick = onClick,
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.38f),
-                contentColor = Color.White,
-                modifier = Modifier.height(40.dp).testTag("prayerNowCompass"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 11.dp, end = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Compass",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.ChevronRight,
-                        contentDescription = "Open prayer compass",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            if (showCompass) PrayerNowCompassButton(onClick)
         }
 
         Column(
@@ -295,35 +269,7 @@ fun PrayerNowTile(
                     modifier = if (isExpanded) {
                         Modifier
                             .fillMaxWidth()
-                            // Match every ArtworkTile expanded stage: reclaim
-                            // 10dp from each metadata inset without moving the
-                            // footer alignment.
-                            .layout { measurable, constraints ->
-                                val bleed = 10.dp.roundToPx()
-                                val placeable = measurable.measure(
-                                    constraints.copy(
-                                        minWidth = 0,
-                                        maxWidth = (constraints.maxWidth + bleed * 2)
-                                            .coerceAtLeast(constraints.minWidth),
-                                    ),
-                                )
-                                layout(constraints.maxWidth, placeable.height) {
-                                    placeable.placeRelative(-bleed, 0)
-                                }
-                            }
                             .weight(1f)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        1f to Color.Black,
-                                        endY = 28.dp.toPx(),
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                            }
                     } else {
                         Modifier.fillMaxWidth()
                     },
@@ -331,6 +277,7 @@ fun PrayerNowTile(
                     content()
                 }
             }
+            if (isExpanded && expandedContent != null) return@Column
             Text(
                 text = headline,
                 modifier = Modifier.testTag("prayerNowHeadline"),
@@ -432,6 +379,36 @@ fun PrayerNowTile(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+internal fun PrayerNowCompassButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    CupertinoSurface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.38f),
+        contentColor = Color.White,
+        modifier = modifier.height(40.dp).testTag("prayerNowCompass"),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 11.dp, end = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Compass",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = "Open prayer compass",
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

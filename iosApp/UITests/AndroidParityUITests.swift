@@ -25,30 +25,26 @@ final class AndroidParityUITests: XCTestCase {
         add(image)
     }
 
-    func testExpandedPrayerNowAlignsItsHeaderAndFooter() {
+    func testExpandedPrayerNowShowsDisplayStylesAndAlignsHeaderActions() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--expand-insight=0"]
         app.launch()
-        let headline = app.descendants(matching: .any)["prayerNowHeadline"].firstMatch
-        XCTAssertTrue(headline.waitForExistence(timeout: 30), app.debugDescription)
-        let footer = app.descendants(matching: .any)["prayerNowFooter"].firstMatch
-        XCTAssertTrue(footer.waitForExistence(timeout: 10), app.debugDescription)
-        let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThanOrEqual(headline.frame.minX, window.minX + 23)
-        XCTAssertEqual(footer.frame.minX, headline.frame.minX, accuracy: 1)
-        XCTAssertLessThanOrEqual(footer.frame.maxY, window.maxY - 23)
-        let next = app.staticTexts["Next Prayer"].firstMatch
-        let forecast = app.staticTexts["Forecast"].firstMatch
-        if forecast.exists {
-            XCTAssertEqual(next.frame.minY, forecast.frame.minY, accuracy: 2)
-        }
+        let stage = app.descendants(matching: .any)["expandedPrayerCopy"].firstMatch
+        XCTAssertTrue(stage.waitForExistence(timeout: 30), app.debugDescription)
+        let style = app.buttons["Prayer display style"].firstMatch
+        XCTAssertTrue(style.exists, app.debugDescription)
+        style.tap()
+        XCTAssertTrue(app.staticTexts["Precision dial"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Minimal arc"].exists)
+        XCTAssertTrue(app.staticTexts["Countdown first"].exists)
+        app.buttons["Done"].tap()
         let compass = app.descendants(matching: .any)["prayerNowCompass"].firstMatch
         let close = app.buttons["Collapse insight"].firstMatch
         XCTAssertTrue(compass.exists && close.exists, app.debugDescription)
         XCTAssertEqual(compass.frame.midY, close.frame.midY, accuracy: 2)
         let image = XCTAttachment(screenshot: app.screenshot())
-        image.name = "Aligned Prayer now reader"
+        image.name = "Expanded Prayer Now clock"
         image.lifetime = .keepAlways
         add(image)
     }
@@ -74,10 +70,10 @@ final class AndroidParityUITests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(close.frame.minY, window.minY + 24)
                 XCTAssertLessThanOrEqual(close.frame.maxX, window.maxX)
                 if page == 0 {
-                    let footer = app.descendants(matching: .any)["prayerNowFooter"].firstMatch
-                    XCTAssertTrue(footer.waitForExistence(timeout: 10))
-                    XCTAssertLessThanOrEqual(footer.frame.width, 721)
-                    XCTAssertEqual(footer.frame.midX, window.midX, accuracy: 2)
+                    let clock = app.descendants(matching: .any)["expandedPrayerCopy"].firstMatch
+                    XCTAssertTrue(clock.waitForExistence(timeout: 10))
+                    XCTAssertLessThanOrEqual(clock.frame.width, 721)
+                    XCTAssertEqual(clock.frame.midX, window.midX, accuracy: 2)
                 } else if page == 2 {
                     let mushaf = app.descendants(matching: .any)["todayQuranMushaf"].firstMatch
                     XCTAssertTrue(mushaf.waitForExistence(timeout: 30), app.debugDescription)

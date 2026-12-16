@@ -428,6 +428,13 @@ targets:
         "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "NO"
 
 schemes:
+  iosApp:
+    build:
+      targets:
+        iosApp: all
+    test:
+      targets:
+        - iosAppUITests
   FamilyVideoPrivacyTests:
     build:
       targets:

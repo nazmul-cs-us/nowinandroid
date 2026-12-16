@@ -230,6 +230,7 @@ fun InsightPager(
     salah: SalahProgress,
     onTogglePrayer: (String) -> Unit,
     today: LocalDate,
+    prayerTimeZone: TimeZone = TimeZone.currentSystemDefault(),
     latitude: Double,
     longitude: Double,
     quranPlayer: QuranAudioPlayer,
@@ -791,19 +792,13 @@ fun InsightPager(
                             forceMoonForTesting = forceMoonForTesting,
                             forceSunForTesting = forceSunForTesting,
                             onClick = onOpenQibla,
+                            showCompass = !(immersiveHome && isExpanded),
                             onLongClick = onLongClick,
                             onCompactContentHeightChange = { measured ->
                                 compactHeightHints[0] = measured
-                                expandedHeightHints[0] = measured + 76.dp
+                                expandedHeightHints[0] = maxOf(measured + 76.dp, 420.dp)
                             },
-                             // Preserve the expanded layout's vertical balance after
-                             // removing the prayer-line artwork/text. The headline
-                             // and timeline remain in their established position.
-                             expandedContent = if (isExpanded) {
-                                 { Spacer(Modifier.fillMaxSize()) }
-                             } else {
-                                 null
-                             },
+                            expandedContent = if (isExpanded) ({ ExpandedPrayerNowStage(day) }) else null,
                         )
 
                         1 -> ArtworkTile(
@@ -839,25 +834,29 @@ fun InsightPager(
                                 compactHeightHints[1] = measured
                             },
                         ) {
-                            if (isExpanded) {
-                                ExpandedSalahHadith(
-                                    prayerName = day.currentPrayer ?: day.nextPrayer ?: salah.nextUnprayed,
-                                    date = today,
-                                    onOpenHadith = onOpenHadithSource,
-                                    modelRevision = downloadCompleted,
-                                    onPreferredHeightChange = { measured ->
-                                        stageHeightHints[1] = measured
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                SalahMarkers(
-                                    completed = salah.completed,
-                                    available = day.slots
-                                        .filter { it.hasStarted && it.name in FARD_PRAYERS }
-                                        .mapTo(mutableSetOf()) { it.name },
-                                    onToggle = onTogglePrayer,
-                                )
+                            Column(Modifier.fillMaxWidth()) {
+                                DetectedPrayerStatus(salah.detectionSources, today, prayerTimeZone)
+                                if (isExpanded) {
+                                    ExpandedSalahHadith(
+                                        prayerName = day.currentPrayer ?: day.nextPrayer ?: salah.nextUnprayed,
+                                        date = today,
+                                        onOpenHadith = onOpenHadithSource,
+                                        modelRevision = downloadCompleted,
+                                        onPreferredHeightChange = { measured ->
+                                            stageHeightHints[1] = measured
+                                        },
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    )
+                                } else {
+                                    SalahMarkers(
+                                        completed = salah.completed,
+                                        available = day.slots
+                                            .filter { it.hasStarted && it.name in FARD_PRAYERS }
+                                            .mapTo(mutableSetOf()) { it.name },
+                                        onToggle = onTogglePrayer,
+                                        detectionSources = salah.detectionSources,
+                                    )
+                                }
                             }
                         }
 
@@ -1195,11 +1194,22 @@ fun InsightPager(
             // Android's immersive reader keeps its close control on the artwork,
             // in the top-right control slot, instead of a separate heading row.
             if (immersiveHome && isExpanded) {
-                Box(Modifier.align(Alignment.TopEnd).padding(top = maxOf(24.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) + 12.dp,
-                    end = 12.dp + ((maxWidth - if (expandedLogicalPage == 0) 768.dp else 684.dp) / 2).coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
-                    AppActionSurround(onDarkArtwork = true, paired = false, modifier = Modifier.matchParentSize())
-                    AppActionButton(onClick = { onExpansionExtentChange(0f) }, showSurround = false) {
-                        Icon(Icons.Filled.Close, contentDescription = "Collapse insight", tint = Color.White, modifier = Modifier.size(20.dp))
+                val endInset = ((maxWidth - if (expandedLogicalPage == 0) 768.dp else 684.dp) / 2)
+                    .coerceAtLeast(0.dp)
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(
+                        top = maxOf(24.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()) + 12.dp,
+                        end = 12.dp + endInset,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (expandedLogicalPage == 0) PrayerNowCompassButton(onOpenQibla)
+                    Box(contentAlignment = Alignment.Center) {
+                        AppActionSurround(onDarkArtwork = true, paired = false, modifier = Modifier.matchParentSize())
+                        AppActionButton(onClick = { onExpansionExtentChange(0f) }, showSurround = false) {
+                            Icon(Icons.Filled.Close, contentDescription = "Collapse insight", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -3050,6 +3060,7 @@ internal fun SalahMarkers(
     available: Set<String>,
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
+    detectionSources: Map<String, String> = emptyMap(),
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -3065,7 +3076,10 @@ internal fun SalahMarkers(
                     .height(42.dp)
                     .semantics {
                         contentDescription = when {
-                            isDone -> "$prayer completed. Tap to unmark"
+                            isDone -> {
+                                val source = detectionSources[prayer]?.let { " Confirmed from $it." }.orEmpty()
+                                "$prayer completed.$source Tap to unmark"
+                            }
                             isAvailable -> "$prayer not completed. Tap to mark"
                             else -> "$prayer prayer time has not arrived"
                         }

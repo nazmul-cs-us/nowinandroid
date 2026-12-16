@@ -1,12 +1,16 @@
 package com.starception.submission.shared.ml
 
+import com.starception.submission.shared.salah.PrayerDetectionSource
+
 /** Same session arbitration as Android. Motion estimates never invent model probabilities. */
 internal class AutomaticSalahRecognition(
     private val patternFallbackEnabled: Boolean = true,
     val modelValidator: SalahSequenceValidator = SalahSequenceValidator(),
 ) {
     data class Result(val posture: SalahPosture?, val confidence: Float?, val labelSource: String,
-        val validation: SalahSequenceValidator.ValidationResult)
+        val validation: SalahSequenceValidator.ValidationResult,
+        val reviewSource: PrayerDetectionSource? = null,
+    )
     private val motion = RelativeSalahDetector()
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
@@ -48,7 +52,7 @@ internal class AutomaticSalahRecognition(
         val evidence = when { motionOwnsSession -> pose != null; modelOwnsSession -> model?.accepted == true; else -> false }
         if (evidence) lastAcceptedEvidence = now
         if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000)
-            return interrupt("No stable prayer evidence for 10 seconds")
+            return interrupt("No stable prayer evidence for 10 seconds", finished = true)
         if (motionOwnsSession) { completedRakahs = motion.completedRakahs; return motionResult(pose, SalahSequenceValidator.PrayerState.CONFIRMED) }
         if (modelOwnsSession && model != null) {
             completedRakahs = model.rakahCount
@@ -65,11 +69,14 @@ internal class AutomaticSalahRecognition(
         }
     }
 
-    private fun interrupt(message: String): Result? {
+    private fun interrupt(message: String, finished: Boolean = false): Result? {
         val active = motionOwnsSession || modelOwnsSession; val count = completedRakahs; val posture = lastMotionPosture
+        val source = if (finished && count > 0) {
+            if (motionOwnsSession) PrayerDetectionSource.MOTION_PATTERN else PrayerDetectionSource.AI_MODEL
+        } else null
         reset()
         return if (active) Result(posture, null, "session_complete", SalahSequenceValidator.ValidationResult(
-            false, posture, SalahSequenceValidator.PrayerState.COMPLETED, count, message)) else null
+            false, posture, SalahSequenceValidator.PrayerState.COMPLETED, count, message), source) else null
     }
     private fun motionResult(pose: SalahPosture?, state: SalahSequenceValidator.PrayerState) =
         Result(pose, null, "motion_pattern", SalahSequenceValidator.ValidationResult(pose != null,
