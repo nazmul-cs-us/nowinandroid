@@ -78,6 +78,9 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
     @Published var chatDraft = ""
     @Published private(set) var chatError: String?
     private var retryMessage: (id: String, text: String)?
+    // Switching rows in the split view must not discard an unfinished message.
+    // These drafts are scoped to this account and never written to disk.
+    private var drafts: [String: (text: String, retryID: String?)] = [:]
     private var chatGeneration = 0
     private var pushRegistrationEpoch = 0
     private var receiptVersion = 0
@@ -207,10 +210,14 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
         let previousMembers = members, previousConversations = conversations, previousNotifications = notifications
         let previousUnread = unreadCount, previousPeer = chatPeer, previousDraft = chatDraft, previousMessages = messages
         let previousRetry = retryMessage, previousBefore = nextBefore
+        let previousDrafts = drafts
+        let sameAccount = me == jid
         disconnect(clearSaved: false)
-        if restoring {
+        reconnecting = restoring
+        if restoring && sameAccount {
+            drafts = previousDrafts
             members = previousMembers; conversations = previousConversations; notifications = previousNotifications; unreadCount = previousUnread
-            chatPeer = previousPeer; chatDraft = previousDraft; messages = previousMessages; retryMessage = previousRetry; nextBefore = previousBefore; reconnecting = true
+            chatPeer = previousPeer; chatDraft = previousDraft; messages = previousMessages; retryMessage = previousRetry; nextBefore = previousBefore
         }
         me = jid; busy = true; self.password = password; registering = createAccount; message = nil
         pendingCredential = restoring ? nil : (jid, password)
@@ -228,6 +235,7 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
         if clearSaved { recoveryEpoch += 1; recovery?.cancel(); recovery = nil; restorePolicy.explicitSignOut(); unregisterPushToken(); FamilyCredentials.clear() }
         receiptVersion = 0; deliverySync?.cancel(); deliverySync = nil
         inboxVersion = 0; conversations = []; notifications = []; unreadCount = 0; closeChat()
+        drafts.removeAll()
         presenceCache.clear(); webPairing = nil
         callMessage = nil; pushRegistrationMessage = nil; backgroundCallsRegistered = false
         if let id = call?.id { FamilySystemCalls.shared.end(id) }
@@ -267,10 +275,29 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
         waiting.forEach { $0.resume(throwing: FamilyError.disconnected) }
     }
     func openChat(_ peer: String) {
-        guard members.contains(where: { $0.jid == peer && $0.status == "accepted" }) else { return }
-        closeChat(); chatPeer = peer; loadMessages()
+        guard peer != chatPeer, members.contains(where: { $0.jid == peer && $0.status == "accepted" }) else { return }
+        closeChat()
+        chatPeer = peer
+        if let draft = drafts.removeValue(forKey: peer) {
+            chatDraft = draft.text
+            retryMessage = draft.retryID.map { (id: $0, text: draft.text) }
+        }
+        loadMessages()
     }
-    func closeChat() { chatGeneration += 1; chatPeer = nil; messages = []; chatDraft = ""; chatError = nil; chatLoading = false; chatSending = false; nextBefore = 0; retryMessage = nil }
+    func closeChat() {
+        if let peer = chatPeer, !chatDraft.isEmpty {
+            drafts[peer] = (chatDraft, retryMessage?.text == chatDraft ? retryMessage?.id : nil)
+        }
+        chatGeneration += 1
+        chatPeer = nil
+        messages = []
+        chatDraft = ""
+        chatError = nil
+        chatLoading = false
+        chatSending = false
+        nextBefore = 0
+        retryMessage = nil
+    }
     func loadMessages(older: Bool = false) {
         guard let peer = chatPeer, !chatLoading else { return }
         let before: Int64 = older ? nextBefore : 9007199254740991
@@ -300,8 +327,13 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
             defer { if chatPeer == peer && chatGeneration == chatToken { chatSending = false } }
             do {
                 let reply = try await request("send_message", ["peer": peer, "id": id, "text": text])
-                guard chatPeer == peer, chatGeneration == chatToken, let row = reply["message"] as? [String: Any], let message = FamilyChatMessage(row) else { return }
-                mergeMessages([message]); if chatDraft == text { chatDraft = "" }; retryMessage = nil
+                guard let row = reply["message"] as? [String: Any], let message = FamilyChatMessage(row) else { return }
+                // The acknowledgement can arrive after the user changes conversations.
+                if drafts[peer]?.retryID == id { drafts.removeValue(forKey: peer) }
+                guard chatPeer == peer, retryMessage?.id == id else { return }
+                mergeMessages([message])
+                if chatDraft == text { chatDraft = "" }
+                retryMessage = nil
             } catch { if chatPeer == peer && chatGeneration == chatToken { chatError = chatErrorText(error) } }
         }
     }
@@ -557,7 +589,10 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
                 }
                 return FamilyMemberRow(jid: jid, status: status)
             }
-            presenceCache.retain(accepted: next.filter { $0.status == "accepted" }.map(\.jid))
+            let accepted = next.filter { $0.status == "accepted" }.map(\.jid)
+            presenceCache.retain(accepted: accepted)
+            if let peer = chatPeer, !accepted.contains(peer) { closeChat() }
+            drafts = drafts.filter { accepted.contains($0.key) }
             publishMembers(next)
         } else if body["event"] as? String == "presence" {
             if let jid = body["jid"] as? String, members.contains(where: { $0.jid == jid && $0.status == "accepted" }) {
@@ -567,7 +602,6 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
             }
             publishMembers(members)
         }
-        if body["members"] != nil, let peer = chatPeer, !members.contains(where: { $0.jid == peer && $0.status == "accepted" }) { closeChat() }
         if let current = body["call"] as? [String: Any] { await updateCall(current) }
         if let calls = body["calls"] as? [[String: Any]] {
             if let first = calls.first { await updateCall(first) }

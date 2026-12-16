@@ -451,6 +451,11 @@ fun PrayerTimesViewController(
     onSelectBottom = null,
 )
 
+/** Owned by one SwiftUI tab coordinator so resizing never replaces its navigation stack. */
+class IosTabLayout(desktop: Boolean) {
+    var desktop by mutableStateOf(desktop)
+}
+
 @Suppress("FunctionName", "unused")
 fun PrayerTimesTabViewController(
     sherpaService: IosSherpaService? = null,
@@ -460,7 +465,7 @@ fun PrayerTimesTabViewController(
     startBottomIndex: Int,
     familyAccount: () -> String?,
     nativeBottomNavigationOverlay: Boolean,
-    nativeDesktopNavigation: Boolean,
+    tabLayout: IosTabLayout,
     onSelectBottom: (Int) -> Unit,
 ): UIViewController = createPrayerTimesViewController(
     sherpaService = sherpaService,
@@ -470,7 +475,7 @@ fun PrayerTimesTabViewController(
     startBottomIndex = startBottomIndex,
     familyAccount = familyAccount,
     nativeBottomNavigationOverlay = nativeBottomNavigationOverlay,
-    nativeDesktopNavigation = nativeDesktopNavigation,
+    tabLayout = tabLayout,
     onSelectBottom = onSelectBottom,
 )
 
@@ -482,7 +487,7 @@ private fun createPrayerTimesViewController(
     startBottomIndex: Int,
     familyAccount: () -> String? = { null },
     nativeBottomNavigationOverlay: Boolean = false,
-    nativeDesktopNavigation: Boolean = false,
+    tabLayout: IosTabLayout? = null,
     onSelectBottom: ((Int) -> Unit)?,
 ): UIViewController = ComposeUIViewController {
     LaunchedEffect(salahTfliteService) {
@@ -1063,6 +1068,7 @@ private fun createPrayerTimesViewController(
                 AppCupertinoTheme(useDarkTheme, content)
             },
         ) {
+            val nativeDesktopNavigation = tabLayout?.desktop == true
             // Apple's controls show a soft dim under the finger — never
             // Material's rectangular ripple. The ripple is disabled and every
             // plain clickable gets the iOS-style circle press instead.

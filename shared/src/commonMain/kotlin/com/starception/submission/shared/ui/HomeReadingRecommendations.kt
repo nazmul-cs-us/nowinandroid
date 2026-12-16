@@ -2,7 +2,11 @@ package com.starception.submission.shared.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +63,7 @@ internal fun HomeReadingRecommendations(
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
     showModelDownload: Boolean = false,
+    twoColumns: Boolean = false,
     modifier: Modifier = Modifier,
     onReadingExpandedChange: (Boolean) -> Unit = {},
     onOpen: (DeenlyKnowledgeCard) -> Unit,
@@ -91,7 +96,7 @@ internal fun HomeReadingRecommendations(
                 )
             }
         }
-        Column(Modifier.fillMaxWidth()) {
+        ReadingRows(twoColumns, visibleCards.size) { cell ->
         visibleCards.forEachIndexed { index, card ->
             key(day, page, card.target) {
                 val visibility = remember {
@@ -126,7 +131,11 @@ internal fun HomeReadingRecommendations(
                     excerpt?.takeIf { kind == HomeReadingKind.Hadith && it.isNotBlank() }
                         ?.replace(Regex("\\s+"), " ")?.trim()
                 }
-                AnimatedVisibility(visibleState = visibility, enter = readingCardEnter) {
+                AnimatedVisibility(
+                    visibleState = visibility,
+                    enter = readingCardEnter,
+                    modifier = cell,
+                ) {
                     FurtherReadingListItem(
                         onPreviewVisibleChange = { open ->
                             if (open) previewedReading = card.target else if (previewedReading == card.target) previewedReading = null
@@ -171,5 +180,22 @@ internal fun HomeReadingRecommendations(
                 modifier = Modifier.fillMaxWidth().padding(top = if (visibleCards.isEmpty()) 0.dp else 12.dp),
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingRows(twoColumns: Boolean, count: Int, content: @Composable (Modifier) -> Unit) {
+    if (!twoColumns) {
+        Column(Modifier.fillMaxWidth()) { content(Modifier) }
+        return
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = 2,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        content(Modifier.weight(1f))
+        if (count % 2 != 0) Spacer(Modifier.weight(1f))
     }
 }

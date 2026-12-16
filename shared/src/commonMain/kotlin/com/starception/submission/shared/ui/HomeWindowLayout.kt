@@ -28,3 +28,28 @@ internal fun homeAccountGreetingLabel(account: String?, displayName: String): St
     if (account.isNullOrBlank()) "Sign In" else
         displayName.trim().takeUnless { it.isBlank() || it == "Reader" }
             ?: account.substringBefore('@').replace('.', ' ').trim()
+
+internal data class DashboardLayout(
+    val gutter: Float,
+    val sideBySide: Boolean,
+    val prayerColumns: Int,
+    val artworkHeight: Float,
+    val prayerRowHeight: Float,
+)
+
+/** SwiftUI has already reserved the rail. Measure each card against the remaining pane. */
+internal fun dashboardLayout(width: Float, fontScale: Float): DashboardLayout {
+    val scale = fontScale.coerceAtLeast(1f)
+    val gutter = 14f + ((width - 700f) / 10f).coerceIn(0f, 10f)
+    val content = (width - 2 * gutter).coerceAtLeast(0f)
+    val pairedWidth = (content - 16f) / 2
+    val minPrayerPair = 156f * scale * 2 + 12f
+    val split = pairedWidth >= minPrayerPair
+    val pane = if (split) pairedWidth else content
+    val columns = if (pane >= minPrayerPair) 2 else 1
+    val artwork = (pane * .52f).coerceIn(236f * scale, 350f * scale)
+    // Both headings have the same minimum height. The weather strip is 58pt
+    // and the gaps below each heading add up to 24pt on either side.
+    val rowHeight = if (split) (artwork + 58f) / 3 else 96f * scale
+    return DashboardLayout(gutter, split, columns, artwork, rowHeight.coerceAtLeast(96f * scale))
+}

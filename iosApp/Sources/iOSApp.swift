@@ -79,9 +79,8 @@ struct iOSApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-            Group {
                 NativePrayerTabsView()
-            }
+                    .disabled(showingStartup || showingPrayerSensorGuide)
                 if showingStartup {
                     StartupSparkView {
                         withAnimation(.easeOut(duration: 0.25)) { showingStartup = false }

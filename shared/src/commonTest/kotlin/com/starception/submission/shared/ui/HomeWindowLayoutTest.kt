@@ -35,6 +35,39 @@ class HomeWindowLayoutTest {
             assertEquals(layout.contentWidth, layout.headerWidth)
         }
     }
+    @Test fun dashboardUsesSpaceRemainingAfterTheNativeRail() {
+        val railWidth = 76f
+        for (window in listOf(600f, 680f, 744f)) {
+            val dashboard = dashboardLayout(window - railWidth, 1f)
+            assertFalse(dashboard.sideBySide)
+            assertEquals(2, dashboard.prayerColumns)
+        }
+        for (window in listOf(768f, 820f, 1024f, 1366f, 1600f)) {
+            val dashboard = dashboardLayout(window - railWidth, 1f)
+            assertTrue(dashboard.sideBySide)
+            assertEquals(2, dashboard.prayerColumns)
+            assertEquals(dashboard.artworkHeight + 58f, dashboard.prayerRowHeight * 3, 1f)
+        }
+    }
+
+    @Test fun dashboardReservesRoomForLargerTypeBeforeAddingColumns() {
+        assertFalse(dashboardLayout(900f, 1.5f).sideBySide)
+        assertTrue(dashboardLayout(1200f, 1.5f).sideBySide)
+        assertEquals(1, dashboardLayout(524f, 2f).prayerColumns)
+        for (scale in listOf(1f, 1.03f, 1.25f, 1.5f, 2f)) {
+            var wasSplit = false
+            for (width in 524..1800) {
+                val layout = dashboardLayout(width.toFloat(), scale)
+                if (wasSplit) assertTrue(layout.sideBySide, "Growing the window must keep both panes")
+                wasSplit = layout.sideBySide
+                val content = width - layout.gutter * 2
+                val schedule = if (layout.sideBySide) (content - 16f) / 2 else content
+                assertTrue(layout.prayerRowHeight >= 96f * scale)
+                if (layout.prayerColumns == 2) assertTrue((schedule - 12f) / 2 >= 156f * scale)
+            }
+        }
+    }
+
     @Test fun greetingMatchesAndroidSignedInAndSignedOutPresentation() {
         assertEquals("Sign In", homeAccountGreetingLabel(null, "Reader"))
         assertEquals("Amina", homeAccountGreetingLabel("amina@example.com", "Amina"))

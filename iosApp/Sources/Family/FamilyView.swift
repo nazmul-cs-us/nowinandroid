@@ -107,7 +107,14 @@ struct FamilyView: View {
     @State private var selected: FamilyMemberRow?
     @State private var pendingProfileAction: (() -> Void)?
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
-    private var lightStatusIcons: Bool { store.signedIn ? colors.lightIconsOnHeader : colorScheme == .dark }
+    // Keep the chat in the same view hierarchy while an iPad or Mac window
+    // changes width. Popping a compact navigation destination clears its draft.
+    private var usesInlineChat: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || ProcessInfo.processInfo.isiOSAppOnMac
+    }
+    private var lightStatusIcons: Bool {
+        store.signedIn && !(usesInlineChat && store.chatPeer != nil) ? colors.lightIconsOnHeader : colorScheme == .dark
+    }
     private var family: [FamilyMemberRow] {
         store.members.filter { $0.status == "accepted" }.sorted { a, b in
             let first = store.conversations.first { $0.peer == a.jid }?.lastMessage?.createdAt ?? 0
@@ -124,56 +131,26 @@ struct FamilyView: View {
     }
     var body: some View {
         GeometryReader { geometry in
-            VStack(spacing: 0) {
-                if store.signedIn { contactHeader }
-                else { FamilyLandingIllustration().frame(height: 184) }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if store.signedIn { contactList } else { loginFields }
-                        if store.signedIn, let message = store.pushRegistrationMessage {
-                            Text(message).font(.system(size: 12)).foregroundStyle(colors.muted).padding(.horizontal, 24).padding(.vertical, 12)
-                        }
-                        if !creatingAccount || store.signedIn, let message = store.message {
-                            HStack(spacing: 10) {
-                                Image(systemName: "info.circle").foregroundStyle(colors.accent)
-                                Text(message).font(.system(size: 12)).foregroundStyle(colors.ink).frame(maxWidth: .infinity, alignment: .leading)
-                                Button { store.message = nil } label: { Image(systemName: "xmark").frame(width: 36, height: 40) }
-                                    .accessibilityLabel("Dismiss message").foregroundStyle(colors.muted)
-                            }.padding(.leading, 14).background(colors.field, in: RoundedRectangle(cornerRadius: 16))
-                                .padding(.horizontal, 24).padding(.vertical, 16)
-                        }
-                        Spacer(minLength: 32)
-                    }
-                    .padding(.top, store.signedIn ? 12 : 24).padding(.bottom, 100)
-                    .frame(minHeight: max(0, geometry.size.height - (store.signedIn ? 228 : 184)), alignment: .top)
-                    .frame(maxWidth: .infinity).background(store.signedIn ? colors.panel : colors.panel.opacity(0.78))
-                    .clipShape(FamilyTopCorners(radius: 32, topRight: store.signedIn ? 0 : 32))
+            // Leave room for all five list controls and a full composer.
+            let split = usesInlineChat && store.signedIn && geometry.size.width >= 680
+            let listWidth = min(400, max(312, geometry.size.width * 0.34))
+            HStack(spacing: 0) {
+                if split || !usesInlineChat || !store.signedIn || store.chatPeer == nil {
+                    familyList(compactHeight: usesInlineChat && geometry.size.height < 480)
+                        .frame(width: split ? listWidth : nil)
                 }
-            }.background {
-                if store.signedIn { colors.header.ignoresSafeArea() }
-                else { LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-            }
-            .overlay(alignment: .bottom) {
-                if store.signedIn {
-                    VStack(spacing: 8) {
-                        FamilyFeatureBar(
-                            directory: directory, unread: store.unreadCount,
-                            contacts: { directory = true; invitations = false },
-                            chats: { directory = false; invitations = false },
-                            invite: { dismissInviteGuide(); inviting = true },
-                            alerts: { inbox = true; store.acknowledgeNotifications() },
-                            settings: { settings = true },
-                            highlightInvite: false
+                if split { Divider() }
+                if usesInlineChat && store.signedIn {
+                    if let peer = store.chatPeer {
+                        FamilyChatView(
+                            inline: true,
+                            obscured: inbox || settings || inviting || store.webPairing != nil || selected != nil || removing != nil,
+                            onProfileAction: performProfileAction
                         )
+                        .id(peer)
+                    } else if split {
+                        conversationPlaceholder
                     }
-                }
-            }
-            .coordinateSpace(name: "familyGuide")
-            .onPreferenceChange(FamilyGuideAnchorKey.self) { guideInviteFrame = $0 }
-            .overlay {
-                if showGuideTip && store.chatPeer == nil && store.call == nil && !guideInviteFrame.isEmpty {
-                    FamilyGuideOverlay(target: guideInviteFrame, colors: colors, onDismiss: dismissInviteGuide)
-                        .transition(.opacity)
                 }
             }
         }
@@ -181,7 +158,7 @@ struct FamilyView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
 
         .toolbar(store.signedIn ? .hidden : .visible, for: .navigationBar)
-        .toolbar(store.signedIn || !usesNativeTabBar ? .hidden : .visible, for: .tabBar)
+        .toolbar(usesNativeTabBar && store.chatPeer == nil ? .visible : .hidden, for: .tabBar)
         .toolbar {
             if !store.signedIn {
                 ToolbarItem(placement: .navigationBarLeading) { backToAppButton }
@@ -190,8 +167,11 @@ struct FamilyView: View {
         .sheet(item: Binding(get: { store.webPairing }, set: { _ in store.dismissWebHelper() })) { pairing in
             FamilyCallAlertsSetup(pairing: pairing)
         }
-        .navigationDestination(isPresented: Binding(get: { store.chatPeer != nil }, set: { if !$0 { store.closeChat() } })) {
-            FamilyChatView(onProfileAction: { action, member in performProfileAction(action, member: member) })
+        .navigationDestination(isPresented: Binding(
+            get: { !usesInlineChat && store.chatPeer != nil },
+            set: { if !usesInlineChat && !$0 { store.closeChat() } }
+        )) {
+            FamilyChatView(inline: false, obscured: false, onProfileAction: performProfileAction)
                 .navigationMorph(
                     from: chatSource.map(FamilyNavigationSource.memberRow),
                     in: contactMotion, reduceMotion: reduceMotion
@@ -199,7 +179,6 @@ struct FamilyView: View {
         }
         .sheet(isPresented: $inbox) { notificationInbox }
         .sheet(isPresented: $settings) { familySettings }
-        .refreshable { store.refresh() }
         .onDisappear { showGuideTip = false }
         .onChange(of: store.call?.id) { _ in showGuideTip = false }
         .onAppear {
@@ -226,6 +205,78 @@ struct FamilyView: View {
             if let member = removing { Button("Remove", role: .destructive) { store.removeMember(member.jid); removing = nil } }
         } message: { Text("Removing this member also deletes your shared chat history. You’ll need a new accepted invitation to connect again.") }
     }
+
+    private func familyList(compactHeight: Bool) -> some View {
+        VStack(spacing: 0) {
+            if store.signedIn { contactHeader(compactHeight: compactHeight) }
+            else if !compactHeight { FamilyLandingIllustration().frame(height: 184) }
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if store.signedIn { contactList } else { loginFields }
+                        if store.signedIn, let message = store.pushRegistrationMessage {
+                            Text(message).font(.system(size: 12)).foregroundStyle(colors.muted).padding(.horizontal, 24).padding(.vertical, 12)
+                        }
+                        if !creatingAccount || store.signedIn, let message = store.message {
+                            HStack(spacing: 10) {
+                                Image(systemName: "info.circle").foregroundStyle(colors.accent)
+                                Text(message).font(.system(size: 12)).foregroundStyle(colors.ink).frame(maxWidth: .infinity, alignment: .leading)
+                                Button { store.message = nil } label: { Image(systemName: "xmark").frame(width: 36, height: 40) }
+                                    .accessibilityLabel("Dismiss message").foregroundStyle(colors.muted)
+                            }.padding(.leading, 14).background(colors.field, in: RoundedRectangle(cornerRadius: 16))
+                                .padding(.horizontal, 24).padding(.vertical, 16)
+                        }
+                        Spacer(minLength: 32)
+                    }
+                    .padding(.top, store.signedIn ? 12 : 24).padding(.bottom, 100)
+                    .frame(minHeight: viewport.size.height, alignment: .top)
+                    .frame(maxWidth: store.signedIn ? .infinity : 520)
+                    .frame(maxWidth: .infinity).background(store.signedIn ? colors.panel : colors.panel.opacity(0.78))
+                    .clipShape(FamilyTopCorners(radius: 32, topRight: store.signedIn ? 0 : 32))
+                }
+                .refreshable { store.refresh() }
+            }
+        }.background {
+            if store.signedIn { colors.header.ignoresSafeArea() }
+            else { LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+        }
+        .overlay(alignment: .bottom) {
+            if store.signedIn {
+                FamilyFeatureBar(
+                    directory: directory, unread: store.unreadCount,
+                    contacts: { directory = true; invitations = false },
+                    chats: { directory = false; invitations = false },
+                    invite: { dismissInviteGuide(); inviting = true },
+                    alerts: { inbox = true; store.acknowledgeNotifications() },
+                    settings: { settings = true },
+                    highlightInvite: false
+                )
+            }
+        }
+        .coordinateSpace(name: "familyGuide")
+        .onPreferenceChange(FamilyGuideAnchorKey.self) { guideInviteFrame = $0 }
+        .overlay {
+            if showGuideTip && store.chatPeer == nil && store.call == nil && !guideInviteFrame.isEmpty {
+                FamilyGuideOverlay(target: guideInviteFrame, colors: colors, onDismiss: dismissInviteGuide)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var conversationPlaceholder: some View {
+        VStack(spacing: 18) {
+            FamilyLandingIllustration().frame(maxWidth: 280, maxHeight: 164).accessibilityHidden(true)
+            Text("Family chats").font(.title2.weight(.semibold)).foregroundStyle(colors.ink)
+            Text(family.isEmpty ? "Your conversations will appear here." : "Choose a chat to read and send messages.")
+                .font(.body).foregroundStyle(colors.muted).multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("family-conversation-placeholder")
+    }
+
     private func showInviteGuideIfNeeded() {
         let defaults = UserDefaults.standard
         let enabled = defaults.object(forKey: "deenly_guide_tips_enabled") == nil || defaults.bool(forKey: "deenly_guide_tips_enabled")
@@ -238,7 +289,7 @@ struct FamilyView: View {
         withAnimation(.easeInOut(duration: 0.3)) { showGuideTip = false }
     }
 
-    private var contactHeader: some View {
+    private func contactHeader(compactHeight: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 backToAppButton
@@ -255,7 +306,7 @@ struct FamilyView: View {
                     Button(role: .destructive) { store.disconnect() } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
                 } label: { Image(systemName: "ellipsis")
                     .font(.system(size: 20, weight: .semibold)).frame(width: 32, height: 44) }.accessibilityLabel("Family menu")
-            }.foregroundStyle(colors.onHeader).frame(height: 64).padding(.horizontal, 20).padding(.top, 24)
+            }.foregroundStyle(colors.onHeader).frame(height: 64).padding(.horizontal, 20).padding(.top, compactHeight ? 0 : 24)
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(colors.onHeader.opacity(0.7))
@@ -263,7 +314,7 @@ struct FamilyView: View {
                     .font(.system(size: 14)).foregroundStyle(colors.onHeader).tint(colors.onHeader).autocorrectionDisabled().accessibilityLabel("Search family")
                 if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(colors.onHeader).frame(width: 30, height: 30) }.accessibilityLabel("Close search") }
             }.padding(.horizontal, 14).frame(height: 44).background(colors.onHeader.opacity(0.1), in: Capsule()).padding(.horizontal, 24).padding(.bottom, 18)
-            if !family.isEmpty {
+            if !compactHeight && !family.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(family) { member in
@@ -360,7 +411,8 @@ struct FamilyView: View {
                     .navigationMorphSource(actionSource, in: contactMotion, reduceMotion: reduceMotion)
                     .accessibilityLabel("View invitation")
                 }
-            }.padding(.leading, 24).padding(.trailing, 24).padding(.vertical, 12)
+            }.padding(.horizontal, 24).padding(.vertical, 12)
+                .background(usesInlineChat && store.chatPeer == member.jid ? colors.accent.opacity(0.12) : Color.clear)
             if member.status == "incoming" {
                 HStack(spacing: 14) {
                     Button("Accept") { store.acceptMember(member.jid) }.font(.system(size: 12, weight: .semibold))
@@ -401,10 +453,10 @@ struct FamilyView: View {
             return "This build receives calls while Deenly is open. Set up temporary call alerts to be notified while it is closed."
         }
         if store.backgroundCallsRegistered {
-            return "This iPhone is registered for native call alerts. Delivery also depends on the server, network and system settings."
+            return "This device is registered for native call alerts. Delivery also depends on the server, network and system settings."
         }
         if let message = store.pushRegistrationMessage { return message }
-        return store.serviceReady ? "Waiting for native call-alert registration. You can use temporary call alerts while waiting." : "Connect to Family to register this iPhone for call alerts."
+        return store.serviceReady ? "Waiting for native call-alert registration. You can use temporary call alerts while waiting." : "Connect to Family to register this device for call alerts."
     }
 
     private var notificationInbox: some View {
@@ -640,7 +692,7 @@ private struct FamilyContactProfileView: View {
                                 Text(member.status == "accepted" ? "Remove from family" : member.status == "incoming" ? "Decline invitation" : "Cancel invitation")
                                     .font(.system(size: 13)).foregroundStyle(colors.muted).frame(maxWidth: .infinity)
                             }.padding(.vertical, 12)
-                        }.padding(24)
+                        }.padding(24).frame(maxWidth: 560)
                     }
                 }.background(colors.panel).ignoresSafeArea(edges: .top)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -727,16 +779,22 @@ private struct FamilyCallAlertsSetup: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Image(systemName: "bell.badge").font(.system(size: 30)).foregroundStyle(colors.accent)
-                Text("Call alerts on iPhone").font(.title2.weight(.semibold))
+                Text("Temporary call alerts").font(.title2.weight(.semibold))
                 Text("Get an alert when Deenly is closed. Tap the alert, then Open Deenly to answer before the call ends.")
                     .foregroundStyle(colors.muted)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("1. Copy your pairing code below.")
-                    Text("2. Open setup in Safari. Choose Share → Add to Home Screen, then open the new Call Alerts icon.")
+                    if ProcessInfo.processInfo.isiOSAppOnMac {
+                        Text("2. Open setup in a browser that supports web notifications.")
+                    } else {
+                        Text("2. Open setup in Safari. Choose Share → Add to Home Screen, then open the new Call Alerts icon.")
+                    }
                     Text("3. Paste the code in Call Alerts, tap Enable call alerts, and allow notifications.")
                 }.font(.subheadline)
-                Text("Already installed? Copy the code, then open your Call Alerts Home Screen icon.")
-                    .font(.footnote).foregroundStyle(colors.muted)
+                if !ProcessInfo.processInfo.isiOSAppOnMac {
+                    Text("Already installed? Copy the code, then open your Call Alerts Home Screen icon.")
+                        .font(.footnote).foregroundStyle(colors.muted)
+                }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let expired = context.date >= pairing.expires
                     VStack(alignment: .leading, spacing: 12) {
@@ -801,13 +859,17 @@ private struct FamilyCallView: View {
     private var immersive: Bool { video || preview || (call.kind == "video" && call.stage == "ringing" && call.caller == store.me) }
     private var ink: Color { immersive ? .white : colors.ink }
     private var muted: Color { immersive ? .white.opacity(0.75) : colors.muted }
-    private var lightStatusIcons: Bool { video && UIScreen.main.bounds.height >= 500 ? colorScheme == .dark : immersive || colorScheme == .dark }
     var body: some View {
         let call = self.call
         return Group {
             let incoming = call.stage == "ringing" && call.callee == store.me
             GeometryReader { geometry in
                 let compact = geometry.size.height < 500
+                let lightIcons = colorScheme == .dark || (immersive && (!video || compact))
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onAppear { NativeAppearanceBridge.shared.setCallAppearance(lightIcons: lightIcons) }
+                    .onChange(of: lightIcons) { NativeAppearanceBridge.shared.setCallAppearance(lightIcons: $0) }
                 if call.kind != "video" { voiceScene(call, size: geometry.size) }
                 else if call.stage == "ringing" && call.caller == store.me { outgoingVideoScene(call, size: geometry.size) }
                 else if video && !compact { videoScene(call) }
@@ -877,9 +939,6 @@ private struct FamilyCallView: View {
             }
             .task(id: call.id) { await store.previewCamera() }
             .task(id: scenePhase) { if scenePhase == .active { await store.previewCamera() } }
-            .onAppear { NativeAppearanceBridge.shared.setCallAppearance(lightIcons: lightStatusIcons) }
-            .onChange(of: immersive) { _ in NativeAppearanceBridge.shared.setCallAppearance(lightIcons: lightStatusIcons) }
-            .onChange(of: colorScheme) { _ in NativeAppearanceBridge.shared.setCallAppearance(lightIcons: lightStatusIcons) }
             .onDisappear {
                 if store.call?.id == call.id && store.call?.stage == "ringing" { media.close() }
                 NativeAppearanceBridge.shared.setCallAppearance(lightIcons: nil)
@@ -1326,6 +1385,8 @@ private struct FamilyMessageFrames: PreferenceKey {
 }
 
 private struct FamilyChatView: View {
+    let inline: Bool
+    let obscured: Bool
     let onProfileAction: (FamilyProfileAction, FamilyMemberRow) -> Void
     @ObservedObject private var store = FamilyStore.shared
     @ObservedObject private var appearance = FamilyAppearance.shared
@@ -1337,9 +1398,22 @@ private struct FamilyChatView: View {
     @State private var details = false
     @State private var pendingProfileAction: (() -> Void)?
     @State private var visibleIDs: Set<String> = []
+    @State private var isVisible = false
     private var peer: String { store.chatPeer ?? "" }
     var body: some View {
         VStack(spacing: 0) {
+            if inline {
+                HStack(spacing: 4) {
+                    Button { store.closeChat() } label: {
+                        Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Back to chats")
+                    Button { details = true } label: { chatTitle }
+                        .accessibilityLabel("Contact details for \(familyName(peer))")
+                    Spacer(minLength: 0)
+                    callActions
+                }.padding(.horizontal, 8).padding(.vertical, 8)
+                Divider()
+            }
             ScrollViewReader { proxy in
                 GeometryReader { viewport in
                 ScrollView {
@@ -1347,8 +1421,9 @@ private struct FamilyChatView: View {
                         if store.chatLoading { ProgressView().padding(12) }
                         else if store.nextBefore > 0 { Button("Earlier messages") { store.loadMessages(older: true) }.font(.footnote) }
                         else if store.messages.isEmpty { Text("Say salaam to \(familyName(peer))").font(.footnote).foregroundStyle(colors.muted).padding(24) }
-                        ForEach(Array(store.messages.enumerated()), id: \.element.id) { index, message in
-                            messageRow(message, index: index).id(message.id)
+                        let messages = store.messages
+                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                            messageRow(message, previous: index == 0 ? nil : messages[index - 1]).id(message.id)
                                 .background(GeometryReader { geometry in
                                     Color.clear.preference(key: FamilyMessageFrames.self,
                                         value: [message.id: geometry.frame(in: .named("familyChatViewport"))])
@@ -1398,27 +1473,20 @@ private struct FamilyChatView: View {
                     .accessibilityLabel("Send message")
             }.padding(16).background(colors.panel)
         }
+        .frame(maxWidth: inline ? 820 : .infinity)
+        .frame(maxWidth: .infinity)
         .background(colors.panel.ignoresSafeArea())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(colors.panel, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar(.visible, for: .navigationBar)
+        .toolbar(inline ? .hidden : .visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    FamilyContactAvatar(jid: peer, size: 28)
-                        .navigationMorphSource(peer, in: profileMotion, reduceMotion: reduceMotion)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(familyName(peer)).font(.system(size: 15, weight: .semibold)).foregroundStyle(colors.ink).lineLimit(1)
-                        Text(familyPresenceText(store.members.first(where: { $0.jid == peer }), available: store.serviceReady))
-                            .font(.system(size: 10)).foregroundStyle(colors.muted)
-                    }
+            if !inline {
+                ToolbarItem(placement: .principal) { chatTitle }
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    callActions
+                    Button { details = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("Contact details")
                 }
-            }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button { store.startCall(peer, video: false) } label: { Image(systemName: "phone") }.accessibilityLabel("Voice call")
-                Button { store.startCall(peer, video: true) } label: { Image(systemName: "video") }.accessibilityLabel("Video call")
-                Button { details = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("Contact details")
             }
         }.tint(colors.accent)
         .navigationDestination(isPresented: $details) {
@@ -1433,16 +1501,46 @@ private struct FamilyChatView: View {
                 action?()
             }
         }
-        .onAppear { readVisible(); NativeAppearanceBridge.shared.update(owner: 7, lightIcons: colorScheme == .dark) }
+        .onAppear {
+            isVisible = true
+            readVisible()
+            NativeAppearanceBridge.shared.update(owner: 7, lightIcons: colorScheme == .dark)
+        }
+        .onDisappear { isVisible = false }
+        .onChange(of: obscured) { _ in readVisible() }
         .onChange(of: colorScheme) { _ in NativeAppearanceBridge.shared.update(owner: 7, lightIcons: colorScheme == .dark) }
         .onChange(of: scenePhase) { _ in readVisible() }
         .onChange(of: store.call?.id) { _ in readVisible() }
         .onChange(of: details) { _ in readVisible() }
         .onChange(of: store.connected) { _ in readVisible() }
     }
-    private func readVisible() { if scenePhase == .active && store.call == nil && !details { store.markChatRead(ids: visibleIDs) } }
-    private func messageRow(_ message: FamilyChatMessage, index: Int) -> some View {
-        let previous = index > 0 ? store.messages[index - 1] : nil
+
+    private var chatTitle: some View {
+        HStack(spacing: 8) {
+            FamilyContactAvatar(jid: peer, size: 28)
+                .navigationMorphSource(peer, in: profileMotion, reduceMotion: reduceMotion)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(familyName(peer)).font(.system(size: 15, weight: .semibold)).foregroundStyle(colors.ink).lineLimit(1)
+                Text(familyPresenceText(store.members.first(where: { $0.jid == peer }), available: store.serviceReady))
+                    .font(.system(size: 10)).foregroundStyle(colors.muted)
+            }
+        }
+    }
+
+    @ViewBuilder private var callActions: some View {
+        Button { store.startCall(peer, video: false) } label: {
+            Image(systemName: "phone").frame(minWidth: inline ? 44 : nil, minHeight: inline ? 44 : nil)
+        }.accessibilityLabel("Voice call").disabled(!store.serviceReady || store.call != nil)
+        Button { store.startCall(peer, video: true) } label: {
+            Image(systemName: "video").frame(minWidth: inline ? 44 : nil, minHeight: inline ? 44 : nil)
+        }.accessibilityLabel("Video call").disabled(!store.serviceReady || store.call != nil)
+    }
+
+    private func readVisible() {
+        guard isVisible, !obscured, scenePhase == .active, store.call == nil, !details else { return }
+        store.markChatRead(ids: visibleIDs)
+    }
+    private func messageRow(_ message: FamilyChatMessage, previous: FamilyChatMessage?) -> some View {
         let date = Date(timeIntervalSince1970: Double(message.createdAt) / 1000)
         let newDay = previous == nil || !Calendar.current.isDate(date, inSameDayAs: Date(timeIntervalSince1970: Double(previous!.createdAt) / 1000))
         let newGroup = newDay || previous?.call != nil || message.call != nil || previous?.from != message.from || message.createdAt - (previous?.createdAt ?? 0) > 300000
@@ -1476,7 +1574,7 @@ private struct FamilyChatView: View {
                                 .accessibilityLabel(FamilyMessageReceiptPolicy().label(deliveredAt: message.deliveredAt, seenAt: message.seenAt))
                         }
                     }.padding(.horizontal, 4)
-                }.frame(maxWidth: 260, alignment: mine ? .trailing : .leading)
+                }.frame(maxWidth: inline ? 460 : 260, alignment: mine ? .trailing : .leading)
                 if !mine { Spacer(minLength: 48) }
             }.padding(.top, newGroup && !newDay ? 12 : 0)
             }
@@ -1551,7 +1649,7 @@ private struct FamilyFeatureBar: View {
     private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
     var body: some View {
         ZStack(alignment: .top) {
-            HStack {
+            HStack(spacing: 0) {
                 barButton(.contacts, title: "Family contacts", active: directory, action: contacts)
                 Spacer(minLength: 0)
                 barButton(.chats, title: "Family chats", active: !directory, action: chats)
@@ -1563,7 +1661,7 @@ private struct FamilyFeatureBar: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 24)
-            .frame(height: 92)
+            .frame(maxWidth: 480).frame(height: 92)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: directory)
             Button(action: invite) {
                 Image(systemName: "person.badge.plus")

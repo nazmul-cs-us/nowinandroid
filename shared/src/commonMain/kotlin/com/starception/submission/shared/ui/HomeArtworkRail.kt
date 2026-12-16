@@ -336,43 +336,53 @@ internal fun HomeReflectionPrompt(
             repeat(5) { page ->
                 key(page) {
                     val offset = homeSwipePageOffset(position, page)
-                    val feed = homeFeedPage(page)
-                    val generatedCandidate = generatedInsights[page]?.takeIf {
-                        page != 2 || it.surahNumber == readingSurahNumber
-                    }
-                    Column(
-                        Modifier.fillMaxWidth()
+                    HomeReflectionContent(
+                        page = page,
+                        evidence = generatedInsights[page],
+                        readingSurahNumber = readingSurahNumber,
+                        ink = ink,
+                        modifier = Modifier.fillMaxWidth()
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
                             .onSizeChanged { if (heights[page] != it.height) heights[page] = it.height }
-                            .graphicsLayer {
-                                alpha = homeSwipeTextOpacity(offset)
-                            }
+                            .graphicsLayer { alpha = homeSwipeTextOpacity(offset) }
                             .then(if (page == focusedPage) Modifier.clickable(onClick = onClick)
                                 else Modifier.clearAndSetSemantics { }),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(feed.eyebrow, style = HomeTypography.eyebrow,
-                            color = ink.copy(alpha = .72f))
-                        Text(
-                            generatedCandidate?.title?.takeIf(String::isNotBlank) ?: feed.prompt,
-                            style = HomeTypography.reflection,
-                            color = ink,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        generatedCandidate?.sourceText?.takeIf(String::isNotBlank)?.let { sourceText ->
-                            val preview = remember(sourceText) { homeEvidencePreview(sourceText) }
-                            Text(preview, style = HomeTypography.body,
-                                color = ink.copy(alpha = .88f), maxLines = 3,
-                                overflow = TextOverflow.Ellipsis)
-                            generatedCandidate.reference?.let { reference ->
-                                Text(reference, style = HomeTypography.caption,
-                                    color = ink.copy(alpha = .76f), maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeReflectionContent(
+    page: Int,
+    evidence: HomeReflectionEvidence?,
+    readingSurahNumber: Int,
+    modifier: Modifier = Modifier,
+    ink: Color = MaterialTheme.colorScheme.onBackground,
+) {
+    val feed = homeFeedPage(page)
+    val generatedCandidate = evidence?.takeIf { page != 2 || it.surahNumber == readingSurahNumber }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(feed.eyebrow, style = HomeTypography.eyebrow,
+            color = ink.copy(alpha = .72f))
+        Text(
+            generatedCandidate?.title?.takeIf(String::isNotBlank) ?: feed.prompt,
+            style = HomeTypography.reflection,
+            color = ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        generatedCandidate?.sourceText?.takeIf(String::isNotBlank)?.let { sourceText ->
+            val preview = remember(sourceText) { homeEvidencePreview(sourceText) }
+            Text(preview, style = HomeTypography.body,
+                color = ink.copy(alpha = .88f), maxLines = 3,
+                overflow = TextOverflow.Ellipsis)
+            generatedCandidate.reference.takeIf(String::isNotBlank)?.let { reference ->
+                Text(reference, style = HomeTypography.caption,
+                    color = ink.copy(alpha = .76f), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
     }

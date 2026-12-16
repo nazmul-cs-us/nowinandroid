@@ -620,7 +620,8 @@ fun PrayerTimesScreen(
                 val homeIsDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 val homeSafeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
                 val homePortraitScroll = rememberScrollState()
-                LaunchedEffect(homePortraitScroll) {
+                LaunchedEffect(homePortraitScroll, desktopHome) {
+                    if (desktopHome) return@LaunchedEffect
                     snapshotFlow { homePortraitScroll.isScrollInProgress }.collect { homeScrolling.value = it }
                 }
                 var prayerScrollOrigin by remember { mutableStateOf<Int?>(null) }
@@ -649,7 +650,8 @@ fun PrayerTimesScreen(
                     }
                 }
 
-                LaunchedEffect(coverPage, today, readingContext, homeModelInstalled) {
+                LaunchedEffect(coverPage, today, readingContext, homeModelInstalled, desktopHome) {
+                    if (desktopHome) return@LaunchedEffect
                     suspend fun awaitReadingIdle() {
                         do {
                             snapshotFlow { !homePortraitScroll.isScrollInProgress }.first { it }
@@ -722,6 +724,23 @@ fun PrayerTimesScreen(
                         null,
                     ).coerceIn(0.02f, 0.98f)
                     coverExpandRequest = page to ((coverExpandRequest?.second ?: 0) + 1)
+                }
+                fun openReading(card: DeenlyKnowledgeCard) {
+                    when (val target = card.target) {
+                        is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
+                        is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
+                        is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
+                        is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
+                    }
+                }
+                fun openReflection() {
+                    val card = HomePageReflections.cards[coverPage]
+                    if (card == null || (coverPage == 2 &&
+                            (card.target as? DeenlyKnowledgeTarget.Surah)?.number != coverReadingSurah.number)) {
+                        openHomeInsight(coverPage)
+                    } else {
+                        openReading(card)
+                    }
                 }
                  @Composable
                  fun renderInsightPager(
@@ -930,9 +949,15 @@ fun PrayerTimesScreen(
                                       surface = homeFeed.primarySurface,
                                   )
                                   if (desktopHome) {
+                                      suspend fun loadDashboardReadings(more: Boolean) {
+                                          HomePageReflections.prepareReadings(
+                                              today, coverPage, readingContext,
+                                              modelAvailable = homeModelInstalled == true, more = more,
+                                              awaitIdle = { awaitHomeLayoutIdle { homeScrolling.value || inlineReadingOpen } },
+                                          )
+                                      }
                                       LaunchedEffect(today, coverPage, readingContext, homeModelInstalled) {
-                                          HomePageReflections.prepareReadings(today, coverPage, readingContext,
-                                              modelAvailable = homeModelInstalled == true)
+                                          loadDashboardReadings(more = false)
                                       }
                                       DesktopHome(
                                           page = coverPage,
@@ -951,11 +976,9 @@ fun PrayerTimesScreen(
                                           onOpenProfile = { showProfileSheet = true },
                                           onOpenInsight = ::openHomeInsight,
                                           onOpenQibla = onOpenQibla,
-                                          onLoadMore = {
-                                              HomePageReflections.prepareReadings(today, coverPage, readingContext,
-                                                  modelAvailable = homeModelInstalled == true, more = true)
-                                          },
-                                          schedule = { columns ->
+                                          onScrollingChange = { homeScrolling.value = it },
+                                          onLoadMore = { loadDashboardReadings(more = true) },
+                                          schedule = { columns, rowHeight ->
                                               PrayerScheduleSection(
                                                   day = day, offsets = offsets, showAllPrayers = true,
                                                   onToggleExpanded = {}, onAdjustPrayer = onAdjustPrayer,
@@ -966,25 +989,39 @@ fun PrayerTimesScreen(
                                                   onAdhanVolumeChange = onAdhanVolumeChange,
                                                   onOpenAdhanVolume = { prayer, volume -> activeAdhanVolume = prayer to volume },
                                                   showExpandControl = false, compact = true, columns = columns,
+                                                  cardMinHeight = maxOf(rowHeight, prayerContentHeights.values.maxOrNull() ?: 0.dp),
+                                                  onMinimumCardHeightChange = { name, height -> prayerContentHeights[name] = height },
                                                   modifier = Modifier.fillMaxWidth().testTag("home-prayer-schedule"),
                                               )
                                           },
-                                          readings = {
+                                          reflection = {
+                                              Surface(
+                                                  onClick = ::openReflection,
+                                                  modifier = Modifier.fillMaxWidth().testTag("desktop-home-reflection"),
+                                                  color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                  shape = RoundedCornerShape(20.dp),
+                                              ) {
+                                                  HomeReflectionContent(
+                                                      page = coverPage,
+                                                      evidence = homeReflectionEvidence[coverPage],
+                                                      readingSurahNumber = coverReadingSurah.number,
+                                                      modifier = Modifier.padding(20.dp).widthIn(max = 800.dp),
+                                                  )
+                                              }
+                                          },
+                                          readings = { sideBySide, isScrolling ->
                                               HomeReadingRecommendations(
+                                                  twoColumns = sideBySide,
+                                                  isScrolling = isScrolling,
+                                                  onReadingExpandedChange = { inlineReadingOpen = it },
                                                   day = today,
                                                   page = coverPage,
                                                   cards = HomePageReflections.readings[coverPage].orEmpty(),
                                                   preparing = HomePageReflections.loadingReadings[coverPage] == true,
                                                   showModelDownload = homeModelInstalled == false,
-                                                  modifier = Modifier.fillMaxWidth(),
-                                              ) { card ->
-                                                  when (val target = card.target) {
-                                                      is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                      is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
-                                                      is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
-                                                      is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
-                                                  }
-                                              }
+                                                  modifier = Modifier.fillMaxWidth().testTag("home-further-reading"),
+                                                  onOpen = ::openReading,
+                                              )
                                           },
                                           location = {
                                               LocationWeatherRow(placeName = placeName,
@@ -1152,15 +1189,7 @@ fun PrayerTimesScreen(
                                               readingSurahNumber = coverReadingSurah.number,
                                               onSwipePage = { coverPage = it },
                                               onDarkCover = true,
-                                              onClick = {
-                                                  when (val target = HomePageReflections.cards[coverPage]?.target) {
-                                                      is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                       is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
-                                                      is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
-                                                      is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
-                                                      null -> openHomeInsight(coverPage)
-                                                  }
-                                              },
+                                              onClick = ::openReflection,
                                           )
                                           HomeReadingRecommendations(
                                               day = today,
@@ -1172,14 +1201,8 @@ fun PrayerTimesScreen(
                                               showModelDownload = homeModelInstalled == false,
                                               modifier = Modifier.requiredWidth(readingListWidth)
                                                   .testTag("home-further-reading"),
-                                          ) { card ->
-                                              when (val target = card.target) {
-                                                  is DeenlyKnowledgeTarget.Surah -> onOpenQuran(target.number)
-                                                   is DeenlyKnowledgeTarget.FortressDua -> target.openExact(onOpenFortressChapter, onOpenFortressInvocation)
-                                                  is DeenlyKnowledgeTarget.BukhariHadith -> onOpenBukhariHadith(target.hadithId)
-                                                  is DeenlyKnowledgeTarget.ShamayelBook -> onOpenShamayelBook(target.bookId)
-                                              }
-                                          }
+                                              onOpen = ::openReading,
+                                          )
                                       }
                                     if (!isInsightImmersive) {
                                         if (!usesArtworkHome) renderPrayerSchedule(null)
@@ -2330,7 +2353,7 @@ private fun PrayerScheduleSection(
         val prayerRows = day.dashboardSlots().chunked(columns.coerceIn(1, 3))
         // The first four prayers always stay visible; the rest sit behind the
         // Show All control, regardless of how many cards each row holds.
-        val alwaysVisibleRows = collapsedRows.coerceIn(1, prayerRows.size)
+        val alwaysVisibleRows = collapsedRows.coerceAtLeast(1).coerceAtMost(prayerRows.size)
         prayerRows.take(alwaysVisibleRows).forEach { pair ->
             PrayerCardRow(
                 slots = pair,
@@ -2576,6 +2599,7 @@ private fun PrayerCard(
         targetValue = restingOffset + dragOffset,
         label = "${slot.name}SwipeOffset",
     )
+    val desktopControls = LocalNativeDesktopNavigation.current
     val cardShape = RoundedCornerShape(if (compact) 20.dp else 28.dp)
 
     Box(
@@ -2690,8 +2714,14 @@ private fun PrayerCard(
                 }
                 .combinedClickable(
                     enabled = isTuning,
+                    onClickLabel = if (!desktopControls) null else if (revealedSide == null) {
+                        "Adjust ${slot.name} time"
+                    } else {
+                        "Hide ${slot.name} controls"
+                    },
                     onClick = {
                         if (revealedSide != null) onRevealChange(null)
+                        else if (desktopControls) onRevealChange(PrayerCardRevealSide.Adjust)
                     },
                     onDoubleClick = {
                         onAdjust(-offsetMinutes)

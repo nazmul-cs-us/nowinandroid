@@ -44,7 +44,7 @@ Metal residency-set allocation can abort during model loading, especially with
 Metal API validation enabled. Physical devices retain llama.cpp's default GPU
 selection. CPU inference in the simulator can take longer than on a device.
 
-## Apple Silicon Macs
+## iPad and Apple Silicon Macs
 
 Deenly uses the existing iOS app on Apple Silicon Macs through Apple's
 "Designed for iPad" support. The app target explicitly enables
@@ -72,14 +72,31 @@ provide the iPhone motion sensors or compass; posture recording and compass
 heading need to handle unavailable hardware. Live Activities are subject to
 the host's availability checks.
 
-Home and the shared top-level tabs fill the available window, with safe-area
-and navigation gutters. Home's two dashboard panes scale with the window;
-article/detail readers retain their reading-width limits. Check a landscape
-iPad and a Mac window wider than 1300 points when changing this layout.
-`AndroidParityUITests.testHomeUsesTheAvailableWideWindow` checks that the Home
-header spans the window instead of remaining inside the old 1200-point cap.
-Run this test on a wide landscape iPad simulator or a supported Mac test host;
-smaller windows skip the check.
+The app sizes itself to the current window, including Split View and Stage
+Manager. Windows at least 600 points wide and 360 points tall show a leading
+rail. The Voice button sits below the rail on tabs that support Voice. Smaller
+windows use native tabs. Full-screen readers use the whole window with a
+bounded reading column.
+
+When the rail is visible, use ⌘1 for Home, ⌘2 for Saved, ⌘3 for Course, ⌘4
+for Family, ⌘5 for Interests and ⌘6 for More. On Home, click a page indicator
+to change insights. Select **Tune schedule** and click a prayer card to reveal
+its minute controls. The dashboard stacks when two panes would crowd the
+prayer cards at the current text size. Family shows chats beside the list
+when at least 680 points remain after navigation.
+
+Run the following checks on a landscape iPad simulator using the iosApp
+scheme. The rotation check requires an iPad simulator that can rotate.
+
+- `AndroidParityUITests.testDesktopHomePlacesPrayerTimesBesideInsights`
+- `AndroidParityUITests.testWideWindowKeepsOneLeadingRailAcrossTabs`
+- `AndroidParityUITests.testIPadKeepsSelectedInsightAcrossRotation`
+- `AndroidParityUITests.testIPadReadersFillWindowWithReadableContent`
+- `FamilyWindowUITests.testFamilyFitsWideWindowsWithOrWithoutASavedSession`
+
+On a Mac, resize a window while reading a surah, composing a Family message,
+and viewing Course or Interests. Verify that the selected content and draft
+survive the transition to compact navigation.
 
 For distribution, upload the signed iOS archive and enable Apple Silicon Mac
 availability under **Pricing and Availability → iPhone and iPad Apps on Apple

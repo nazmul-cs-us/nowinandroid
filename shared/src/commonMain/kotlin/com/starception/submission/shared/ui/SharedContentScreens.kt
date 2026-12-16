@@ -4557,9 +4557,10 @@ internal fun CourseScreen(
         onOpenQuran = onOpenSurah,
         onRefresh = { },
         prayerAlert = prayerAlert,
+        adaptiveGrid = LocalNativeDesktopNavigation.current,
     ) { _ ->
         // Editorial header — Android's CourseEditorialHeader
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
                 "Small lessons. Meaningful progress.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -4571,7 +4572,7 @@ internal fun CourseScreen(
         }
 
         // Filter chips — Android's CourseHeader
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             val primaryAccent = MaterialTheme.colorScheme.primary
             data class Filter(val key: String, val label: String, val accent: androidx.compose.ui.graphics.Color)
             val filters = listOf(
@@ -4610,7 +4611,7 @@ internal fun CourseScreen(
         }
 
         // Learning overview — Android's CourseLearningOverview
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             val completedLessons = myCourses.sumOf { progress[it.id] ?: 0 }
             val totalLessons = myCourses.sumOf { it.totalLessons }
             val overallProgress = if (totalLessons > 0) completedLessons.toFloat() / totalLessons else 0f
@@ -4744,7 +4745,7 @@ internal fun CourseScreen(
         }
 
         // Featured courses — Android's CourseSwipeableTiles (horizontal carousel)
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4761,7 +4762,7 @@ internal fun CourseScreen(
             }
             Spacer(Modifier.height(6.dp))
         }
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 22.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -4891,7 +4892,7 @@ internal fun CourseScreen(
 
         // Continue learning — Android's OngoingCourseList
         if (filteredMyCourses.isNotEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     "Continue learning",
                     style = MaterialTheme.typography.titleMedium,
@@ -6271,20 +6272,27 @@ private fun TopLevelScaffold(
     ) {
         val page: @Composable () -> Unit = {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val expanded = maxWidth >= EXPANDED_WIDTH
-                // Match Android and the home screen: the side rail appears only in
-                // landscape tablet windows; portrait keeps the bottom pill.
-                val useSideRail = maxWidth >= 600.dp && maxHeight >= 600.dp && maxWidth > maxHeight
+                // The native rail lives outside these bounds. Only an in-content
+                // Compose rail needs an additional leading gutter.
+                val desktop = LocalNativeDesktopNavigation.current
+                val useSideRail = LocalShowBottomNavigation.current &&
+                    maxWidth >= 600.dp && maxHeight >= 600.dp && maxWidth > maxHeight
+                val gutter = if (desktop && maxWidth >= 720.dp) 24.dp else 16.dp
+                val start = if (useSideRail) 80.dp else gutter
+                val contentWidth = (maxWidth - start - gutter) / LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val expanded = if (desktop) contentWidth >= 680.dp else maxWidth >= EXPANDED_WIDTH
+                val columns = when {
+                    !adaptiveGrid || !expanded -> 1
+                    desktop && contentWidth >= 1120.dp -> 3
+                    else -> 2
+                }
                 val effectiveGridState = gridState ?: rememberLazyGridState()
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .align(Alignment.TopCenter)
                         .safeDrawingPadding()
-                        .padding(
-                            start = if (useSideRail && LocalShowBottomNavigation.current) 80.dp else 16.dp,
-                            end = 16.dp,
-                        )
+                        .padding(start = start, end = gutter)
                         // Match the home column's breathing room above the header so
                         // the pulled sync strip holds the search bar at the same
                         // clearance on every tab page.
@@ -6303,14 +6311,14 @@ private fun TopLevelScaffold(
                     }
                     val grid: @Composable (Modifier) -> Unit = { modifier ->
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(if (adaptiveGrid && expanded) 2 else 1),
+                            columns = GridCells.Fixed(columns),
                             state = effectiveGridState,
                             modifier = modifier,
                             verticalArrangement = Arrangement.spacedBy(itemSpacing),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(
                                 top = 12.dp,
-                                bottom = if (useSideRail) 24.dp else 88.dp,
+                                bottom = if (desktop || useSideRail) 24.dp else 88.dp,
                             ),
                         ) {
                             content(expanded)

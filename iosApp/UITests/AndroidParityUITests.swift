@@ -125,6 +125,62 @@ final class AndroidParityUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    func testWideWindowKeepsOneLeadingRailAcrossTabs() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--start-home", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
+        app.launch()
+        let window = app.windows.firstMatch.frame
+        guard window.width >= 800, window.height >= 600 else { throw XCTSkip("Use a wide iPad or Mac.") }
+        let home = app.buttons["desktopNavigationTab-0"]
+        XCTAssertTrue(home.waitForExistence(timeout: 30), app.debugDescription)
+        let leadingX = home.frame.midX
+        XCTAssertLessThan(leadingX, window.minX + 76)
+        for tab in [2, 3, 4, 5, 7, 0] {
+            let button = app.buttons["desktopNavigationTab-\(tab)"]
+            XCTAssertTrue(button.isHittable, app.debugDescription)
+            button.tap()
+            expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: button)
+            waitForExpectations(timeout: 10)
+            XCTAssertEqual(home.frame.midX, leadingX, accuracy: 2)
+            XCTAssertFalse(app.tabBars.firstMatch.isHittable)
+            XCTAssertEqual(app.buttons.matching(identifier: "nowNudgeVoiceButton").count, tab == 7 ? 0 : 1)
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["desktop-home-canvas"].waitForExistence(timeout: 10))
+    }
+
+    func testIPadKeepsSelectedInsightAcrossRotation() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--start-home", "-deenly_guide_tips_enabled", "NO"]
+        app.launch()
+        guard min(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height) >= 600 else {
+            throw XCTSkip("Use an iPad simulator.")
+        }
+        let reading = app.buttons["Show insight 3 of 5"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 30), app.debugDescription)
+        reading.tap()
+        let reflection = app.descendants(matching: .any)["desktop-home-reflection"].firstMatch
+        XCTAssertTrue(reflection.waitForExistence(timeout: 10), app.debugDescription)
+        let today = app.staticTexts["TODAY'S READING"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .portrait
+        let artwork = app.descendants(matching: .any)["desktop-home-canvas"].firstMatch
+        let fits = NSPredicate { _, _ in
+            let window = app.windows.firstMatch.frame
+            return window.height > window.width && today.exists &&
+                artwork.frame.minX >= app.buttons["desktopNavigationTab-0"].frame.maxX &&
+                artwork.frame.maxX <= window.maxX
+        }
+        expectation(for: fits, evaluatedWith: nil)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(app.buttons["homeExploreDividerToggle"].exists)
+    }
+
     func testIPadUsesDashboardInBothOrientations() throws {
         continueAfterFailure = false
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -264,7 +320,10 @@ final class AndroidParityUITests: XCTestCase {
         app.launchArguments = ["--start-settings"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 30))
-        let hidden = NSPredicate { _, _ in !app.tabBars.firstMatch.isHittable && !app.buttons["phoneNavigationTab-0"].isHittable }
+        let hidden = NSPredicate { _, _ in
+            !app.tabBars.firstMatch.isHittable && !app.buttons["phoneNavigationTab-0"].isHittable &&
+                !app.buttons["desktopNavigationTab-0"].isHittable
+        }
         expectation(for: hidden, evaluatedWith: nil)
         waitForExpectations(timeout: 10)
     }
