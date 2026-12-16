@@ -27,13 +27,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.starception.submission.feature.prayertimes.HomeCoverEngraving
 import com.starception.submission.feature.prayertimes.HomeCoverArtworkImages
-import com.starception.submission.feature.prayertimes.HomeCoverSkyScene
-import com.starception.submission.feature.prayertimes.homeCoverForeground
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
 import com.starception.submission.feature.prayertimes.wobble.AlertPhase
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
@@ -106,23 +102,32 @@ internal fun DesktopHome(
                 }
                 Text("Home", Modifier.weight(1f).padding(start = 12.dp),
                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                val toolbarColors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledTonalIconButton(
+                    FilledIconButton(
+                        colors = toolbarColors,
                         onClick = onOpenSearch,
                         modifier = Modifier.testTag("desktopToolbarSearch"),
                     ) { Icon(Icons.Rounded.Search, "Search") }
-                    FilledTonalIconButton(
+                    FilledIconButton(
+                        colors = toolbarColors,
                         onClick = onOpenSettings,
                         modifier = Modifier.testTag("desktopToolbarSettings"),
                     ) { Icon(Icons.Rounded.Settings, "Settings") }
                 }
             }
             val insights: @Composable () -> Unit = {
-                DesktopHomeInsights(
-                    pager, skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert,
-                    readingSurah, readingSurahNumber, useNightArtwork, layout.artworkHeight.dp, onOpenInsight, onOpenQibla,
-                )
-                location()
+                Column {
+                    DesktopHomeInsights(
+                        pager, skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert,
+                        readingSurah, readingSurahNumber, useNightArtwork, layout.artworkHeight.dp, onOpenInsight, onOpenQibla,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    location()
+                }
             }
             Column(
                 Modifier.fillMaxWidth().verticalScroll(scrollState).padding(bottom = 24.dp),
@@ -130,7 +135,7 @@ internal fun DesktopHome(
             ) {
                 if (layout.sideBySide) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { insights() }
+                        Column(Modifier.weight(1f)) { insights() }
                         Column(Modifier.weight(1f)) { schedule(layout.prayerColumns, layout.prayerRowHeight.dp) }
                     }
                 } else {
@@ -161,7 +166,7 @@ private fun DesktopHomeInsights(
 ) {
     val scope = rememberCoroutineScope()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -182,39 +187,47 @@ private fun DesktopHomeInsights(
             }
         }
     }
+    Spacer(Modifier.height(8.dp))
     HorizontalPager(pager, modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight).testTag("desktop-home-canvas")) { index ->
         val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
         val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
         Surface(onClick = { onOpenInsight(index) }, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
             Box(Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
-                val skyScene = remember { HomeCoverSkyScene() }
                 Box(Modifier.matchParentSize()) {
-                    HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork, skyScene = skyScene)
+                    HomeCoverArtworkImages(lowerPage = index, swipeProgress = 0f, useNightArtwork = useNightArtwork)
                 }
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = .26f), Color.Black.copy(alpha = .85f)),
+                    0f to Color.Transparent, .38f to Color.Black.copy(alpha = .08f), 1f to Color.Black.copy(alpha = .87f),
                 )))
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = heroHeight).padding(20.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 12.dp)
-                        .homeCoverForeground(skyScene)) {
-                        skyInformation.detailFor(index)?.let { detail ->
-                            HomeCoverEngraving(
-                                detail,
-                                modifier = Modifier.padding(end = 56.dp),
-                                textAlign = TextAlign.Start,
-                            )
+                    // The landscape crop can have no exposed sky above the ridge.
+                    val detail = if (index == 0) null else skyInformation.detailFor(index)
+                    Box(Modifier.fillMaxWidth().padding(end = 56.dp, bottom = 16.dp)) {
+                        Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = .56f)) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                detail?.supporting?.let {
+                                    Text(it, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .85f))
+                                }
+                                Text(
+                                    detail?.headline ?: copy.eyebrow,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                     Column(
                         Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(copy.eyebrow, style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        if (detail != null) Text(copy.eyebrow, style = MaterialTheme.typography.labelLarge, color = Color.White)
                         Text(alert?.let { "Go to Mosque for ${it.prayerName}" } ?: copy.title,
-                            style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                         if (alert != null) {
                             Text("${alert.countdownMinutes}m left", style = MaterialTheme.typography.bodyMedium, color = Color.White)
                             LinearProgressIndicator(
@@ -224,7 +237,12 @@ private fun DesktopHomeInsights(
                                 trackColor = Color.White.copy(alpha = .24f),
                             )
                         }
-                        Text(copy.detail, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .9f))
+                        val nextTime = skyInformation.nextPrayerClock
+                        val nextName = skyInformation.nextPrayerName
+                        val subtitle = if (index == 0 && !nextTime.isNullOrBlank() && !nextName.isNullOrBlank()) {
+                            "Next · $nextName at $nextTime" + if (countdown.isBlank()) "" else " · in $countdown"
+                        } else copy.detail
+                        Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .9f))
                     }
                 }
                 FilledIconButton(

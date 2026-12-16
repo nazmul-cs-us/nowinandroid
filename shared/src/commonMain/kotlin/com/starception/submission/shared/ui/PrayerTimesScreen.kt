@@ -962,7 +962,10 @@ fun PrayerTimesScreen(
                                       DesktopHome(
                                           page = coverPage,
                                           onPageChange = { coverPage = it },
-                                          skyInformation = coverSkyInformation,
+                                          skyInformation = coverSkyInformation.copy(
+                                              nextPrayerClock = day.slots.firstOrNull { it.name == day.nextPrayer }
+                                                  ?.let { "${it.scheduleTime} ${it.schedulePeriod}" },
+                                          ),
                                           currentPrayer = day.currentPrayer.orEmpty(),
                                           nextPrayer = day.nextPrayer.orEmpty(),
                                           countdown = day.countdown,
@@ -988,7 +991,8 @@ fun PrayerTimesScreen(
                                                   onTogglePrayerAdhan = onTogglePrayerAdhan,
                                                   onAdhanVolumeChange = onAdhanVolumeChange,
                                                   onOpenAdhanVolume = { prayer, volume -> activeAdhanVolume = prayer to volume },
-                                                  showExpandControl = false, compact = true, columns = columns,
+                                                  showExpandControl = false, compact = rowHeight < 112.dp, columns = columns,
+                                                  dashboard = true,
                                                   cardMinHeight = maxOf(rowHeight, prayerContentHeights.values.maxOrNull() ?: 0.dp),
                                                   onMinimumCardHeightChange = { name, height -> prayerContentHeights[name] = height },
                                                   modifier = Modifier.fillMaxWidth().testTag("home-prayer-schedule"),
@@ -1001,12 +1005,15 @@ fun PrayerTimesScreen(
                                                   color = MaterialTheme.colorScheme.surfaceContainerLow,
                                                   shape = RoundedCornerShape(20.dp),
                                               ) {
-                                                  HomeReflectionContent(
-                                                      page = coverPage,
-                                                      evidence = homeReflectionEvidence[coverPage],
-                                                      readingSurahNumber = coverReadingSurah.number,
-                                                      modifier = Modifier.padding(20.dp).widthIn(max = 800.dp),
-                                                  )
+                                                  Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                      HomeReflectionContent(
+                                                          page = coverPage,
+                                                          evidence = homeReflectionEvidence[coverPage],
+                                                          readingSurahNumber = coverReadingSurah.number,
+                                                          modifier = Modifier.weight(1f),
+                                                      )
+                                                      Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                  }
                                               }
                                           },
                                           readings = { sideBySide, isScrolling ->
@@ -2199,6 +2206,7 @@ private fun PrayerScheduleSection(
     onDarkFeed: Boolean = false,
     morphExpanded: Boolean? = null,
     showScheduleTitle: Boolean = true,
+    dashboard: Boolean = false,
 ) {
     var revealedCard by remember { mutableStateOf<RevealedPrayerCard?>(null) }
 
@@ -2208,20 +2216,20 @@ private fun PrayerScheduleSection(
 
     val scheduleHeader: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (dashboard) 48.dp else 44.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showScheduleTitle) Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (showScheduleTitle) Column(modifier = if (dashboard) Modifier.weight(1f) else Modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "Prayer times",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (dashboard) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (onDarkFeed) Color.White else MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = "Today's schedule",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = if (dashboard) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
                     color = if (onDarkFeed) Color.White.copy(alpha = .7f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -2238,7 +2246,7 @@ private fun PrayerScheduleSection(
                 // spring hands velocity over if the user toggles mid-flight.
                 val tuneButtonMinWidth by animateDpAsState(
                     targetValue = when {
-                        isTuning -> 88.dp
+                        isTuning || dashboard -> 88.dp
                         compact -> 126.dp
                         else -> 148.dp
                     },
@@ -2339,7 +2347,7 @@ private fun PrayerScheduleSection(
                         label = "tuneScheduleLabelMorph",
                     ) { tuning ->
                         Text(
-                            text = if (tuning) "Done" else "Tune schedule",
+                            text = if (tuning) "Done" else if (dashboard) "Tune" else "Tune schedule",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -2465,6 +2473,12 @@ private fun PrayerScheduleSection(
     }
 }
 
+private val SharedPrayerSlot.scheduleTime: String
+    get() = "${(hour % 12).takeUnless { it == 0 } ?: 12}:${minute.toString().padStart(2, '0')}"
+
+private val SharedPrayerSlot.schedulePeriod: String
+    get() = if (hour < 12) "AM" else "PM"
+
 @Composable
 private fun PrayerCardRow(
     slots: List<SharedPrayerSlot>,
@@ -2576,13 +2590,8 @@ private fun PrayerCard(
     } else {
         PrayerReferenceSlate
     }
-    val hour12 = when {
-        slot.hour == 0 -> 12
-        slot.hour > 12 -> slot.hour - 12
-        else -> slot.hour
-    }
-    val displayTime = "$hour12:${slot.minute.toString().padStart(2, '0')}"
-    val period = if (slot.hour < 12) "AM" else "PM"
+    val displayTime = slot.scheduleTime
+    val period = slot.schedulePeriod
     val offsetLabel = formatOffset(offsetMinutes).ifEmpty { "±0m" }
     val adjustWidth = 112.dp
     val resetWidth = 80.dp

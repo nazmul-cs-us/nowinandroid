@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -80,13 +85,39 @@ internal fun HomeReadingRecommendations(
         onReadingExpandedChange(expandedReading != null || previewedReading != null)
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onReadingExpandedChange(false) } }
-    Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
-        HorizontalDivider(color = ink.copy(alpha = .16f))
-        Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
+    Column(modifier.fillMaxWidth().padding(top = if (twoColumns) 0.dp else 12.dp)) {
+        if (twoColumns) {
+            Text("Further reading", modifier = Modifier.padding(bottom = 12.dp),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = ink)
+        } else {
+            HorizontalDivider(color = ink.copy(alpha = .16f))
+            Text("Further reading", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                style = HomeTypography.eyebrow, color = ink.copy(alpha = .72f))
+        }
         if (showModelDownload) {
             val progress by DeenlyKnowledgeRuntime.downloadProgress.collectAsState()
-            OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (twoColumns) {
+                OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Row(
+                        Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("On-device AI model · 940 MB", style = MaterialTheme.typography.titleMedium)
+                            Text("Get suggestions from your library. Your reading stays on this device.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val fraction = progress
+                        if (fraction == null) {
+                            Button(onClick = DeenlyKnowledgeRuntime::startModelDownload) { Text("Download") }
+                        } else {
+                            Text("Downloading… ${(fraction * 100).toInt()}%")
+                        }
+                    }
+                    progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+                }
+            } else OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 MissingModelDownloadCard(
                     downloading = progress != null,
                     downloadFraction = progress ?: 0f,
