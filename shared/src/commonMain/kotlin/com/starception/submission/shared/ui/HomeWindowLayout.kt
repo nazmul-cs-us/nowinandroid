@@ -47,7 +47,7 @@ internal fun dashboardLayout(width: Float, fontScale: Float): DashboardLayout {
     val split = pairedWidth >= minPrayerPair
     val pane = if (split) pairedWidth else content
     val columns = if (pane >= minPrayerPair) 2 else 1
-    val artwork = (pane * .60f).coerceIn(260f * scale, 380f * scale)
+    val artwork = (pane * .55f).coerceIn(260f * scale, 314f * scale)
     // Both headings have the same minimum height. The weather strip is 58pt
     // and the gaps below each heading add up to 24pt on either side.
     val rowHeight = if (split) (artwork + 58f) / 3 else 96f * scale

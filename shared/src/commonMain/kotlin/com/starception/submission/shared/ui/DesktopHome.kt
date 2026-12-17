@@ -52,6 +52,7 @@ internal fun DesktopHome(
     nextPrayer: String,
     countdown: String,
     prayerAlert: PrayerAlertState,
+    salahStatus: @Composable () -> Unit,
     readingSurah: String,
     readingSurahNumber: Int,
     useNightArtwork: Boolean,
@@ -61,6 +62,7 @@ internal fun DesktopHome(
     onOpenProfile: () -> Unit,
     onOpenInsight: (Int) -> Unit,
     onOpenQibla: () -> Unit,
+    readingCount: Int,
     onLoadMore: suspend () -> Unit,
     schedule: @Composable (Int, Dp) -> Unit,
     reflection: @Composable () -> Unit,
@@ -84,10 +86,11 @@ internal fun DesktopHome(
                 .collect { latestScrollingChange(it) }
         }
         DisposableEffect(Unit) { onDispose { latestScrollingChange(false) } }
-        LaunchedEffect(scrollState, page, loadDistance) {
+        // A short first batch may leave no scroll gesture to request another row.
+        LaunchedEffect(scrollState, page, readingCount, loadDistance) {
             snapshotFlow {
                 scrollState.value.takeIf {
-                    it > 0 && !scrollState.isScrollInProgress && !pager.isScrollInProgress &&
+                    readingCount in 1 until 18 && !scrollState.isScrollInProgress && !pager.isScrollInProgress &&
                         scrollState.maxValue - it < loadDistance
                 }
             }.filterNotNull().collect { latestLoadMore() }
@@ -122,7 +125,7 @@ internal fun DesktopHome(
             val insights: @Composable () -> Unit = {
                 Column {
                     DesktopHomeInsights(
-                        pager, skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert,
+                        pager, skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert, salahStatus,
                         readingSurah, readingSurahNumber, useNightArtwork, layout.artworkHeight.dp, onOpenInsight, onOpenQibla,
                     )
                     Spacer(Modifier.height(16.dp))
@@ -157,6 +160,7 @@ private fun DesktopHomeInsights(
     nextPrayer: String,
     countdown: String,
     prayerAlert: PrayerAlertState,
+    salahStatus: @Composable () -> Unit,
     readingSurah: String,
     readingSurahNumber: Int,
     useNightArtwork: Boolean,
@@ -243,6 +247,7 @@ private fun DesktopHomeInsights(
                             "Next · $nextName at $nextTime" + if (countdown.isBlank()) "" else " · in $countdown"
                         } else copy.detail
                         Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .9f))
+                        if (index == 1) salahStatus()
                     }
                 }
                 FilledIconButton(

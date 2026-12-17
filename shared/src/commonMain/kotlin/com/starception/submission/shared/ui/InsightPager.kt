@@ -222,6 +222,8 @@ internal fun preferredInsightExpansionExtent(
     return contentSizedInsightExtent(logicalPage, restingHeight, maximumHeight, measuredHeight)
 }
 
+private fun readingPaneWidth(window: Dp): Dp = (window - 44.dp).coerceIn(640.dp, 1120.dp)
+
 /** The swipeable insight tiles at the top of the home page. */
 @Composable
 fun InsightPager(
@@ -888,6 +890,7 @@ fun InsightPager(
                                 onPreferredHeightChange = { measuredHeight: Dp ->
                                     expandedHeightHints[2] = measuredHeight
                                 },
+                                wideReading = true,
                                 label = "Today's reading",
                                 title = if (isExpanded) "" else surah.nameEnglish,
                                 subtitle = readingPlayback.error
@@ -1194,7 +1197,12 @@ fun InsightPager(
             // Android's immersive reader keeps its close control on the artwork,
             // in the top-right control slot, instead of a separate heading row.
             if (immersiveHome && isExpanded) {
-                val endInset = ((maxWidth - if (expandedLogicalPage == 0) 768.dp else 684.dp) / 2)
+                val readerWidth = when (expandedLogicalPage) {
+                    0 -> 768.dp
+                    2 -> readingPaneWidth(maxWidth) + 44.dp
+                    else -> 684.dp
+                }
+                val endInset = ((maxWidth - readerWidth) / 2)
                     .coerceAtLeast(0.dp)
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(
@@ -1444,6 +1452,7 @@ private fun ExpandedReadingPreview(
     // Bismillah against the tile width here.
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val readingScrollState = rememberLazyListState()
+        val readingScale = (maxWidth.value / 640f).coerceIn(1f, 1.2f)
         val bismillahSize = (maxWidth.value * 0.048f).coerceIn(17f, 24f).sp
         // A pager needs a reading viewport, not the measured height of every
         // verse in the Surah. Avoid typesetting the entire chapter on Main.
@@ -1541,7 +1550,7 @@ private fun ExpandedReadingPreview(
                     surahNumber = surahNumber,
                     verses = verses,
                     arabicFont = arabicFont,
-                    arabicFontSize = arabicFontSize,
+                    arabicFontSize = arabicFontSize * readingScale,
                     showTranslation = showTranslation,
                     textAlignment = textAlignment,
                     tajweedAnnotations = tajweedAnnotations,
@@ -2724,6 +2733,7 @@ private fun ArtworkTile(
     subtitle: String,
     tileHeight: Dp,
     minimumExpandedContentHeight: Dp = 240.dp,
+    wideReading: Boolean = false,
     onPreferredHeightChange: (Dp) -> Unit = {},
     modifier: Modifier = Modifier,
     footerText: String? = null,
@@ -2789,8 +2799,9 @@ private fun ArtworkTile(
                     },
                 ),
         ) {
+            val paneWidth = if (wideReading) readingPaneWidth(maxWidth) else 640.dp
             val controlInset = if (fluidFullBleed && isExpanded)
-                ((maxWidth - 684.dp) / 2).coerceAtLeast(0.dp) else 0.dp
+                ((maxWidth - paneWidth - 44.dp) / 2).coerceAtLeast(0.dp) else 0.dp
             Image(
                 painter = if (onlinePage != null) com.starception.submission.core.images.currentHomeArtworkPainter(onlinePage)
                     else painterResource(artwork),
@@ -2940,7 +2951,7 @@ private fun ArtworkTile(
                             Box(
                                 modifier = Modifier
                                     .wrapContentWidth(Alignment.CenterHorizontally)
-                                    .widthIn(max = 640.dp)
+                                    .widthIn(max = paneWidth)
                                     .fillMaxSize()
                                     .testTag("insight-expanded-content")
                                     .then(

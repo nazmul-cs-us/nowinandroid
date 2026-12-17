@@ -51,7 +51,7 @@ internal fun ExpandedPrayerNowStage(day: SharedPrayerDay) {
     val countdownFirst = style == PrayerArcStyle.COUNTDOWN && next != null
     fun name(value: String) = if (day.isFriday && value == "Dhuhr") "Jumu’ah" else value
     val primaryLabel = when {
-        countdownFirst && next != null -> "until ${name(next.name)}"
+        countdownFirst -> "until ${name(next.name)}"
         current != null -> "since ${name(current.name)}"
         next != null -> "until ${name(next.name)}"
         else -> ""
@@ -86,8 +86,10 @@ internal fun ExpandedPrayerNowStage(day: SharedPrayerDay) {
                     counterTag = counterTag,
                 )
             } else {
-                PrayerArcDuration(primaryMinutes, large = true, Modifier.testTag(counterTag), style)
-                Text(primaryLabel, color = PrayerArcGold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PrayerArcDuration(primaryMinutes, large = true, Modifier.testTag(counterTag), style)
+                    Text(primaryLabel, color = PrayerArcGold, style = MaterialTheme.typography.titleMedium)
+                }
             }
 
             previewMinute?.let {

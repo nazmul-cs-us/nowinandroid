@@ -970,6 +970,9 @@ fun PrayerTimesScreen(
                                           nextPrayer = day.nextPrayer.orEmpty(),
                                           countdown = day.countdown,
                                           prayerAlert = nextPrayerState,
+                                          salahStatus = {
+                                              DetectedPrayerStatus(salah.detectionSources, today, prayerTimeZone)
+                                          },
                                           readingSurah = coverReadingSurah.nameEnglish,
                                           readingSurahNumber = coverReadingSurah.number,
                                           profileLabel = homeAccountGreetingLabel(familyAccount(), contentStore.profile().displayName),
@@ -980,6 +983,7 @@ fun PrayerTimesScreen(
                                           onOpenInsight = ::openHomeInsight,
                                           onOpenQibla = onOpenQibla,
                                           onScrollingChange = { homeScrolling.value = it },
+                                          readingCount = HomePageReflections.readings[coverPage].orEmpty().size,
                                           onLoadMore = { loadDashboardReadings(more = true) },
                                           schedule = { columns, rowHeight ->
                                               PrayerScheduleSection(

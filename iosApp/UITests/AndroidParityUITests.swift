@@ -58,6 +58,8 @@ final class AndroidParityUITests: XCTestCase {
                 let app = XCUIApplication()
                 app.launchArguments = ["--start-home", "--expand-insight=\(page)"]
                 app.launch()
+                let skip = app.buttons["Skip for now"]
+                if skip.waitForExistence(timeout: 3) { skip.tap() }
                 let reader = app.descendants(matching: .any)["home-insight-reader"].firstMatch
                 XCTAssertTrue(reader.waitForExistence(timeout: 30), app.debugDescription)
                 let close = app.buttons["Collapse insight"].firstMatch
@@ -77,7 +79,7 @@ final class AndroidParityUITests: XCTestCase {
                 } else if page == 2 {
                     let mushaf = app.descendants(matching: .any)["todayQuranMushaf"].firstMatch
                     XCTAssertTrue(mushaf.waitForExistence(timeout: 30), app.debugDescription)
-                    XCTAssertLessThanOrEqual(mushaf.frame.width, 641)
+                    XCTAssertEqual(mushaf.frame.width, min(window.width - 44, 1120), accuracy: 2)
                     XCTAssertEqual(mushaf.frame.midX, window.midX, accuracy: 2)
                     XCTAssertLessThanOrEqual(mushaf.frame.maxY, window.maxY - 12)
                 }
@@ -102,16 +104,18 @@ final class AndroidParityUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
-        app.launchArguments = ["--start-home", "--desktop-navigation"]
+        app.launchArguments = ["--start-home", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
         app.launch()
         let window = app.windows.firstMatch.frame
         guard window.width >= 800 else { throw XCTSkip("Use a wide iPad simulator for the Mac layout.") }
         let rail = app.descendants(matching: .any)["desktopNavigation"].firstMatch
+        let skip = app.buttons["Skip for now"]
+        if skip.waitForExistence(timeout: 5) { skip.tap() }
         let artwork = app.descendants(matching: .any)["desktop-home-canvas"].firstMatch
         let schedule = app.descendants(matching: .any)["home-prayer-schedule"].firstMatch
         let location = app.descendants(matching: .any)["home-location-weather"].firstMatch
         XCTAssertTrue(rail.waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssertTrue(artwork.exists && schedule.exists && location.exists, app.debugDescription)
+        XCTAssertTrue(artwork.waitForExistence(timeout: 20) && schedule.exists && location.exists, app.debugDescription)
         XCTAssertLessThan(rail.frame.maxX, artwork.frame.minX)
         XCTAssertLessThan(artwork.frame.maxX, schedule.frame.minX)
         XCTAssertGreaterThan(location.frame.minY, artwork.frame.maxY)
@@ -121,6 +125,8 @@ final class AndroidParityUITests: XCTestCase {
         XCTAssertTrue(voice.exists)
         XCTAssertLessThan(voice.frame.maxX, artwork.frame.minX)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+        let guide = app.buttons["appGuideNext"]
+        if guide.waitForExistence(timeout: 2) { guide.tap() }
         artwork.swipeLeft()
         XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
     }

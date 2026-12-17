@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import com.starception.submission.core.designsystem.component.insightReadingEdges
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.InlineTextContent
@@ -136,8 +139,14 @@ private fun MushafPageView(
     openingContent: (@Composable () -> Unit)?,
     recitingAyah: Int?,
 ) {
+    val scroll = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = scroll,
+        contentPadding = PaddingValues(bottom = if (embedded) 16.dp else 0.dp),
+        modifier = if (embedded) Modifier.fillMaxSize().insightReadingEdges(
+            canScrollBackward = { scroll.canScrollBackward },
+            canScrollForward = { scroll.canScrollForward },
+        ) else Modifier.fillMaxSize(),
     ) {
         if (openingContent != null) {
             item(key = "album_info") { openingContent() }

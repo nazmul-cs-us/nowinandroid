@@ -2,6 +2,8 @@ package com.starception.submission.shared.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -184,7 +186,7 @@ internal fun HomeReadingRecommendations(
                             HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
                             HomeReadingKind.Dua -> FurtherReadingKind.Dua
                         },
-                        modifier = Modifier.padding(bottom = if (index == visibleCards.lastIndex) 0.dp else 12.dp)
+                        modifier = Modifier.padding(bottom = if (twoColumns || index == visibleCards.lastIndex) 0.dp else 12.dp)
                             .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
                         first = index == 0,
                         last = index == visibleCards.lastIndex,
@@ -224,9 +226,11 @@ private fun ReadingRows(twoColumns: Boolean, count: Int, content: @Composable (M
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         maxItemsInEachRow = 2,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        content(Modifier.weight(1f))
+        content(Modifier.weight(1f).fillMaxRowHeight()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)))
         if (count % 2 != 0) Spacer(Modifier.weight(1f))
     }
 }
