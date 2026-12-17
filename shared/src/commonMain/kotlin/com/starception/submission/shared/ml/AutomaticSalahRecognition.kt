@@ -15,6 +15,7 @@ internal class AutomaticSalahRecognition(
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
     private var lastAcceptedEvidence = 0L
+    private var lastSettlingFloor = 0L
     private var motionOwnsSession = false
     private var modelOwnsSession = false
     private var lastMotionPosture: SalahPosture? = null
@@ -23,7 +24,7 @@ internal class AutomaticSalahRecognition(
 
     fun reset() {
         motion.reset(); modelValidator.reset(); lastTimestamp = 0; lastMotionEvidence = 0
-        lastAcceptedEvidence = 0; motionOwnsSession = false; modelOwnsSession = false
+        lastAcceptedEvidence = 0; lastSettlingFloor = 0; motionOwnsSession = false; modelOwnsSession = false
         lastMotionPosture = null; completedRakahs = 0
     }
 
@@ -42,6 +43,7 @@ internal class AutomaticSalahRecognition(
         }
         lastTimestamp = now
         val pose = if (patternFallbackEnabled) motion.detect(sample) else null
+        if (motion.isSettlingFloor) lastSettlingFloor = now
         if (pose != null) { lastMotionEvidence = now; lastMotionPosture = pose }
         val model = if (modelPosture != null && modelConfidence != null && modelConfidence.isFinite())
             modelValidator.processDetection(modelPosture, modelConfidence, now) else null
@@ -51,7 +53,8 @@ internal class AutomaticSalahRecognition(
         }
         val evidence = when { motionOwnsSession -> pose != null; modelOwnsSession -> model?.accepted == true; else -> false }
         if (evidence) lastAcceptedEvidence = now
-        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000)
+        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000 &&
+            !(motionOwnsSession && floorIsSettling(now, lastAcceptedEvidence)))
             return interrupt("No stable prayer evidence for 10 seconds", finished = true)
         if (motionOwnsSession) { completedRakahs = motion.completedRakahs; return motionResult(pose, SalahSequenceValidator.PrayerState.CONFIRMED) }
         if (modelOwnsSession && model != null) {
@@ -59,7 +62,7 @@ internal class AutomaticSalahRecognition(
             return Result(modelPosture, modelConfidence, "model_prediction", model)
         }
         if (motion.isTracking) {
-            if (lastMotionEvidence != 0L && now - lastMotionEvidence > 10_000) { motion.reset(); lastMotionPosture = null }
+            if (lastMotionEvidence != 0L && now - lastMotionEvidence > 10_000 && !floorIsSettling(now, lastMotionEvidence)) { motion.reset(); lastSettlingFloor = 0; lastMotionPosture = null }
             else return motionResult(pose, if (motion.hasOrderedBow) SalahSequenceValidator.PrayerState.DETECTING else SalahSequenceValidator.PrayerState.IDLE)
         }
         return model?.let {
@@ -68,6 +71,9 @@ internal class AutomaticSalahRecognition(
                     rakahCount = 0, message = "Waiting for a complete ordered motion cycle; model output is diagnostic only") else it)
         }
     }
+
+    private fun floorIsSettling(now: Long, lastEvidence: Long): Boolean =
+        lastSettlingFloor > 0L && now - lastSettlingFloor in 0L..1_000L && now - lastEvidence <= 12_000L
 
     private fun interrupt(message: String, finished: Boolean = false): Result? {
         val active = motionOwnsSession || modelOwnsSession; val count = completedRakahs; val posture = lastMotionPosture

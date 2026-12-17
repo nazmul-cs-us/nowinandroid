@@ -10,6 +10,7 @@ internal class RelativeSalahDetector {
     val hasDetectedPrayer get() = motion.hasDetectedPrayer
     val hasOrderedBow get() = motion.hasOrderedBow
     val isTracking get() = motion.isTracking
+    val isSettlingFloor get() = motion.isSettlingFloor
     fun reset() = motion.reset()
     fun diagnosticSummary() = motion.diagnosticSummary()
 

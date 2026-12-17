@@ -17,6 +17,7 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
     private var lastAcceptedEvidence = 0L
+    private var lastSettlingFloor = 0L
     private var motionOwnsSession = false
     private var modelOwnsSession = false
     private var lastMotionPosture: SalahPosture? = null
@@ -33,6 +34,7 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         lastTimestamp = 0L
         lastMotionEvidence = 0L
         lastAcceptedEvidence = 0L
+        lastSettlingFloor = 0L
         motionOwnsSession = false
         modelOwnsSession = false
         lastMotionPosture = null
@@ -61,6 +63,7 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         lastTimestamp = now
 
         val pose = if (patternFallbackEnabled) motion.detect(sample) else null
+        if (motion.isSettlingFloor) lastSettlingFloor = now
         if (pose != null) {
             lastMotionEvidence = now
             lastMotionPosture = pose
@@ -80,7 +83,8 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
             else -> false
         }
         if (evidence) lastAcceptedEvidence = now
-        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000L) {
+        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000L &&
+            !(motionOwnsSession && floorIsSettling(now, lastAcceptedEvidence))) {
             return interrupt("No stable prayer evidence for 10 seconds")
         }
 
@@ -93,8 +97,9 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
             return Result(modelPosture, modelConfidence, "model_prediction", model)
         }
         if (motion.isTracking) {
-            if (lastMotionEvidence != 0L && now - lastMotionEvidence > 10_000L) {
+            if (lastMotionEvidence != 0L && now - lastMotionEvidence > 10_000L && !floorIsSettling(now, lastMotionEvidence)) {
                 motion.reset()
+                lastSettlingFloor = 0L
                 lastMotionPosture = null
             } else {
                 return motionResult(pose, if (motion.hasOrderedBow) SalahSequenceValidator.PrayerState.DETECTING
@@ -108,6 +113,12 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
                     message = "Waiting for a complete ordered motion cycle; model output is diagnostic only") else it)
         }
     }
+
+    // Do not complete/reset in the middle of earning an 800ms floor hold.
+    // This never refreshes accepted evidence or advances a stage. The extra
+    // budget is capped at two seconds, including short gyro/hold interruptions.
+    private fun floorIsSettling(now: Long, lastEvidence: Long): Boolean =
+        lastSettlingFloor > 0L && now - lastSettlingFloor in 0L..1_000L && now - lastEvidence <= 12_000L
 
     private fun interrupt(message: String): Result? {
         val active = motionOwnsSession || modelOwnsSession

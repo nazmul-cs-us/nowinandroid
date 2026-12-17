@@ -48,6 +48,8 @@ class RelativeSalahMotionDetector {
 
     private var stage = Stage.ACQUIRE
     private var upright: Vector? = null
+    private var standingBeforeBow: Vector? = null
+    private var alternativeStanding: Vector? = null
     private var bow: Vector? = null
     private var firstProstration: Vector? = null
     private var secondProstration: Vector? = null
@@ -66,10 +68,28 @@ class RelativeSalahMotionDetector {
         private set
     val hasDetectedPrayer get() = completedCycles > 0
     val isTracking get() = upright != null
+    /** A plausible floor candidate is still earning its hold; never a counted pose. */
+    val isSettlingFloor: Boolean get() {
+        val direction = candidate ?: return false
+        val reference = upright ?: return false
+        val distance = reference.angle(direction)
+        val bowDistance = bow?.let(reference::angle) ?: return false
+        val floor = distance in maxOf(12.0, bowDistance * 1.2)..50.0 &&
+            (if (completedCycles > 0) prostrationFamily?.angle(direction)?.let { it <= 25.0 && it < distance } == true
+            else bow?.angle(direction)?.let { it >= 8.0 } == true)
+        return floor && when (stage) {
+            Stage.PROSTRATE -> true
+            Stage.SECOND_PROSTRATION -> firstProstration?.angle(direction)?.let { it <= 20.0 } == true &&
+                seatedReference?.angle(direction)?.let { it >= 25.0 } == true
+            else -> false
+        }
+    }
 
     fun reset() {
         stage = Stage.ACQUIRE
         upright = null
+        standingBeforeBow = null
+        alternativeStanding = null
         bow = null
         firstProstration = null
         secondProstration = null
@@ -110,12 +130,11 @@ class RelativeSalahMotionDetector {
         val previous = candidate
         val reference = upright
         val bowed = bow
-        val minimumBow = if (completedCycles > 0) 1.5 else 5.0
+        val minimumBow = if (completedCycles > 0) 1.5 else 3.0
         // Bowing and the upright return can be closer than the permitted pocket
         // wobble. Do not average the two sides of that transition into one hold.
-        val crossedReturnBoundary = stage == Stage.RETURN && previous != null && reference != null && bowed != null &&
-            (((direction.angle(reference) < direction.angle(bowed)) != (previous.angle(reference) < previous.angle(bowed))) ||
-                (completedCycles > 0 && previous.angle(bowed) < 1.5 && direction.angle(bowed) >= 1.5))
+        val crossedReturnBoundary = stage == Stage.RETURN && previous != null && bowed != null &&
+            previous.angle(bowed) < 1.5 && direction.angle(bowed) >= 1.5
         // Likewise, a slow bow must start its own hold rather than being averaged
         // together with the preceding upright hold just because both are low-spin.
         val crossedBowBoundary = stage == Stage.BOW && previous != null && reference != null &&
@@ -143,7 +162,7 @@ class RelativeSalahMotionDetector {
         val bowDistance = bow?.let(reference::angle) ?: 0.0
         val bowDeparture = bow?.angle(direction) ?: 0.0
         val continuing = completedCycles > 0
-        val minimumBow = if (continuing) 1.5 else 5.0
+        val minimumBow = if (continuing) 1.5 else 3.0
         // A pocket can settle sideways after a bow. Requiring a near-exact return
         // to its old direction lost a stable upright hold and split a real session.
         // Accept a distinct held return progressing toward upright within a bounded
@@ -157,14 +176,16 @@ class RelativeSalahMotionDetector {
         val minimumReturnDeparture = if (continuing) maxOf(1.5, minOf(3.0, bowDistance * .4)) else 1.5
         val returned = bowDeparture >= minimumReturnDeparture &&
             (distance <= maxOf(4.0, bowDistance * .6) || returnedWithDrift || (continuing && distance <= 12.0))
-        val inBowHalfPlane = bow?.let { bowed ->
-            // A larger displacement in the bow's half-plane, not an unrelated
-            // sideways phone adjustment. This comparison is frame invariant.
-            val tangent = bowed - reference * reference.dot(bowed)
-            tangent.dot(direction) > 0.0
-        } == true
+        // A phone in a trouser pocket can move sideways in prostration, opposite
+        // the bow's lateral direction. Require a separate held displacement,
+        // then corroborate it with a distinct sit and matching second floor hold.
+        val distinctInitialFloor = bowDeparture >= 8.0
         val prostrating = distance in maxOf(12.0, bowDistance * 1.2)..50.0 &&
-            (if (continuing) prostrationFamily?.angle(direction)?.let { it <= 25.0 && it < distance } == true else inBowHalfPlane)
+            (if (continuing) prostrationFamily?.angle(direction)?.let { it <= 25.0 && it < distance } == true else distinctInitialFloor)
+        val settledStanding = standingBeforeBow?.let { standing ->
+            standing.angle(reference) >= 8.0 && standing.angle(direction) <= 6.0 &&
+                (prostrationFamily?.angle(direction)?.let { it > standing.angle(direction) + 5.0 } != false)
+        } == true
         // Learn the seated family from the first intervening sit. A large angle
         // from standing alone also describes putting the phone flat on a desk.
         val seated = distance >= 38.0 && (seatedReference?.angle(direction)?.let { it <= 45.0 } != false)
@@ -174,6 +195,8 @@ class RelativeSalahMotionDetector {
                 distance in minimumBow..18.0 -> {
                     refineUprightOnce = false
                     bow = direction
+                    standingBeforeBow = reference
+                    alternativeStanding = null
                     orderedCycleStartedAt = timestampMs
                     hasOrderedBow = true
                     stage = Stage.RETURN
@@ -201,17 +224,42 @@ class RelativeSalahMotionDetector {
                     // Carry the observed return frame forward, rather than making
                     // the remaining cycle inherit the earlier pocket alignment.
                     upright = direction
+                    alternativeStanding = null
                     stage = Stage.PROSTRATE
                     Posture.UPRIGHT
+                }
+                // Retain both interpretations of a long, unconfirmed setup
+                // tilt. A genuine long bow can still return to the old frame
+                // through the branch above; a later distinct bow can instead
+                // establish the long-held frame as standing, without manual
+                // pocket selection or throwing away an already counted cycle.
+                completedCycles == 0 && alternativeStanding?.angle(direction)?.let { it in 3.0..18.0 } == true -> {
+                    upright = alternativeStanding
+                    standingBeforeBow = alternativeStanding
+                    bow = direction
+                    alternativeStanding = null
+                    orderedCycleStartedAt = timestampMs
+                    Posture.BOWED
                 }
                 // A phone held/tilted before being pocketed is not a completed
                 // bow. Discard that unconfirmed candidate and acquire the new
                 // stable frame rather than requiring a manual restart.
                 completedCycles == 0 && distance > 45.0 && timestampMs - candidateSince >= 2_000 -> acquireReference(direction)
-                bow?.angle(direction)?.let { it <= 3.0 } == true -> Posture.BOWED
+                bow?.angle(direction)?.let { it <= 3.0 } == true -> {
+                    if (completedCycles == 0 && timestampMs - candidateSince >= 15_000) alternativeStanding = direction
+                    Posture.BOWED
+                }
                 else -> null
             }
             Stage.PROSTRATE -> when {
+                // A shallow bow can contain a temporary sideways plateau that
+                // satisfies the bounded return cone before the actual return.
+                // Recover the clearly standing frame instead of timing out just
+                // as the first real floor hold settles in the next window.
+                settledStanding -> {
+                    upright = direction
+                    Posture.UPRIGHT
+                }
                 prostrating -> {
                     firstProstration = direction
                     stage = Stage.SIT
@@ -266,6 +314,8 @@ class RelativeSalahMotionDetector {
 
     private fun acquireReference(direction: Vector): Posture {
         upright = direction
+        standingBeforeBow = null
+        alternativeStanding = null
         bow = null
         firstProstration = null
         secondProstration = null
