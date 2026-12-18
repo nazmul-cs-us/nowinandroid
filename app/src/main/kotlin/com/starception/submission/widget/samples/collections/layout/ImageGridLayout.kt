@@ -33,13 +33,14 @@ import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.components.CircleIconButton
-import androidx.glance.appwidget.components.Scaffold
-import androidx.glance.appwidget.components.TitleBar
+import com.starception.submission.widget.WidgetScaffold as Scaffold
+import com.starception.submission.widget.WidgetTitleBar as TitleBar
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.wrapContentHeight
 import androidx.glance.text.FontWeight
@@ -162,17 +163,18 @@ private fun GridItem(
         val imageProvider = if (item.image != null) {
             ImageProvider(item.image)
         } else {
-            ImageProvider(R.drawable.sample_placeholder_image)
+            ImageProvider(R.drawable.ic_quran_notification)
         }
 
         Image(
             provider = imageProvider,
             contentDescription = item.imageContentDescription,
+            colorFilter = if (item.image == null) androidx.glance.ColorFilter.tint(GlanceTheme.colors.primary) else null,
             contentScale = ContentScale.Fit,
             modifier = GlanceModifier
                 .cornerRadius(imageCornerRadius)
                 .fillMaxWidth()
-                .wrapContentHeight(),
+                .height((((LocalSize.current.width.value - 24f) / gridCells) * 9f / 16f).dp),
         )
     }
 

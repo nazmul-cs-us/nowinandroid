@@ -38,6 +38,7 @@ private const val FLATICON_URL = "https://www.flaticon.com/uicons"
 private const val TAFSIR_ICON_URL = "https://www.flaticon.com/free-icon/quran_5452447"
 private const val ROSARY_ICON_URL = "https://www.flaticon.com/free-icon/rosary_7190774"
 private const val PRAYER_RUG_ICON_URL = "https://www.flaticon.com/free-icon/prayer-rug_7221036"
+private const val MOSQUE_ICON_URL = "https://www.flaticon.com/free-icon/mosque_15018020"
 private const val OPEN_METEO_URL = "https://open-meteo.com/"
 private const val METEOCONS_URL = "https://meteocons.com/"
 
@@ -83,6 +84,7 @@ fun AboutSection(
             text = "Interface, location, and weather PNG icons by Flaticon creators. " +
                 "Tafsir Quran icon by smashingstocks from Flaticon. " +
                 "Remembrance rosary by Magnific and prayer rug by Deylotus Creative Design, from Flaticon. " +
+                "Home and prayer mosque icon by ARIF MIFTAHUL ANWAR, from Flaticon. " +
                 "Animated weather icons by Meteocons. Weather data by Open-Meteo.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -145,6 +147,10 @@ fun AboutSection(
 
             TextButton(onClick = { uriHandler.openUri(PRAYER_RUG_ICON_URL) }) {
                 Text(text = "Prayer rug by Deylotus Creative Design")
+            }
+
+            TextButton(onClick = { uriHandler.openUri(MOSQUE_ICON_URL) }) {
+                Text(text = "Mosque icon by ARIF MIFTAHUL ANWAR")
             }
 
             TextButton(

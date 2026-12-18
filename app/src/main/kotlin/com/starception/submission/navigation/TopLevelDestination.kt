@@ -17,6 +17,7 @@
 package com.starception.submission.navigation
 
 import androidx.annotation.StringRes
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.starception.submission.R
 import com.starception.submission.core.designsystem.icon.NiaIcons
@@ -51,6 +52,7 @@ enum class TopLevelDestination(
     @StringRes val titleTextId: Int,
     val route: KClass<*>,
     val baseRoute: KClass<*> = route,
+    @DrawableRes val iconRes: Int? = null,
 ) {
     HOME(
         selectedIcon = NiaIcons.Home,
@@ -58,6 +60,7 @@ enum class TopLevelDestination(
         iconTextId = R.string.prayer_times_title,
         titleTextId = R.string.prayer_times_title,
         route = PrayerTimesRoute::class,
+        iconRes = R.drawable.flaticon_mosque_15018020,
     ),
     FOR_YOU(
         selectedIcon = NiaIcons.Upcoming,
@@ -86,6 +89,7 @@ enum class TopLevelDestination(
         iconTextId = R.string.family_title,
         titleTextId = R.string.family_title,
         route = com.starception.submission.family.FamilyRoute::class,
+        iconRes = R.drawable.family_icon_contacts,
     ),
     INTERESTS(
         selectedIcon = NiaIcons.Grid3x3,

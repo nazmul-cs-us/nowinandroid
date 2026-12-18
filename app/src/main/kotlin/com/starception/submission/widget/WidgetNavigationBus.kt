@@ -17,12 +17,17 @@
 package com.starception.submission.widget
 
 import android.content.Intent
+import com.starception.submission.navigation.TopLevelDestination
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Where a widget tap wants the app to land. */
 sealed interface WidgetNavigationTarget {
+
+    data class AppTab(val destination: TopLevelDestination) : WidgetNavigationTarget
+    data object Search : WidgetNavigationTarget
+    data object Settings : WidgetNavigationTarget
 
     data class Hadith(
         val databaseFile: String,
@@ -94,6 +99,11 @@ object WidgetNavigationBus {
         val kind = intent?.getStringExtra(EXTRA_KIND) ?: return null
         intent.removeExtra(EXTRA_KIND)
         return when (kind) {
+            KIND_SEARCH -> WidgetNavigationTarget.Search
+            KIND_SETTINGS -> WidgetNavigationTarget.Settings
+            KIND_APP_TAB -> intent.getStringExtra(EXTRA_APP_TAB)?.let { name ->
+                widgetAppTabs.firstOrNull { it.name == name }?.let { WidgetNavigationTarget.AppTab(it) }
+            }
             KIND_HADITH -> WidgetNavigationTarget.Hadith(
                 databaseFile = intent.getStringExtra(EXTRA_HADITH_DB) ?: return null,
                 hadithNumber = intent.getIntExtra(EXTRA_HADITH_NUMBER, -1).takeIf { it > 0 }
@@ -119,6 +129,12 @@ object WidgetNavigationBus {
 
     /** Puts [target] on an intent in the form [consume] expects. */
     fun put(intent: Intent, target: WidgetNavigationTarget): Intent = when (target) {
+        WidgetNavigationTarget.Search -> intent.putExtra(EXTRA_KIND, KIND_SEARCH)
+        WidgetNavigationTarget.Settings -> intent.putExtra(EXTRA_KIND, KIND_SETTINGS)
+        is WidgetNavigationTarget.AppTab -> {
+            require(target.destination in widgetAppTabs)
+            intent.putExtra(EXTRA_KIND, KIND_APP_TAB).putExtra(EXTRA_APP_TAB, target.destination.name)
+        }
         is WidgetNavigationTarget.Hadith ->
             intent
                 .putExtra(EXTRA_KIND, KIND_HADITH)
@@ -141,6 +157,12 @@ object WidgetNavigationBus {
     }
 
     const val EXTRA_KIND = "widget_target_kind"
+    private const val KIND_APP_TAB = "app_tab"
+    private const val KIND_SEARCH = "search"
+    private const val KIND_SETTINGS = "settings"
+    private const val EXTRA_APP_TAB = "widget_app_tab"
+    internal val widgetAppTabs = listOf(TopLevelDestination.HOME, TopLevelDestination.BOOKMARKS,
+        TopLevelDestination.COURSE, TopLevelDestination.FAMILY, TopLevelDestination.INTERESTS)
     private const val EXTRA_HADITH_DB = "widget_hadith_db"
     private const val EXTRA_HADITH_NUMBER = "widget_hadith_number"
     private const val EXTRA_COLLECTION = "widget_collection"

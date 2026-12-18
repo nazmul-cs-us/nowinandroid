@@ -66,7 +66,7 @@
         android:gravity="center"
         android:includeFontPadding="false"
         android:paddingHorizontal="10dp"
-        android:text="HADITH"
+        android:text="DAILY READING"
         android:textColor="@color/prayer_widget_on_card"
         android:textSize="10sp"
         android:textStyle="bold" />
@@ -80,7 +80,7 @@
         android:fontFamily="@font/ubuntu_sans"
         android:includeFontPadding="false"
         android:maxLines="4"
-        android:text="The Prophet ﷺ taught us to bring mindfulness and kindness into our daily actions."
+        android:text="A source-backed dua or hadith appears here. Open Deenly to read the full passage."
         android:textColor="@color/prayer_widget_on_background"
         android:textSize="14sp" />
 
@@ -88,24 +88,27 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:fontFamily="@font/ubuntu_sans"
             android:includeFontPadding="false"
-            android:text="Bukhari"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Preview"
             android:textColor="@color/prayer_widget_muted"
             android:textSize="10sp" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="@font/ubuntu_sans"
             android:includeFontPadding="false"
-            android:text="#154 · Ablutions"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="From your downloaded sources"
             android:textColor="@color/prayer_widget_muted"
             android:textSize="10sp" />
     </LinearLayout>

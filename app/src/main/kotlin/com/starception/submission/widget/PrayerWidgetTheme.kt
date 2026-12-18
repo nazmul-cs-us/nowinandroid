@@ -82,6 +82,7 @@ internal suspend fun loadWidgetThemeSource(context: Context): WidgetThemeSource 
 private val LocalCookieWidgetGradient = staticCompositionLocalOf<ImageProvider> {
     error("Cookie widget gradient was not provided")
 }
+internal val LocalWidgetPlateImage = staticCompositionLocalOf<ImageProvider?> { null }
 internal val LocalWidgetAppearance = staticCompositionLocalOf { WidgetAppearanceSettings() }
 
 /**
@@ -151,11 +152,13 @@ internal fun StarceptionWidgetTheme(
         primary = ColorProvider(Color(0xFFFFFFFF)),
         secondary = ColorProvider(Color(0xFFFFFFFF)),
     )
-    val useWallpaperColors = source.appearance.backgroundType ==
-        WidgetBackgroundType.DYNAMIC_COLOR
+    val useWallpaperColors = source.appearance.backgroundType in
+        setOf(WidgetBackgroundType.DYNAMIC_COLOR, WidgetBackgroundType.GLASS)
     val scheme = niaColorScheme(
         context = context,
-        darkTheme = darkTheme,
+        // Artwork uses a dark readability palette in both modes. The selected
+        // mode still controls the artwork veil and is never changed in storage.
+        darkTheme = darkTheme || source.appearance.backgroundType == WidgetBackgroundType.HOME_ARTWORK,
         // Dynamic color means the phone wallpaper palette. Basic retains the app's
         // selected brand/custom colors while deliberately avoiding wallpaper colors.
         themeBrand = if (useWallpaperColors) ThemeBrand.DEFAULT else userData.themeBrand,
@@ -210,6 +213,7 @@ internal fun StarceptionWidgetTheme(
         primary = if (transparentBackground) readableOnWallpaper else scheme.primary,
         secondary = if (transparentBackground) readableOnWallpaperMuted else scheme.secondary,
         tertiary = if (transparentBackground) readableOnWallpaperMuted else scheme.tertiary,
+        onTertiary = if (source.appearance.backgroundType == WidgetBackgroundType.HOME_ARTWORK) Color(0xFF102033) else scheme.onTertiary,
     )
     // The hero uses the selected primary hue on a fixed forest photograph. Some custom
     // themes resolve to a dark or muted primary that disappears on that surface, so lift
@@ -266,9 +270,17 @@ internal fun StarceptionWidgetTheme(
     val backgroundColors = when (source.appearance.backgroundType) {
         WidgetBackgroundType.BASIC -> basicGradientColors
         WidgetBackgroundType.DYNAMIC_COLOR -> dynamicGradientColors
+        WidgetBackgroundType.GLASS -> if (darkTheme) listOf(Color(0xFF314052), Color(0xFF152031))
+            else listOf(Color(0xFFF1F6FF), Color(0xFFCEDAE9))
+        WidgetBackgroundType.HOME_ARTWORK -> listOf(Color(0xFF102033), Color(0xFF102033))
     }
     val useSamsungGradientDirection = source.appearance.backgroundType ==
         WidgetBackgroundType.BASIC && basicBackgroundColor == null
+    val surfaceSize = androidx.glance.LocalSize.current
+    val surfacePixels = widgetSurfacePixels(surfaceSize.width.value, surfaceSize.height.value,
+        context.resources.displayMetrics.density, drawRectangularBackground)
+    val surfaceWidth = surfacePixels.first
+    val surfaceHeight = surfacePixels.second
     val gradient = remember(
         userData,
         source.appearance,
@@ -289,8 +301,14 @@ internal fun StarceptionWidgetTheme(
         scheme,
         backgroundColors,
         useSamsungGradientDirection,
+        surfaceWidth, surfaceHeight, drawRectangularBackground,
     ) {
-        if (drawRectangularBackground) {
+        if (source.appearance.backgroundType.isIllustratedSurface()) {
+            WidgetSurfaceArtwork.render(context, source.appearance.backgroundType, darkTheme,
+                width = surfaceWidth, height = surfaceHeight,
+                maskRes = if (drawRectangularBackground) null else R.drawable.four_side_cookie_background,
+                plateAlpha = backgroundAlpha)
+        } else if (drawRectangularBackground) {
             gradient
         } else {
             createMaskedHomeGradient(
@@ -305,6 +323,8 @@ internal fun StarceptionWidgetTheme(
     GlanceTheme(colors = ColorProviders(light = widgetScheme, dark = widgetScheme)) {
         CompositionLocalProvider(
             LocalCookieWidgetGradient provides ImageProvider(cookieGradient),
+            LocalWidgetPlateImage provides if (drawRectangularBackground && source.appearance.showBackground &&
+                source.appearance.backgroundType.isIllustratedSurface()) ImageProvider(cookieGradient) else null,
             LocalWidgetAppearance provides source.appearance,
             LocalWidgetDarkTheme provides darkTheme,
             LocalTransparentWidgetForeground provides transparentForeground,
@@ -312,7 +332,7 @@ internal fun StarceptionWidgetTheme(
             // The plate is the colour on the @android:id/background view itself, not a
             // bitmap layered behind it, so the slider's alpha is the view's alpha and the
             // wallpaper shows through exactly as much as the setting says.
-            LocalWidgetHostBackground provides if (source.appearance.showBackground) {
+            LocalWidgetHostBackground provides if (source.appearance.showBackground && !source.appearance.backgroundType.isIllustratedSurface()) {
                 ColorProvider(backgroundColors.first().copy(alpha = backgroundAlpha))
             } else {
                 TransparentWidgetBackground
@@ -330,6 +350,12 @@ internal fun GlanceModifier.themedCookieWidgetBackground(): GlanceModifier = bac
     alpha = LocalWidgetAppearance.current.effectiveBackgroundAlpha(),
     contentScale = ContentScale.FillBounds,
 )
+
+/** Paint the actual launcher-background view so host opacity controls still target the plate. */
+@Composable
+internal fun GlanceModifier.themedWidgetPlate(): GlanceModifier = LocalWidgetPlateImage.current?.let {
+    background(it, contentScale = ContentScale.FillBounds, alpha = LocalWidgetAppearance.current.effectiveBackgroundAlpha())
+} ?: background(LocalWidgetHostBackground.current)
 
 /** Applies a global widget-opacity value to drawable artwork before it enters RemoteViews. */
 internal fun alphaAdjustedImageProvider(

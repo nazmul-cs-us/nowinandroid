@@ -83,7 +83,7 @@ class TextWithImageAppWidget : GlanceAppWidget() {
 
         TextWithImageLayout(
             title = context.getString(R.string.sample_text_and_image_app_widget_name),
-            titleIconRes = R.drawable.sample_text_icon,
+            titleIconRes = R.drawable.flaticon_mosque_15018020,
             titleBarActionIconRes = R.drawable.sample_refresh_icon,
             titleBarActionIconContentDescription = context.getString(
                 R.string.sample_refresh_icon_button_label,

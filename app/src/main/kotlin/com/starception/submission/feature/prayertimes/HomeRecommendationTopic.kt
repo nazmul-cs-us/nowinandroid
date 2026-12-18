@@ -39,6 +39,20 @@ internal enum class HomeRecommendationTopic(
 
     fun excludes(text: String): Boolean = unrelated?.containsMatchIn(text) == true
 
+    fun matchesNow(source: GroundedKnowledgeSource, date: LocalDate, context: NowNudgeKnowledgeRankingContext): Boolean {
+        if (!matches(source)) return false
+        val text = "${source.topic} ${source.sourceText}".lowercase().replace('’', '\'')
+        if (this == PRAYER && date.dayOfWeek != DayOfWeek.FRIDAY &&
+            listOf("friday", "jumu'ah", "jummah").any { containsWordBoundary(text, it) } &&
+            listOf("daily", "every day", "five prayers").none { containsWordBoundary(text, it) }) return false
+        if (this != GUIDANCE) return true
+        val groups = mapOf("morning" to listOf("morning", "dawn", "sunrise"),
+            "midday" to listOf("midday", "noon"), "evening" to listOf("evening", "sunset"),
+            "night" to listOf("night", "sleep", "bedtime"))
+        val mentioned = groups.filterValues { terms -> terms.any { containsWordBoundary(text, it) } }.keys
+        return mentioned.isEmpty() || context.homeReadingTime in mentioned
+    }
+
     fun contextualQueries(date: LocalDate, context: NowNudgeKnowledgeRankingContext): List<String> = when (this) {
         PRAYER -> when (val prayer = context.homePrayerName) {
             "jummah" -> fridayPrayerQueries
@@ -46,7 +60,12 @@ internal enum class HomeRecommendationTopic(
             "fajr", "asr", "maghrib", "isha" -> listOf(prayer)
             else -> emptyList()
         }
-        GUIDANCE -> listOf(context.homeReadingTime)
+        GUIDANCE -> when (context.homeReadingTime) {
+            "morning" -> listOf("morning", "dawn")
+            "midday" -> listOf("midday", "noon")
+            "evening" -> listOf("evening", "sunset")
+            else -> listOf("night", "sleep")
+        }
         READING, QIBLA -> emptyList()
     }
 
@@ -68,9 +87,25 @@ internal val NowNudgeKnowledgeRankingContext.homePrayerName: String?
     }
 
 internal val NowNudgeKnowledgeRankingContext.homeReadingTime: String
-    get() = when (nowMinute / 60) {
+    get() {
+        routinePrayerSchedule?.takeIf { it.valid && nowMinute in 0..1439 }?.let { schedule ->
+            return when (schedule.routineAt(nowMinute)) {
+                HomeInterestRoutine.MORNING -> "morning"
+                HomeInterestRoutine.EVENING -> "evening"
+                HomeInterestRoutine.BEDTIME -> "night"
+                null -> "midday"
+            }
+        }
+        when (currentPrayer?.lowercase()) {
+            "fajr" -> return "morning"
+            "dhuhr", "zuhr", "jumuah", "jumu'ah", "jummah" -> return "midday"
+            "asr", "maghrib" -> return "evening"
+            "isha" -> return "night"
+        }
+        return when (nowMinute / 60) {
         in 4..10 -> "morning"
         in 11..15 -> "midday"
         in 16..20 -> "evening"
         else -> "night"
+        }
     }

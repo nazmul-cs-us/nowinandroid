@@ -141,7 +141,7 @@ private fun homeArtworkCards(): List<HomeArtworkCard> {
             homeCoverArtwork(1, false)),
         HomeArtworkCard(3, "Qibla", "Direction to Makkah",
             homeCoverArtwork(3, false)),
-        HomeArtworkCard(4, "AI suggested", "For this moment",
+        HomeArtworkCard(4, "Suggested reading", "For this moment",
             homeCoverArtwork(4, false)),
     )
 }

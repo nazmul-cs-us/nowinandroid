@@ -77,7 +77,8 @@ internal object PreparedInsightReadings {
                 }
             } + listOf("model-generated-v1", item.modelGenerated.toString()) +
             listOfNotNull(item.hadithExcerpt?.let { "hadith-excerpt:$it" },
-                item.interestRoutine?.let { "home-interest-routine:${it.name}" }) +
+                item.interestRoutine?.let { "home-interest-routine:${it.name}" },
+                "model-ranked-v1".takeIf { item.modelRanked }) +
             com.starception.submission.core.model.data.HadithSourceIdentity.CACHE_REVISION
     }
 
@@ -108,6 +109,7 @@ internal object PreparedInsightReadings {
             target, fields[7], fields[8], fields[9], fields[10].toFloat(),
             modelGenerated = fields.getOrNull(metadataIndex) == "model-generated-v1" && fields.getOrNull(metadataIndex + 1) == "true",
             hadithExcerpt = excerpt, interestRoutine = routine,
+            modelRanked = "model-ranked-v1" in fields.drop(metadataIndex + 2),
         )
     }
 }

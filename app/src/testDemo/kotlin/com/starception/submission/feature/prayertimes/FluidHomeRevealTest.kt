@@ -135,7 +135,7 @@ class FluidHomeRevealTest {
         compose.waitForIdle()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithContentDescription("Collapse home options").assertIsDisplayed()
-        compose.onNodeWithText("AI suggested").assertIsDisplayed()
+        compose.onNodeWithText("Suggested reading").assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "w320dp-h800dp")

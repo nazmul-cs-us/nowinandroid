@@ -55,7 +55,7 @@ class ImageTextListAppWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = getImageTextListDataRepo(id)
+        val repo = com.starception.submission.widget.QuranWidgetListRepository
 
         val initialItems = withContext(Dispatchers.Default) {
             repo.load(context)
@@ -95,7 +95,7 @@ class ImageTextListAppWidget : GlanceAppWidget() {
             title = context.getString(
                 R.string.sample_text_and_image_list_app_widget_name,
             ),
-            titleIconRes = CoreUiR.drawable.flaticon_magic_book_9061096,
+            titleIconRes = R.drawable.ic_quran_notification,
             titleBarActionIconRes = R.drawable.sample_refresh_icon,
             titleBarActionIconContentDescription = context.getString(
                 R.string.sample_refresh_icon_button_label,

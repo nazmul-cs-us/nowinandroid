@@ -8,6 +8,9 @@ package com.starception.submission.ml
 
 import com.starception.submission.core.model.deenly.PrayerHadithCandidate
 import com.starception.submission.core.model.deenly.PrayerHadithSelection
+import com.starception.submission.core.model.deenly.groundedPromptWindow
+import com.starception.submission.core.model.deenly.GroundedReadingChoice
+import com.starception.submission.core.model.deenly.GroundedReadingChoices
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -92,13 +95,18 @@ class DeenlyKnowledgeModel(context: Context) {
         task: DeenlyKnowledgeTask,
         source: DeenlySourceEnvelope,
     ): DeenlyKnowledgeDecision? {
+        if (sha256(source.sourceText.toByteArray()) != source.sourceTextSha256.lowercase()) {
+            Log.w(TAG, "Rejected source with a mismatched checksum before passage selection")
+            return null
+        }
         if (task != DeenlyKnowledgeTask.KNOWLEDGE) {
-            return generateCompletion(task, source, task.systemPrompt, source.toPrompt(task))
+            val request = if (task == DeenlyKnowledgeTask.ANSWER) source.answerWindow() else source
+            return generateCompletion(task, request, task.systemPrompt, request.toPrompt(task))
         }
         // The knowledge-v3 artifact is trained for grounded answers, not the
         // question-v5 title schema. Derive a heading from its verified answer span.
         val request = source.copy(userQuestion = source.userQuestion
-            ?: "Which brief phrase from this passage expresses its central teaching?")
+            ?: "Which brief phrase from this passage expresses its central teaching?").answerWindow()
         val answer = generateCompletion(DeenlyKnowledgeTask.ANSWER, request, ANSWER_SYSTEM_PROMPT,
             request.toPrompt(DeenlyKnowledgeTask.ANSWER)) as? DeenlyKnowledgeDecision.GroundedAnswer
         val heading = answer?.let {
@@ -108,6 +116,11 @@ class DeenlyKnowledgeModel(context: Context) {
         if (heading == null) Log.w(TAG, "Knowledge-v3 produced no validated heading; retaining the verified source fallback")
         else Log.i(TAG, "Validated knowledge-v3 heading generated")
         return heading?.let { DeenlyKnowledgeDecision.Knowledge(it, answer?.evidence) }
+    }
+
+    private fun DeenlySourceEnvelope.answerWindow(): DeenlySourceEnvelope {
+        val selected = groundedPromptWindow(sourceText, userQuestion, appSituation, ANSWER_MAX_SOURCE_CHARS)
+        return copy(sourceText = selected, sourceTextSha256 = sha256(selected.toByteArray()))
     }
 
     internal suspend fun extractBengaliHadithTeaching(collection: String, text: String): String? =
@@ -137,6 +150,17 @@ class DeenlyKnowledgeModel(context: Context) {
                 bengaliExcerpts[digest] = it
             }
         }
+
+    suspend fun selectHomeReading(situation: String, choices: List<GroundedReadingChoice>): String? {
+        if (choices.size < 2) return choices.firstOrNull()?.sourceId
+        val prompt = GroundedReadingChoices.prompt(situation, choices)
+        val envelope = DeenlySourceEnvelope("Verified local readings", "Bounded selection", "Contextual reading",
+            appSituation = situation, sourceText = prompt, sourceTextSha256 = sha256(prompt.toByteArray()))
+        val decision = generateCompletion(DeenlyKnowledgeTask.KNOWLEDGE, envelope,
+            "Select one reading from the supplied data, never memory. Return JSON with contentType knowledge and title equal to exactly one supplied reading_choice token. Do not invent IDs, text, references or explanations.",
+            prompt) as? DeenlyKnowledgeDecision.Knowledge
+        return GroundedReadingChoices.selected(decision?.title, choices)
+    }
 
     suspend fun selectPrayerHadith(
         context: String,
@@ -257,20 +281,19 @@ class DeenlyKnowledgeModel(context: Context) {
         }
     }
 
-    private fun DeenlySourceEnvelope.toPrompt(task: DeenlyKnowledgeTask): String = buildString {
+    internal fun DeenlySourceEnvelope.toPrompt(task: DeenlyKnowledgeTask): String = buildString {
         if (task == DeenlyKnowledgeTask.ANSWER) {
             appendLine("Task: answer the user's question.")
             appendLine("Collection: $collection")
             appendLine("Reference: $reference")
             appendLine("Topic: $topic")
+            appSituation?.takeIf(String::isNotBlank)?.let { appendLine("App situation: ${it.take(MAX_APP_SITUATION_CHARS)}") }
             userQuestion
                 ?.takeIf(String::isNotBlank)
                 ?.let { appendLine("User question: ${it.take(MAX_USER_QUESTION_CHARS)}") }
             appendLine("Source text:")
-            // The answering model was trained on short passages: a 0.5B copies
-            // exact spans from ~600 chars reliably but degenerates on longer
-            // ones. Retrieval still selects the full source; the prompt keeps
-            // only the opening the model can quote from.
+            // answerWindow selects a relevant contiguous passage before inference;
+            // preserve the compact model's input budget without dropping context.
             append(sourceText.take(ANSWER_MAX_SOURCE_CHARS))
         } else {
             appendLine("Task: create a ${task.wireName} item.")

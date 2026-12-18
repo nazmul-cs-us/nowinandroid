@@ -15,10 +15,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class WidgetArtworkReferencesTest {
-    @Test fun devotionalPreviewUsesTheExistingLayoutRatherThanADeletedScreenshot() {
+    @Test fun devotionalPreviewUsesTheRealWidgetAndRetainsASafeExistingLayout() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val spec = widgetPreviewSpecs.single { it.key == "prayer_devotional" }
-        assertEquals(WidgetPreviewSource.HOST_LAYOUT, spec.source)
+        assertEquals(WidgetPreviewSource.LIVE_GLANCE, spec.source)
         assertEquals(R.layout.prayer_widget_preview_devotional, spec.previewLayout)
         assertNotNull(LayoutInflater.from(context).inflate(spec.previewLayout, FrameLayout(context), false))
         context.resources.getXml(R.xml.prayer_devotional_widget_info).use { xml ->

@@ -41,6 +41,8 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             val page = if (slot < 5) slot else (slot - 5) / KnowledgeSourceKind.entries.size
             if (!canRestore(page, stored.third, rankingContext)) return@forEach
             if (state.generated[slot] == null) state.generated[slot] = stored.third
+            state.staleSlots[slot] = stored.first != day ||
+                stored.second != recommendationContext(slot, contextKey, sessionId)
             // Yesterday's recommendation stays visible while today's turn runs.
             if (stored.first == day && stored.second == recommendationContext(slot, contextKey, sessionId)) {
                 state.resolvedSlots[slot] = true
@@ -75,7 +77,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         val value = packInsightFields(listOf(day, recommendationContext(page, contextKey, sessionId), PreparedInsightReadings.encodeAiCandidate(candidate)))
         val editor = preferences.edit().putString("page_$page", value)
         if (isHomeFeaturedRecommendation(page)) {
-            val recent = (listOf(candidate.sourceId) + recentSourceIds(page)).distinct().take(4)
+            val recent = (listOf(candidate.sourceId) + recentSourceIds(page)).distinct().take(12)
             editor.putString("recent_$page", packInsightFields(recent))
         }
         editor.apply()

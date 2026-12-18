@@ -65,6 +65,7 @@ class MaterialFurtherReadingListItemTest {
         var opened = 0
         compose.setContent { CatalogReadingFixture(onOpen = { opened++ }) }
         capture("catalog-light-closed")
+        revealOverflow("Surah Al-Maarij")
         onView(withContentDescription("Show actions for Surah Al-Maarij")).perform(click())
         settleNativeMotion()
         onView(allOf(withContentDescription("Save reading: Surah Al-Maarij"), isDisplayed()))
@@ -94,6 +95,7 @@ class MaterialFurtherReadingListItemTest {
     @Test fun darkCatalogRowsKeepTheirCompactNativeTypography() {
         compose.setContent { CatalogReadingFixture(dark = true) }
         capture("catalog-dark-closed")
+        revealOverflow("Surah Al-Maarij")
         onView(withContentDescription("Show actions for Surah Al-Maarij")).perform(click())
         settleNativeMotion()
         capture("catalog-dark-revealed")
@@ -149,6 +151,22 @@ class MaterialFurtherReadingListItemTest {
 
     private fun settleNativeMotion() {
         compose.runOnIdle { Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)) }
+        compose.waitForIdle()
+    }
+
+    private fun revealOverflow(title: String) {
+        onView(allOf(withId(R.id.reading_card), hasDescendant(withText(title)))).check { view, error ->
+            if (error != null) throw error
+            val row = view.parent as ReadingSwipeListLayout
+            // A press reveals controls without activating the reading. Cancel
+            // the press before using the newly visible overflow button.
+            val t = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_CANCEL)) {
+                val event = android.view.MotionEvent.obtain(t, t, action, 8f, 8f, 0)
+                row.dispatchTouchEvent(event); event.recycle()
+            }
+        }
+        compose.runOnIdle { Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)) }
         compose.waitForIdle()
     }
 

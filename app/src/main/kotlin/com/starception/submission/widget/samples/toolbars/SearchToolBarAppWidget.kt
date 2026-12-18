@@ -28,7 +28,11 @@ import com.starception.submission.widget.StarceptionWidgetTheme
 import com.starception.submission.widget.loadWidgetThemeSource
 import com.starception.submission.widget.samples.toolbars.layout.SearchToolBarButton
 import com.starception.submission.widget.samples.toolbars.layout.SearchToolBarLayout
-import com.starception.submission.widget.samples.utils.ActionUtils.actionStartDemoActivity
+import androidx.glance.LocalContext
+import com.starception.submission.widget.WidgetNavigationBus
+import com.starception.submission.widget.WidgetNavigationTarget
+import com.starception.submission.widget.WidgetIconEnvironment
+import com.starception.submission.widget.widgetOpenAction
 import com.starception.submission.core.ui.R as CoreUiR
 
 /**
@@ -51,36 +55,22 @@ class SearchToolBarAppWidget : GlanceAppWidget() {
 
     @Composable
     fun WidgetContent() {
+        val context = LocalContext.current
+        WidgetIconEnvironment {
         SearchToolBarLayout(
             searchButton = SearchToolBarButton(
                 iconRes = CoreUiR.drawable.flaticon_search_152536,
-                contentDescription = "Search notes",
-                text = "Search",
-                onClick = actionStartDemoActivity("search notes button"),
+                contentDescription = "Search Deenly",
+                text = "Search Deenly",
+                onClick = widgetOpenAction(context, WidgetNavigationTarget.Search),
             ),
-            trailingButtons = listOf(
-                SearchToolBarButton(
-                    iconRes = R.drawable.sample_mic_icon,
-                    contentDescription = "audio",
-                    onClick = actionStartDemoActivity("audio button"),
-                ),
-                SearchToolBarButton(
-                    iconRes = R.drawable.sample_videocam_icon,
-                    contentDescription = "video note",
-                    onClick = actionStartDemoActivity("video note button"),
-                ),
-                SearchToolBarButton(
-                    iconRes = R.drawable.sample_tasbih_icon,
-                    contentDescription = "Tasbih",
-                    onClick = actionStartDemoActivity("camera button"),
-                ),
-                SearchToolBarButton(
-                    iconRes = CoreUiR.drawable.flaticon_magic_book_9061096,
-                    contentDescription = "Quran",
-                    onClick = actionStartDemoActivity("share button"),
-                ),
-            ),
+            trailingButtons = WidgetNavigationBus.widgetAppTabs.drop(1).map { destination ->
+                val action = appTabButton(destination)
+                SearchToolBarButton(action.iconRes, action.contentDescription, action.onClick,
+                    imageProvider = action.imageProvider)
+            },
         )
+        }
     }
 }
 

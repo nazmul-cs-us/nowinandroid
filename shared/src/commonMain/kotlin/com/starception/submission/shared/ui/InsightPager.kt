@@ -1092,7 +1092,7 @@ fun InsightPager(
                                 onPreferredHeightChange = { measuredHeight: Dp ->
                                     expandedHeightHints[4] = measuredHeight
                                 },
-                                label = "AI suggested",
+                                label = "Suggested reading",
                                 title = if (isExpanded) "" else recommendation.title,
                                 subtitle = if (isExpanded) "" else recommendation.supportingText,
                                 footerText = if (isExpanded) null else recommendation.footerText,

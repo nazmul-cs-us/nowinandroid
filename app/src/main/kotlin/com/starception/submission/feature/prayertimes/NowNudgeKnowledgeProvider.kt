@@ -40,6 +40,8 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.starception.submission.core.model.deenly.GroundedReadingChoice
 
 internal sealed interface NowNudgeKnowledgeTarget {
     data class QuranAyah(
@@ -88,6 +90,7 @@ internal data class NowNudgeKnowledgeCandidate(
     val modelGenerated: Boolean = false,
     val hadithExcerpt: String? = null,
     val interestRoutine: HomeInterestRoutine? = null,
+    val modelRanked: Boolean = false,
 )
 
 internal data class NowNudgeKnowledgeRankingContext(
@@ -166,6 +169,7 @@ internal fun interface KnowledgeDecisionGenerator {
         task: DeenlyKnowledgeTask,
         source: DeenlySourceEnvelope,
     ): DeenlyKnowledgeDecision?
+    suspend fun selectReading(situation: String, candidates: List<GroundedReadingChoice>): String? = null
 }
 
 /**
@@ -194,6 +198,7 @@ internal class NowNudgeKnowledgeProvider(
         requiredTopic: HomeRecommendationTopic? = null,
         recentHomeSourceIds: List<String> = emptyList(),
         preferTimelyInterests: Boolean = false,
+        rerankForHome: Boolean = false,
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
         val requestedRoutine = rankingContext.interestRoutine.takeIf {
@@ -221,16 +226,25 @@ internal class NowNudgeKnowledgeProvider(
             } else if (requiredTopic != null && sourceKind != null) {
                 val contextualQueries = requiredTopic.contextualQueries(date, rankingContext)
                 suspend fun searchTopic(skippedSources: Set<String>): List<GroundedKnowledgeSource> {
-                    for (topicQuery in contextualQueries + requiredTopic.queries) {
+                    val collected = mutableListOf<GroundedKnowledgeSource>()
+                    var foundContextual = false
+                    for (topicQuery in (contextualQueries + requiredTopic.queries).distinct()) {
+                        if (topicQuery !in contextualQueries && foundContextual) break
                         val matches = sourceLoader.searchForKind(topicQuery, QUERY_SEARCH_LIMIT, sourceKind) {
-                            it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matches(it) &&
+                            it.id !in skippedSources && it.id !in excludedSourceIds && requiredTopic.matchesNow(it, date, rankingContext) &&
                                 (!preferTimelyInterests || timelyDuaEligible(it, rankingContext)) &&
                                 (topicQuery !in contextualQueries ||
                                     containsWordBoundary("${it.topic} ${it.sourceText}".lowercase().replace('’', '\''), topicQuery))
                         }
-                        if (matches.isNotEmpty()) return matches
+                        // Prayer query order encodes priority (Friday before
+                        // generic Dhuhr). Don't let a later fallback dilute it.
+                        if (requiredTopic == HomeRecommendationTopic.PRAYER && topicQuery in contextualQueries && matches.isNotEmpty()) return matches
+                        collected += matches
+                        // Prefer an exact timely pool. Otherwise compare all
+                        // eligible topic queries instead of the first SQL hit list.
+                        if (topicQuery in contextualQueries && matches.isNotEmpty()) foundContextual = true
                     }
-                    return emptyList()
+                    return collected.distinctBy(GroundedKnowledgeSource::id).take(48)
                 }
                 val exclusions = listOf(recentHomeSourceIds.toSet(), recentHomeSourceIds.take(1).toSet(), emptySet())
                 var matches = emptyList<GroundedKnowledgeSource>()
@@ -280,7 +294,7 @@ internal class NowNudgeKnowledgeProvider(
                 .distinctBy(GroundedKnowledgeSource::id)
         }
         fun rank(context: NowNudgeKnowledgeRankingContext): List<RankedKnowledgeSource> {
-            val matches = rankSources(date, sources, context, query.takeIf { selectedRoutine == null })
+            val matches = rankSources(date, sources, context, query.takeIf { selectedRoutine == null && requiredTopic == null })
             return if (matches.isEmpty() && (sourceKind != null || requiredSurahNumber != null)) {
                 rankSources(date, sources, context)
             } else matches
@@ -289,20 +303,33 @@ internal class NowNudgeKnowledgeProvider(
         fun select(ranked: List<RankedKnowledgeSource>) =
             ranked.firstOrNull { it.source.id !in recentHomeSourceIds }
                 ?: ranked.maxByOrNull { recentHomeSourceIds.indexOf(it.source.id) }
-        val rankedSource = select(rankedSources)
+        val deterministic = select(rankedSources)
             // Dismissals are honored until the current candidate window is
             // exhausted. At that point prefer a fresh ranking over returning
             // no model turn and leaving the bot with nothing to present.
             ?: rankingContext.dismissedNudgeIds
-                .takeIf(Set<String>::isNotEmpty)
+                .takeIf { requiredTopic == null && it.isNotEmpty() }
                 ?.let {
                     select(rank(rankingContext.copy(dismissedNudgeIds = emptySet())))
                 }
             ?: return null
+        val eligible = rankedSources.filter { it.source.id !in recentHomeSourceIds }
+            .ifEmpty { rankedSources.sortedByDescending { recentHomeSourceIds.indexOf(it.source.id) } }.take(3)
+        val selection = if (rerankForHome && task == DeenlyKnowledgeTask.KNOWLEDGE && selectedRoutine == null &&
+            requiredSurahNumber == null && eligible.size > 1) {
+            try {
+                withTimeoutOrNull(15_000L) { decisionGenerator.selectReading(appSituation.orEmpty(), eligible.map {
+                    GroundedReadingChoice(it.source.id, it.source.reference, it.source.topic, it.source.sourceText)
+                }) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        } else null
+        val rankedSource = eligible.firstOrNull { it.source.id == selection } ?: deterministic
+        val modelSelected = selection != null && eligible.any { it.source.id == selection }
         val source = rankedSource.source
         if (task == DeenlyKnowledgeTask.KNOWLEDGE && !generateHeading) {
             return buildCandidate(date, source, decision = null, rankingScore = rankedSource.score,
-                interestRoutine = selectedRoutine)
+                interestRoutine = selectedRoutine).copy(modelRanked = modelSelected)
         }
         val envelope = DeenlySourceEnvelope(
             collection = source.collection,
@@ -621,7 +648,10 @@ internal class NowNudgeKnowledgeProvider(
                     assetRepository = assetRepository,
                     duaRepository = duaRepository,
                 ),
-                decisionGenerator = KnowledgeDecisionGenerator(model::generate),
+                decisionGenerator = object : KnowledgeDecisionGenerator {
+                    override suspend fun generate(task: DeenlyKnowledgeTask, source: DeenlySourceEnvelope) = model.generate(task, source)
+                    override suspend fun selectReading(situation: String, candidates: List<GroundedReadingChoice>) = model.selectHomeReading(situation, candidates)
+                },
                 engagementStore = AndroidKnowledgeEngagementStore(appContext),
             )
         }
@@ -818,12 +848,11 @@ private fun GroundedKnowledgeSource.contextMatch(
 ): Float {
     val searchable = "$topic $sourceText".lowercase()
     val signalGroups = buildList {
-        val hour = context.nowMinute / 60
         add(
-            when (hour) {
-                in 4..10 -> listOf("morning", "dawn", "fajr", "sunrise")
-                in 11..15 -> listOf("noon", "midday", "dhuhr", "asr")
-                in 16..20 -> listOf("evening", "sunset", "maghrib")
+            when (context.homeReadingTime) {
+                "morning" -> listOf("morning", "dawn", "fajr", "sunrise")
+                "midday" -> listOf("noon", "midday", "dhuhr", "asr")
+                "evening" -> listOf("evening", "sunset", "maghrib")
                 else -> listOf("night", "isha", "sleep")
             },
         )

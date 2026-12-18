@@ -774,8 +774,8 @@ private fun NiaFloatingBottomBar(
                                 verticalArrangement = Arrangement.spacedBy(1.dp),
                             ) {
                                 Icon(
-                                    painter = if (destination == TopLevelDestination.FAMILY) {
-                                        painterResource(R.drawable.family_icon_contacts)
+                                    painter = if (destination.iconRes != null) {
+                                        painterResource(destination.iconRes)
                                     } else {
                                         rememberVectorPainter(destination.selectedIcon)
                                     },

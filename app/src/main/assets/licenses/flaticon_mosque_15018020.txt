@@ -1,0 +1,13 @@
+Mosque icon (15018020)
+Creator: ARIF MIFTAHUL ANWAR
+Source: https://www.flaticon.com/free-icon/mosque_15018020
+Original PNG: https://cdn-icons-png.flaticon.com/512/15018/15018020.png
+
+Flaticon License. The source page, checked on 18 December 2026, states:
+"Free for personal and commercial purpose with attribution."
+"Attribution is required."
+
+Used at the user's explicit request for Android Home navigation and
+prayer-related widget icons. The original PNG is retained unchanged;
+normal UI tinting follows the app's selected theme.
+Creator credit and the source link are visible in Settings > About.

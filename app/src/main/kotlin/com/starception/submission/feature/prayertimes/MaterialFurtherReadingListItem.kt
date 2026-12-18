@@ -8,6 +8,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
 import android.graphics.Typeface
+import android.os.Build
+import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.TypefaceSpan
@@ -95,7 +97,7 @@ internal fun MaterialFurtherReadingListItem(
                 MaterialR.style.Theme_Material3Expressive_DayNight_NoActionBar).apply {
                 theme.applyStyle(R.style.ThemeOverlay_Starception_FurtherReading, true)
             }
-            val layout = LayoutInflater.from(themed).inflate(R.layout.home_further_reading_item, null) as ListItemLayout
+            val layout = LayoutInflater.from(themed).inflate(R.layout.home_further_reading_item, null) as ReadingSwipeListLayout
             val card = layout.findViewById<ListItemCardView>(R.id.reading_card)
             card.setOnLongClickListener {
                 if (currentPreviewEnabled.value) {
@@ -113,6 +115,7 @@ internal fun MaterialFurtherReadingListItem(
             // Keep the same line breaks and row height while the card moves.
             card.setContentPadding(leftPadding, card.contentPaddingTop, rightPadding, card.contentPaddingBottom)
             val end = layout.findViewById<MaterialButton>(R.id.reading_end)
+            layout.bindOverflow(card, end)
             val start = layout.findViewById<MaterialButton>(R.id.reading_start)
             val save = layout.findViewById<MaterialButton>(R.id.reading_save)
             val delete = layout.findViewById<MaterialButton>(R.id.reading_delete)
@@ -163,6 +166,7 @@ internal fun MaterialFurtherReadingListItem(
                 override fun onSwipe(swipeOffset: Int) = Unit
                 override fun <T> onSwipeStateChanged(newState: Int, activeRevealableListItem: T, gravity: Int)
                     where T : View, T : RevealableListItem {
+                    layout.pinOverflow(newState != SwipeableListItem.STATE_CLOSED)
                     when (newState) {
                         SwipeableListItem.STATE_DRAGGING, SwipeableListItem.STATE_OPEN -> currentExpanded.value(true)
                         SwipeableListItem.STATE_CLOSED -> currentExpanded.value(false)
@@ -185,6 +189,8 @@ internal fun MaterialFurtherReadingListItem(
             layout.tag = title
             layout.findViewById<TextView>(R.id.reading_title).apply {
                 text = readingTextWithArabicFont(inlinePassage ?: title, arabicTypeface)
+                if (Build.VERSION.SDK_INT >= 26) justificationMode =
+                    if (inlinePassage != null) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE
                 maxLines = if (inlinePassage == null) 3 else 7
                 setTextColor(colors.onSurface.toArgb())
             }
@@ -208,6 +214,7 @@ internal fun MaterialFurtherReadingListItem(
             }
             layout.findViewById<TextView>(R.id.reading_excerpt).apply {
                 text = readingTextWithArabicFont(excerpt.orEmpty(), arabicTypeface)
+                if (Build.VERSION.SDK_INT >= 26) justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
                 isVisible = inlinePassage == null && !excerpt.isNullOrBlank()
                 setTextColor(colors.onSurfaceVariant.toArgb())
             }

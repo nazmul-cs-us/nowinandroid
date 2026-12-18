@@ -24,6 +24,11 @@ internal fun homeBackdropFeedOpacity(scrollOffset: Float, coverHeight: Float): F
     if (coverHeight <= 0f) 0f else
         ((scrollOffset - coverHeight * .35f) / (coverHeight * .50f)).coerceIn(0f, 1f)
 
+/** Keep full-bleed artwork/readers, but protect system bars once the feed scrolls beneath them. */
+internal fun homeSystemBarProtectionAlpha(scrollOffset: Float, coverHeight: Float, readerExpanded: Boolean): Float =
+    if (readerExpanded || !scrollOffset.isFinite() || !coverHeight.isFinite() || scrollOffset <= 0f) 0f
+    else homeBackdropFeedOpacity(scrollOffset, coverHeight)
+
 internal fun homeReflectionScrim(startY: Float, endY: Float, feedBackground: Color): Brush =
     Brush.verticalGradient(
         0f to Color.Transparent,

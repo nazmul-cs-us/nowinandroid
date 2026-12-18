@@ -18,6 +18,7 @@ package com.starception.submission.shared.ml
 
 import com.starception.submission.core.model.deenly.PrayerHadithCandidate
 import com.starception.submission.core.model.deenly.PrayerHadithSelection
+import com.starception.submission.core.model.deenly.groundedPromptWindow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
@@ -149,25 +150,42 @@ object DeenlyKnowledgeRuntime {
         sourceText: String,
     ): String? {
         val service = service ?: return null
-        val modelPath = service.modelPathForTask(DeenlyKnowledgeTasks.KNOWLEDGE) ?: return null
+        val modelPath = service.modelPathForTask(DeenlyKnowledgeTasks.ANSWER) ?: return null
+        val question = "Which exact words express the central teaching or reported action? Omit the narrator chain."
+        val window = groundedPromptWindow(sourceText, question, appSituation)
         val userPrompt = buildString {
-            appendLine("Task: create a knowledge item.")
+            appendLine("Task: answer the user's question.")
             appendLine("Collection: $collection")
             appendLine("Reference: $reference")
             appendLine("Topic: $topic")
+            appendLine("User question: $question")
             appSituation
                 ?.takeIf(String::isNotBlank)
                 ?.let { appendLine("App situation: ${it.take(MAX_APP_SITUATION_CHARS)}") }
             appendLine("Source text:")
-            append(sourceText.take(MAX_SOURCE_CHARS))
+            append(window)
         }
         val raw = service.runSuspending(
             modelPath = modelPath,
-            task = DeenlyKnowledgeTasks.KNOWLEDGE,
-            systemPrompt = SYSTEM_PROMPT,
+            task = DeenlyKnowledgeTasks.ANSWER,
+            systemPrompt = "Answer only from the supplied source. Return JSON with contentType answer, answer and evidence as exact contiguous source spans containing the answer. If unsupported, contentType unanswered and both spans empty. Never invent source text, Arabic, IDs, citations or rulings.",
             userPrompt = userPrompt,
         ) ?: return null
-        return parseKnowledgeTitle(raw)
+        return parseGroundedHeading(raw, window)
+    }
+
+    internal fun parseGroundedHeading(raw: String, source: String): String? {
+        val start = raw.indexOf('{'); val end = raw.lastIndexOf('}')
+        if (start < 0 || end < start) return null
+        val obj = runCatching { Json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject }.getOrNull() ?: return null
+        if (obj.keys != setOf("contentType", "answer", "evidence")) return null
+        if ((obj["contentType"] as? JsonPrimitive)?.content != "answer") return null
+        val answer = (obj["answer"] as? JsonPrimitive)?.content ?: return null
+        val evidence = (obj["evidence"] as? JsonPrimitive)?.content ?: return null
+        if (answer.isBlank() || answer.length > 96 || evidence.isBlank() || evidence.length > 420 ||
+            answer !in source || evidence !in source || answer !in evidence || answer.any(Char::isISOControl)) return null
+        val heading = if (answer.length > 84) answer.take(84).substringBeforeLast(' ') else answer
+        return heading.trim().takeIf { it.length >= 10 && it.split(' ').count(String::isNotBlank) >= 2 }
     }
 
     /**

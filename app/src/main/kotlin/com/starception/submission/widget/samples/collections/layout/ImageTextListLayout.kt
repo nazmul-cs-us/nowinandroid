@@ -29,8 +29,8 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.appwidget.components.CircleIconButton
-import androidx.glance.appwidget.components.Scaffold
-import androidx.glance.appwidget.components.TitleBar
+import com.starception.submission.widget.WidgetScaffold as Scaffold
+import com.starception.submission.widget.WidgetTitleBar as TitleBar
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.ContentScale
@@ -197,7 +197,7 @@ private fun ListView(
                 item = item,
                 displayImage = displayImage,
                 displayTrailingIcon = displayTrailingIconIfPresent,
-                onClick = actionStartDemoActivity("Item ${item.key} click"),
+                onClick = chapterAction(item),
                 modifier = GlanceModifier.fillMaxSize(),
             )
         },
@@ -224,7 +224,7 @@ private fun GridView(
                 item = item,
                 displayImage = displayImage,
                 displayTrailingIcon = displayTrailingIconIfPresent,
-                onClick = actionStartDemoActivity("Item ${item.key} click"),
+                onClick = chapterAction(item),
                 modifier = GlanceModifier.fillMaxSize(),
             )
         },
@@ -269,7 +269,7 @@ private fun FilledHorizontalListItem(
             ImageProvider(item.supportingImageBitmap)
         } else {
             ImageProvider(
-                R.drawable.sample_placeholder_image,
+                R.drawable.ic_quran_notification,
             )
         }
 
@@ -278,6 +278,7 @@ private fun FilledHorizontalListItem(
             // contentDescription is null because in this sample, it serves merely as a visual; but if
             // it gives additional info to user, you should set the appropriate content description.
             contentDescription = null,
+            colorFilter = if (item.supportingImageBitmap == null) androidx.glance.ColorFilter.tint(GlanceTheme.colors.primary) else null,
             // Depending on your image content, you may want to select an appropriate ContentScale.
             contentScale = ContentScale.Crop,
             // Fixed size per UX spec
@@ -293,7 +294,7 @@ private fun FilledHorizontalListItem(
                 imageProvider = ImageProvider(item.trailingIconButton),
                 backgroundColor = null, // to show transparent background.
                 contentDescription = item.trailingIconButtonContentDescription,
-                onClick = actionStartDemoActivity("Item ${item.key} icon button click"),
+                onClick = chapterAction(item),
             )
         }
     }
@@ -341,7 +342,14 @@ data class ImageTextListItemData(
     val supportingImageBitmap: Bitmap? = null,
     @DrawableRes val trailingIconButton: Int? = null,
     val trailingIconButtonContentDescription: String? = null,
+    val surahNumber: Int? = null,
 )
+
+@Composable
+private fun chapterAction(item: ImageTextListItemData): androidx.glance.action.Action =
+    com.starception.submission.widget.widgetOpenAction(androidx.glance.LocalContext.current,
+        item.surahNumber?.let { com.starception.submission.widget.WidgetNavigationTarget.Surah(it) }
+            ?: com.starception.submission.widget.WidgetNavigationTarget.AppTab(com.starception.submission.navigation.TopLevelDestination.HOME))
 
 /**
  * Reference breakpoints for deciding on widget style to display e.g. list / grid etc.
@@ -433,13 +441,13 @@ private object Dimensions {
     val filledItemCornerRadius = 16.dp
 
     /** Padding applied to each item in the list. */
-    val fillItemItemPadding = 12.dp
+    val fillItemItemPadding = 8.dp
 
     /** Vertical Space between each item in the list. */
     val verticalSpacing = 4.dp
 
     /** Size in which images should be displayed in the list. */
-    val imageSize: Dp = 68.dp
+    val imageSize: Dp = 48.dp
 
     /** Corner radius for image in each item. */
     val imageCornerRadius = 12.dp

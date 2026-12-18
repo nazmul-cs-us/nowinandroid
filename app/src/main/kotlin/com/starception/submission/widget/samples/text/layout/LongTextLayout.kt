@@ -49,7 +49,7 @@ import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.components.CircleIconButton
-import androidx.glance.appwidget.components.Scaffold
+import com.starception.submission.widget.WidgetScaffold as Scaffold
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.background
@@ -178,10 +178,11 @@ private fun TitleBarContent(
         )
         Spacer(modifier = GlanceModifier.width(8.dp))
         WidgetText(
-            text = title.takeIf { showTitle() } ?: "",
-            size = 16.sp,
+            text = if (LocalSize.current.width < 200.dp) "Daily" else title,
+            size = if (LocalSize.current.width < 200.dp) 14.sp else 16.sp,
             color = GlanceTheme.colors.onSurface,
             weight = WidgetFontWeight.Bold,
+            maxLines = 1,
             modifier = GlanceModifier.defaultWeight().wrapContentHeight(),
         )
         if (titleBarAction != null && titleBarActionIconRes != null) {
@@ -239,6 +240,26 @@ private fun TextStack(
     // it here would cap the text at the same place while giving it somewhere to scroll to,
     // which is the worst of both.
     val hasSource = data.sourceName != null || data.sourceDetail != null
+
+    if (com.starception.submission.widget.isWidgetPreview()) {
+        Column(GlanceModifier.fillMaxSize()) {
+            WidgetText(data.caption.uppercase(), 11.sp, GlanceTheme.colors.primary,
+                weight = WidgetFontWeight.Bold, maxLines = 1)
+            Spacer(GlanceModifier.height(6.dp))
+            androidx.glance.layout.Box(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                WidgetText(data.text, if (width < 200.dp) 16.sp else 18.sp, GlanceTheme.colors.onSurface,
+                    weight = WidgetFontWeight.Regular, maxLines = 6,
+                    modifier = GlanceModifier.fillMaxWidth().wrapContentHeight())
+            }
+            if (hasSource) {
+                WidgetText(data.sourceName.orEmpty(), 11.sp, GlanceTheme.colors.onSurfaceVariant,
+                    weight = WidgetFontWeight.Medium, maxLines = 1, modifier = GlanceModifier.fillMaxWidth().wrapContentHeight())
+                data.sourceDetail?.let { WidgetText(it, 10.sp, GlanceTheme.colors.onSurfaceVariant,
+                    weight = WidgetFontWeight.Regular, maxLines = 1, modifier = GlanceModifier.fillMaxWidth().wrapContentHeight()) }
+            }
+        }
+        return
+    }
 
     // Keep the source visible without drawing it over the reminder. The list receives the
     // remaining height and scrolls independently; the footer is a normal sibling beneath it,
@@ -351,31 +372,30 @@ private fun TextStack(
 
         if (hasSource) {
             FadingHorizontalSeparator()
-            Row(
+            Column(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .padding(top = 9.dp, bottom = 2.dp)
                     .maybeClickable(action),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 WidgetText(
                     text = data.sourceName.orEmpty(),
-                    size = 12.sp,
+                    size = 11.sp,
                     color = GlanceTheme.colors.outline,
                     weight = WidgetFontWeight.Medium,
-                    modifier = GlanceModifier.wrapContentWidth().wrapContentHeight(),
+                    maxLines = 1,
+                    modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
                 )
-                Spacer(modifier = GlanceModifier.defaultWeight())
                 if (data.sourceDetail != null) {
                     WidgetText(
                         text = data.sourceDetail,
-                        size = 12.sp,
+                        size = 11.sp,
                         color = GlanceTheme.colors.outline,
                         weight = WidgetFontWeight.Medium,
                         // The chapter title a dua cites can be a full sentence; it gives way to the
                         // book name rather than pushing it off the card.
-                        modifier = GlanceModifier.defaultWeight().wrapContentHeight(),
-                        align = WidgetTextAlign.End,
+                        maxLines = 1,
+                        modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
                     )
                 }
             }

@@ -63,11 +63,12 @@ class NowNudgeKnowledgeProviderTest {
     fun momentReadingsPreferTimeOfDayAndFallBackToTopicalEvidence() = runBlocking {
         val morning = source.copy(id = "morning", sourceText = "Seek Allah's forgiveness in the morning.")
         val evening = source.copy(id = "evening", sourceText = "Remember Allah's mercy in the evening.")
+        val general = source.copy(id = "general", sourceText = "Seek Allah's mercy and forgiveness.")
         val provider = NowNudgeKnowledgeProvider(
             sourceLoader = object : GroundedKnowledgeSourceLoader {
                 override suspend fun load(date: LocalDate, variation: Int) = error("Expected a topical search")
 
-                override suspend fun search(query: String, limit: Int) = listOf(morning, evening)
+                override suspend fun search(query: String, limit: Int) = listOf(morning, evening, general)
             },
             decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Source selection should not run inference") },
         )
@@ -80,7 +81,7 @@ class NowNudgeKnowledgeProviderTest {
 
         assertEquals(morning.id, select(8))
         assertEquals(evening.id, select(18))
-        assertTrue(select(12) in setOf(morning.id, evening.id))
+        assertEquals(general.id, select(12))
     }
 
     @Test
@@ -107,7 +108,7 @@ class NowNudgeKnowledgeProviderTest {
             requiredTopic = HomeRecommendationTopic.PRAYER, generateHeading = false,
         )
         assertEquals(salah.id, result?.sourceId)
-        assertEquals(listOf("salah prayer", "adhan"), searched)
+        assertEquals(listOf("salah prayer", "adhan", "prostration", "mosque"), searched)
     }
 
     @Test

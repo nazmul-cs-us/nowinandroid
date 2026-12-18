@@ -184,6 +184,7 @@ data class ExpressiveToolBarButton(
     val contentDescription: String,
     val onClick: Action,
     val text: String? = null,
+    val imageProvider: ImageProvider? = null,
 )
 
 @Composable
@@ -225,7 +226,7 @@ private fun CornerButton(
     iconSize: Dp,
 ) {
     IconButton(
-        imageProvider = ImageProvider(toolBarButton.iconRes),
+        imageProvider = toolBarButton.imageProvider ?: ImageProvider(toolBarButton.iconRes),
         contentDescription = toolBarButton.contentDescription,
         iconSize = iconSize,
         backgroundSize = buttonBackgroundSize,
@@ -259,7 +260,7 @@ private fun CenterButton(
     }
 
     IconButton(
-        imageProvider = ImageProvider(button.iconRes),
+        imageProvider = button.imageProvider ?: ImageProvider(button.iconRes),
         contentDescription = button.contentDescription,
         iconSize = iconSize,
         backgroundSize = buttonBackgroundSize,

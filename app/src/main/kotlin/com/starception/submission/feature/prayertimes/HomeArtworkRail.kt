@@ -192,6 +192,7 @@ internal fun HomeReadingRecommendations(
         candidates[homeRecommendationSlot(page, kind)]
             ?.takeIf { kind != KnowledgeSourceKind.SURAH || homeReflectionMatchesReading(page, readingSurahNumber, it.target) }
     } + additionalRecommendations).distinctBy(NowNudgeKnowledgeCandidate::sourceId)
+        .distinctBy(::homeReadingDedupeKey)
         .filterNot { it.sourceId == featuredSourceId || it.sourceId in dismissed }
     val initialSources = remember(page) { recommendations.mapTo(mutableSetOf()) { it.sourceId } }
     var expandedReading by remember(page) { mutableStateOf<String?>(null) }
@@ -345,12 +346,14 @@ private fun HomeReadingRecommendation(
         candidate.homeHadithExcerpt()
     } else gist ?: candidate.nudge.supportingText?.let(::homeEvidencePreview)
     val bengaliQuran = candidate.target is NowNudgeKnowledgeTarget.QuranAyah && quranPassage?.languageCode == "bn"
-    val status = when {
+    val translationStatus = when {
         quranPassage != null && quranPassage.languageCode != translationLanguage.ifBlank { "ar" } -> "English"
         localizedExcerpt != null && translation?.machineTranslated == true -> "Machine translated"
         localizedExcerpt == null && translationLanguage != "en" && !excerpt.isNullOrBlank() -> "English"
         else -> null
     }
+    val status = listOfNotNull(translationStatus, "AI-ranked".takeIf { candidate.modelRanked })
+        .joinToString(" · ").takeIf(String::isNotBlank)
     val citation = if (bengaliQuran) "কুরআন" else source
     val passageReference = (candidate.target as? NowNudgeKnowledgeTarget.QuranAyah)?.let { target ->
         quranPassage?.let { "${target.surahNumber}:${it.ayahRange}" }
@@ -431,13 +434,29 @@ private fun HomeReadingRecommendation(
     )
 }
 
+/** Compare source bodies, not generated headings; retain distinct content kinds. */
+internal fun homeReadingDedupeKey(candidate: NowNudgeKnowledgeCandidate): String {
+    val kind = when (candidate.target) {
+        is NowNudgeKnowledgeTarget.Hadith -> "hadith"
+        is NowNudgeKnowledgeTarget.QuranAyah -> "quran"
+        is NowNudgeKnowledgeTarget.FortressDua -> "dua"
+    }
+    val source = candidate.nudge.supportingText.orEmpty()
+    val body = if (candidate.target is NowNudgeKnowledgeTarget.Hadith) homeHadithTeachingPreview(source) ?: homeHadithBody(source) else source
+    val normalized = body.lowercase().replace(Regex("\\s+"), " ").trim()
+    return "$kind:${normalized.ifBlank { candidate.sourceId }}"
+}
+
 /** Retain one model turn per page/day across Home navigation within this process. */
 internal class HomePageGenerationState {
     val generated = mutableStateMapOf<Int, NowNudgeKnowledgeCandidate>()
     val additionalRecommendations = mutableStateMapOf<Int, List<NowNudgeKnowledgeCandidate>>()
     val attemptedAdditionalSources = mutableMapOf<Int, MutableSet<String>>()
     val resolvedSlots = mutableStateMapOf<Int, Boolean>()
+    val staleSlots = mutableStateMapOf<Int, Boolean>()
+    val visibleReadings: Map<Int, NowNudgeKnowledgeCandidate> get() = generated.filterKeys { staleSlots[it] != true }
     val attemptedHeadings = mutableMapOf<Int, MutableSet<String>>()
+    val rerankAttempted = mutableStateMapOf<Int, Boolean>()
     val attempted = mutableStateMapOf<Int, Boolean>()
     val attempts = mutableStateMapOf<Int, Int>()
     val retryAfter = mutableStateMapOf<Int, Long>()
@@ -445,6 +464,11 @@ internal class HomePageGenerationState {
     fun needsGeneration(page: Int): Boolean = attempted[page] != true && (attempts[page] ?: 0) < 2
 
     fun needsSource(slot: Int): Boolean = resolvedSlots[slot] != true && needsGeneration(slot)
+}
+
+internal data class HomePresentationWindow(val day: String, val session: String) {
+    fun refresh(day: String, session: String, readingOpen: Boolean): HomePresentationWindow =
+        if (readingOpen) this else HomePresentationWindow(day, session)
 }
 
 internal object HomePageGenerationCache {
@@ -471,7 +495,7 @@ private fun homeArtworkCards(): List<HomeArtworkCard> {
             homeCoverArtwork(1, false)),
         HomeArtworkCard(3, "Qibla", "Direction to Makkah",
             homeCoverArtwork(3, false)),
-        HomeArtworkCard(4, "AI suggested", "For this moment",
+        HomeArtworkCard(4, "Suggested reading", "For this moment",
             homeCoverArtwork(4, false)),
     )
 }
@@ -719,7 +743,7 @@ internal fun HomeReflectionPrompt(
                                     .trim().trim('"', '“', '”').trim()
                                 else text
                             }?.takeIf(String::isNotBlank)
-                            val citation = homeReflectionSourceLabel(generatedCandidate)?.let { source ->
+                             val citation = homeReflectionSourceLabel(generatedCandidate)?.let { source ->
                                 val reference = listOfNotNull(source, verse?.value?.trim()).joinToString(" · ")
                                 val localizedReference = homeTranslationReference(
                                     generatedCandidate.target, reference, if (fallbackToEnglish) "en" else translationLanguage,
@@ -727,9 +751,13 @@ internal fun HomeReflectionPrompt(
                                 when {
                                     fallbackToEnglish && preview != null -> "$localizedReference · English"
                                     localized?.machineTranslated == true -> "$localizedReference · Machine translation · May contain errors"
-                                    else -> localizedReference
-                                }
-                            }
+                                     else -> localizedReference
+                                 }
+                             }?.let { citation ->
+                                 val assistance = if (generatedCandidate.modelRanked) "AI-ranked"
+                                     else if (generatedCandidate.modelGenerated) "AI-assisted heading" else null
+                                 listOfNotNull(citation, assistance).joinToString(" · ")
+                             }
                             preview to citation
                         }
                         if (dailyReading != null || passage != null) {
@@ -737,7 +765,8 @@ internal fun HomeReflectionPrompt(
                             val evidence = passage
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (reading != null) {
-                                    Text(com.starception.submission.core.designsystem.theme.arabicContentText(reading.text),
+                                     Text(com.starception.submission.core.designsystem.theme.arabicContentText(reading.text),
+                                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Justify,
                                         style = HomeTypography.body, color = ink.copy(alpha = .88f),
                                         maxLines = 7, overflow = TextOverflow.Ellipsis)
                                     Text(reading.citation, style = HomeTypography.caption, color = ink.copy(alpha = .76f))
@@ -747,8 +776,9 @@ internal fun HomeReflectionPrompt(
                                 ) {
                                     val (preview, citation) = evidence
                                     if (preview != null) {
-                                        Text(
-                                            com.starception.submission.core.designsystem.theme.arabicContentText(preview),
+                                         Text(
+                                             com.starception.submission.core.designsystem.theme.arabicContentText(preview),
+                                             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Justify,
                                             style = HomeTypography.body, color = ink.copy(alpha = .88f),
                                             maxLines = 3, overflow = TextOverflow.Ellipsis,
                                         )

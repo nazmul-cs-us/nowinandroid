@@ -15,6 +15,25 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HomePageRecommendationStoreTest {
+    @Test fun oldTimeWindowReadingsRemainInHistoryButCannotBeShownAsCurrent() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("home_stale_visibility_test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = HomePageRecommendationStore(prefs)
+        val slot = homeRecommendationSlot(4, homeFeaturedRecommendationKind(4))
+        for ((old, fresh) in listOf("morning" to "midday", "midday" to "evening", "evening" to "night", "night" to "morning")) {
+            store.save("2026-12-17", slot, candidate(4, old), old, "same-session")
+            val state = HomePageGenerationState()
+            store.restore("2026-12-17", state, fresh, "same-session")
+            assertTrue(state.generated.containsKey(slot))
+            assertFalse(state.visibleReadings.containsKey(slot))
+            assertTrue(state.needsSource(slot))
+        }
+        store.save("2026-12-16", slot, candidate(4, "yesterday"), "night", "same-session")
+        val midnight = HomePageGenerationState()
+        store.restore("2026-12-17", midnight, "night", "same-session")
+        assertFalse(midnight.visibleReadings.containsKey(slot))
+    }
     @Test fun hadithExcerptSurvivesCachingAlongsideTheOriginalSource() {
         val excerpt = "When you\nset out, pronounce Adhan."
         val original = candidate(0, "Prayer").let {

@@ -29,7 +29,7 @@ final class DeenlyKnowledgeServiceImpl: NSObject, DeenlyKnowledgeService {
         let file: String
         let expectedSize: Int
         switch task {
-        case "answer":
+        case "answer", "knowledge":
             file = Self.answerModelFile
             expectedSize = Self.answerModelSize
         case "categorizer-propose", "categorizer-classify":

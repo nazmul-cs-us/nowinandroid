@@ -30,7 +30,7 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.components.Scaffold
+import com.starception.submission.widget.WidgetScaffold as Scaffold
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
@@ -170,6 +170,7 @@ data class SearchToolBarButton(
     val contentDescription: String,
     val onClick: Action,
     val text: String? = null,
+    val imageProvider: ImageProvider? = null,
 )
 
 /**
@@ -181,7 +182,7 @@ private fun SearchIconButton(
     filled: Boolean,
 ) {
     RectangularIconButton(
-        imageProvider = ImageProvider(searchButton.iconRes),
+        imageProvider = searchButton.imageProvider ?: ImageProvider(searchButton.iconRes),
         contentDescription = searchButton.contentDescription,
         backgroundColor = if (filled) {
             GlanceTheme.colors.tertiary
@@ -218,7 +219,7 @@ private fun SearchBar(searchButton: SearchToolBarButton) {
     ) {
         // Search or brand icon
         Image(
-            provider = ImageProvider(searchButton.iconRes),
+            provider = searchButton.imageProvider ?: ImageProvider(searchButton.iconRes),
             contentDescription = null,
             colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
             modifier = GlanceModifier.size(iconSize),
@@ -248,7 +249,7 @@ private fun TrailingButton(
     filled: Boolean = true,
 ) {
     RectangularIconButton(
-        imageProvider = ImageProvider(button.iconRes),
+        imageProvider = button.imageProvider ?: ImageProvider(button.iconRes),
         contentDescription = button.contentDescription,
         backgroundColor = if (filled) {
             GlanceTheme.colors.secondaryContainer

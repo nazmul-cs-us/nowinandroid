@@ -61,6 +61,22 @@ object SurahReadingProgressRepository {
     // observing it recompose. Reads-from-prefs key off this in `remember`.
     private val version = mutableIntStateOf(0)
 
+    /** Read-only resume suggestion; never replaces, completes or rewrites progress. */
+    fun latestIncomplete(context: Context, nowMillis: Long = System.currentTimeMillis()): SurahReadingProgress? {
+        val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY, null) ?: return null
+        return runCatching {
+            val root = JSONObject(raw)
+            root.keys().asSequence().mapNotNull { key ->
+                val number = key.toIntOrNull()?.takeIf { it in 1..114 } ?: return@mapNotNull null
+                val e = root.optJSONObject(key) ?: return@mapNotNull null
+                val p = SurahReadingProgress(number, e.optInt("last"), e.optInt("max"), e.optInt("total"), e.optLong("ts"))
+                p.takeIf { it.totalAyahs > 0 && it.lastAyahIndex in 1..it.totalAyahs &&
+                    it.maxAyahReached in it.lastAyahIndex..it.totalAyahs && !it.isComplete &&
+                    nowMillis - it.lastReadTimestampMillis in 0L..(30L * 24 * 60 * 60 * 1000) }
+            }.maxByOrNull { it.lastReadTimestampMillis }
+        }.getOrNull()
+    }
+
     /**
      * Record that the user is currently looking at [currentAyahNumber] of Surah
      * [surahNumber], which has [totalAyahs] total ayahs.

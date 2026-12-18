@@ -323,7 +323,7 @@ internal fun TruckHomeDashboard(
 
         item {
             TruckCard(
-                title = "AI suggested",
+                title = "Suggested reading",
                 accent = MaterialTheme.colorScheme.primary,
                 footer = {
                     TruckCardFooter {

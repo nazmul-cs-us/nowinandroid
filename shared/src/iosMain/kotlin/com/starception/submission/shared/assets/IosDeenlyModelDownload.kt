@@ -34,15 +34,15 @@ import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fwrite
 
-private const val NOW_NUDGE_CATEGORY = "model_now_nudge"
+private const val NOW_NUDGE_CATEGORY = "model_now_nudge_knowledge"
 
 // Android's AssetDownloadManager carries the same constants: the GGUF ships
 // as four ~246 MB CDN parts that must be assembled, verified, and activated
 // as one file before the runner can load it.
-private const val NOW_NUDGE_MODEL_KEY = "models/now_nudge/deenly-question-v5-q4_k_m.gguf"
+private const val NOW_NUDGE_MODEL_KEY = "models/now_nudge/deenly-knowledge-v3-q4_k_m.gguf"
 private const val NOW_NUDGE_MODEL_SIZE = 986_048_224L
 private const val NOW_NUDGE_MODEL_SHA256 =
-    "80535d590f1a690730530905fc83667fd2a4db72b7ba683afadc437107024455"
+    "d6e49d4aadca50b815a2a054c6facd22dccad9871561f146cb73dd6b5204aeee"
 private val NOW_NUDGE_PART_KEYS = (0..3).map { "$NOW_NUDGE_MODEL_KEY.part-0$it" }
 
 private const val ASSEMBLY_CHUNK_BYTES = 4L * 1024L * 1024L
@@ -73,7 +73,7 @@ internal fun installDeenlyModelDownloadHook() {
                 if (throttle.shouldPublish(progress.fraction)) {
                     ContentDownloadBus.publish(
                         ContentDownloadStatus(
-                            label = "On-device AI Question Model",
+                            label = "On-device AI Knowledge Model",
                             progress = progress.fraction,
                         ),
                     )

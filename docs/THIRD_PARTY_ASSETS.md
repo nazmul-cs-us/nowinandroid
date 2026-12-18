@@ -1,5 +1,20 @@
 # Third-party assets
 
+## Home and prayer-widget mosque icon
+
+- Asset: [Mosque (`15018020`) by ARIF MIFTAHUL ANWAR](https://www.flaticon.com/free-icon/mosque_15018020)
+- Original PNG: https://cdn-icons-png.flaticon.com/512/15018/15018020.png
+- Local file: `app/src/main/res/drawable-nodpi/flaticon_mosque_15018020.png`
+- SHA-256: `7bfaeb002aea514eef3666efc361197d95aef7e0a6716bc359d58051193874ea`
+- License: Flaticon License, personal/commercial use with attribution as shown
+  on the source page, verified in the browser on 18 December 2026.
+- Credit and source link: Settings > About; bundled notice:
+  `app/src/main/assets/licenses/flaticon_mosque_15018020.txt`.
+
+The user selected this exact icon for Home and prayer-related widget headers.
+The original transparent 512px PNG is unchanged; normal icon tinting follows
+the existing theme. No legacy artwork is deleted or restored.
+
 ## Today's Prayers NASA sun and moon
 
 - Sun asset: [NASA Solar Dynamics Observatory 171 Å image](https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0171.jpg)

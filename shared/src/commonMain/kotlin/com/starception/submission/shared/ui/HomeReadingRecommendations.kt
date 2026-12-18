@@ -180,6 +180,7 @@ internal fun HomeReadingRecommendations(
                         excerpt = readingPreview.excerpt,
                         copyExcerpt = excerpt,
                         inlinePassage = inlinePassage,
+                        paragraphTextAlign = androidx.compose.ui.text.style.TextAlign.Justify,
                         previewContent = ReadingDetailContent(card.sourceText),
                         kind = when (kind) {
                             HomeReadingKind.Quran -> FurtherReadingKind.Quran

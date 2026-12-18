@@ -69,7 +69,7 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.components.CircleIconButton
-import androidx.glance.appwidget.components.Scaffold
+import com.starception.submission.widget.WidgetScaffold as Scaffold
 import androidx.glance.appwidget.compose
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -704,7 +704,7 @@ private fun BareSurface(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(LocalWidgetHostBackground.current)
+            .themedWidgetPlate()
             .cornerRadius(24.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(padding),
@@ -764,7 +764,7 @@ private fun CompactPrayerSurface(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(LocalWidgetHostBackground.current)
+            .themedWidgetPlate()
             .cornerRadius(24.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(WIDGET_PADDING),
@@ -1138,7 +1138,7 @@ private fun androidx.glance.layout.RowScope.ReferenceHeader(
     // The location name and date sit directly on the plate (not inside a pill), so they must
     // follow the plate's day/night colour. The weather capsule and refresh disc keep their
     // own light backgrounds, so their ink stays fixed regardless of mode.
-    val darkPlate = !transparentHeader && LocalWidgetDarkTheme.current
+    val darkPlate = appearance.referenceHeaderUsesLightInk(LocalWidgetDarkTheme.current)
     val placeTitleColor = if (darkPlate) ReferenceTopHeaderInkOnDark else titleColor
     val placeSubtitleColor = if (darkPlate) ReferenceTopHeaderMutedOnDark else subtitleColor
     Box(
@@ -3291,7 +3291,7 @@ private fun ReferenceCurrentPrayerHero(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                provider = ImageProvider(R.drawable.flaticon_mosque_widget_4358830),
+                provider = ImageProvider(R.drawable.flaticon_mosque_15018020),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
                 modifier = GlanceModifier.size(if (compact) 30.dp else 39.dp),
@@ -3573,7 +3573,7 @@ private fun FullPrayerHero(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                provider = ImageProvider(R.drawable.flaticon_mosque_widget_4358830),
+                provider = ImageProvider(R.drawable.flaticon_mosque_15018020),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
                 modifier = GlanceModifier.size(if (compact) 27.dp else 38.dp),

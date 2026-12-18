@@ -26,7 +26,6 @@ import coil.ImageLoader
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import com.starception.submission.feature.quran.QuranData
-import com.starception.submission.feature.quran.SurahArtwork
 import com.starception.submission.feature.quran.SurahArtworkResolver
 import com.starception.submission.widget.samples.collections.layout.ImageGridItemData
 import com.starception.submission.widget.samples.utils.AspectRatio
@@ -103,16 +102,16 @@ class FakeImageGridDataRepository {
                     val artworkFile = runCatching {
                         SurahArtworkResolver.from(context).resolveArtworkFile(item.surahNumber)
                     }.getOrNull()
-                    val imageData: Any = artworkFile ?: SurahArtwork.PLACEHOLDER
-
-                    val result = ImageLoader(context).execute(
+                    // Missing/deleted chapter art stays missing. The layout supplies
+                    // a clean Quran vector instead of referring to an obsolete asset.
+                    val result = if (artworkFile != null) ImageLoader(context).execute(
                         ImageRequest.Builder(context)
-                            .data(imageData)
+                            .data(artworkFile)
                             .size(width, height)
                             .target { res: Drawable ->
-                                bitmap = (res as BitmapDrawable).bitmap
+                                bitmap = (res as? BitmapDrawable)?.bitmap
                             }.build(),
-                    )
+                    ) else null
 
                     if (result is ErrorResult) {
                         Log.e(TAG, "Failed to load the image:", result.throwable)

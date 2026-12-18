@@ -16,14 +16,8 @@
 
 package com.starception.submission.widget.samples.collections
 
-import android.annotation.SuppressLint
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.glance.GlanceId
-import androidx.glance.LocalContext
-import androidx.glance.appwidget.AppWidgetId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
@@ -31,18 +25,9 @@ import androidx.glance.appwidget.provideContent
 import com.starception.submission.R
 import com.starception.submission.widget.StarceptionWidgetTheme
 import com.starception.submission.widget.loadWidgetThemeSource
-import com.starception.submission.widget.samples.collections.data.FakeCheckListDataRepository
-import com.starception.submission.widget.samples.collections.data.FakeCheckListDataRepository.Companion.getCheckListDataRepo
-import com.starception.submission.widget.samples.collections.layout.CheckListItem
-import com.starception.submission.widget.samples.collections.layout.CheckListLayout
-import com.starception.submission.widget.samples.utils.ActionUtils.actionStartDemoActivity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
- * A sample [GlanceAppWidget] demonstrating the [CheckListLayout].
- *
- * Has ability to toggle between placeholder text and real-like text.
+ * Today's actual prayer times and saved completion status. Review happens in the app.
  */
 class CheckListAppWidget : GlanceAppWidget() {
     // Unlike the "Single" size mode, using "Exact" allows us to have better control over rendering in
@@ -51,63 +36,34 @@ class CheckListAppWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = getCheckListDataRepo(id)
-
-        val initialItems = withContext(Dispatchers.Default) {
-            repo.load()
-        }
+        val state = com.starception.submission.widget.loadPrayerWidgetStateCached(context)
+        com.starception.submission.util.PrayerTracker.initialize(context)
+        val marked = com.starception.submission.util.PrayerTracker.getPrayedPrayers(java.time.LocalDate.now())
         val themeSource = loadWidgetThemeSource(context)
 
         provideContent {
-            val items by repo.items().collectAsState(initial = initialItems)
-            val checkedItems by repo.checkedItems().collectAsState(initial = emptyList())
-
             StarceptionWidgetTheme(themeSource) {
-                WidgetContent(
-                    items = items,
-                    checkedItems = checkedItems,
-                    checkItemAction = { key: String -> repo.checkItem(key) },
-                )
+                com.starception.submission.widget.WidgetLinkList("Prayer checklist", R.drawable.flaticon_mosque_15018020,
+                    prayerChecklistWidgetLinks((state as? com.starception.submission.widget.PrayerWidgetState.Available)?.prayers.orEmpty(), marked))
             }
         }
     }
 
-    @Composable
-    fun WidgetContent(
-        items: List<CheckListItem>,
-        checkedItems: List<String>,
-        checkItemAction: (String) -> Unit,
-    ) {
-        val context = LocalContext.current
-
-        CheckListLayout(
-            title = context.getString(R.string.sample_check_list_app_widget_name),
-            titleIconRes = R.drawable.sample_pin_icon,
-            titleBarActionIconRes = R.drawable.sample_add_icon,
-            titleBarActionIconContentDescription = context.getString(
-                R.string.sample_add_button_text,
-            ),
-            titleBarAction = actionStartDemoActivity("Add icon in title bar"),
-            items = items,
-            checkedItems = checkedItems,
-            checkButtonContentDescription = context.getString(
-                R.string.sample_mark_done_button_content_description,
-            ),
-            checkedIconRes = R.drawable.sample_checked_circle_icon,
-            unCheckedIconRes = R.drawable.sample_circle_icon,
-            onCheck = checkItemAction,
-        )
-    }
 }
+
+internal fun prayerChecklistWidgetLinks(prayers: List<com.starception.submission.widget.WidgetPrayer>, marked: Set<String>) =
+    prayers.map { prayer ->
+        com.starception.submission.widget.WidgetLink(
+            if (prayer.name in marked) R.drawable.sample_checked_circle_icon else R.drawable.sample_circle_icon,
+            prayer.name, "${prayer.time} · ${if (prayer.name in marked) "Marked prayed" else "Open to review"}",
+            com.starception.submission.widget.WidgetNavigationTarget.AppTab(com.starception.submission.navigation.TopLevelDestination.HOME))
+    }.ifEmpty {
+        listOf(com.starception.submission.widget.WidgetLink(R.drawable.ic_app_search_schedule_24,
+            "Prayer times", "Open the app to set a location",
+            com.starception.submission.widget.WidgetNavigationTarget.AppTab(com.starception.submission.navigation.TopLevelDestination.HOME)))
+    }
 
 class CheckListAppWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = CheckListAppWidget()
 
-    @SuppressLint("RestrictedApi")
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach {
-            FakeCheckListDataRepository.cleanUp(AppWidgetId(appWidgetId = it))
-        }
-        super.onDeleted(context, appWidgetIds)
-    }
 }

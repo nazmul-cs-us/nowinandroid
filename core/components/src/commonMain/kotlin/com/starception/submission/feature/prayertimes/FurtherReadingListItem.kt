@@ -111,6 +111,7 @@ fun FurtherReadingListItem(
     previewContent: ReadingDetailContent = ReadingDetailContent(inlinePassage ?: copyExcerpt.orEmpty()),
     loadPreviewContent: (suspend () -> ReadingDetailContent?)? = null,
     onPreviewVisibleChange: (Boolean) -> Unit = {},
+    paragraphTextAlign: TextAlign? = null,
 ) {
     val density = LocalDensity.current
     val revealWidth = if (onDelete != null) 152.dp else 100.dp
@@ -309,6 +310,8 @@ fun FurtherReadingListItem(
                     Column(Modifier.weight(1f)) {
                         Text(
                             arabicContentText(inlinePassage ?: title),
+                            modifier = if (inlinePassage != null && paragraphTextAlign != null) Modifier.fillMaxWidth() else Modifier,
+                            textAlign = paragraphTextAlign.takeIf { inlinePassage != null },
                             style = headlineStyle,
                             color = ink,
                             maxLines = if (inlinePassage == null) 3 else 7,
@@ -320,7 +323,8 @@ fun FurtherReadingListItem(
                             transitionSpec = { (fadeIn(NiaMotion.gentleTween(300)) togetherWith fadeOut(NiaMotion.gentleTween(180))).using(null) },
                             label = "furtherReadingExcerpt",
                         ) { text ->
-                            Text(arabicContentText(text.orEmpty()), style = bodyStyle, color = colors.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                            Text(arabicContentText(text.orEmpty()), modifier = if (paragraphTextAlign != null) Modifier.fillMaxWidth() else Modifier, textAlign = paragraphTextAlign,
+                                style = bodyStyle, color = colors.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(

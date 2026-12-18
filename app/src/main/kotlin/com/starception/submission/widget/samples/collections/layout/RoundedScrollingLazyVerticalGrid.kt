@@ -30,6 +30,12 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.height
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.LocalSize
+import com.starception.submission.widget.isWidgetPreview
 import kotlin.math.ceil
 
 /**
@@ -85,6 +91,19 @@ fun <T> RoundedScrollingLazyVerticalGrid(
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     cellSpacing: Dp = 12.dp,
 ) {
+    if (isWidgetPreview()) {
+        val rows = ((LocalSize.current.height.value - 56f) / 120f).toInt().coerceIn(1, 3)
+        Column(modifier.fillMaxSize()) {
+            items.take(rows * gridCells).chunked(gridCells).forEach { row ->
+                Row(GlanceModifier.fillMaxWidth().height(((LocalSize.current.height.value - 56f) / rows).coerceAtLeast(64f).dp)) {
+                    row.forEach { item ->
+                        Box(GlanceModifier.defaultWeight().padding(cellSpacing / 2)) { itemContentProvider(item) }
+                    }
+                }
+            }
+        }
+        return
+    }
     val numRows = ceil(items.size.toDouble() / gridCells).toInt()
 
     // Cell spacing is achieved by allocating equal amount of padding to each cell. Cells on edge

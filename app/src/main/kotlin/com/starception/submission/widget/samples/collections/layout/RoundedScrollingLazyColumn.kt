@@ -32,6 +32,8 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.LocalSize
+import com.starception.submission.widget.isWidgetPreview
 
 /**
  * A variant of [LazyColumn] that clips its scrolling content to a rounded rectangle.
@@ -81,6 +83,19 @@ fun <T> RoundedScrollingLazyColumn(
     verticalItemsSpacing: Dp = 4.dp,
 ) {
     val lastIndex = items.size - 1
+
+    if (isWidgetPreview()) {
+        // A picker has no collection adapter. Render the same rows directly,
+        // bounded to its visible viewport rather than substituting mock XML.
+        val rowCount = ((LocalSize.current.height.value - 56f) / 64f).toInt().coerceIn(1, 6)
+        Column(modifier.fillMaxSize()) {
+            items.take(rowCount).forEachIndexed { index, item ->
+                Box(GlanceModifier.fillMaxWidth().height(64.dp)) { itemContentProvider(item) }
+                if (index < minOf(lastIndex, rowCount - 1)) Spacer(GlanceModifier.height(verticalItemsSpacing))
+            }
+        }
+        return
+    }
 
     RoundedScrollingLazyColumn(modifier, horizontalAlignment) {
         itemsIndexed(items) { index, item ->

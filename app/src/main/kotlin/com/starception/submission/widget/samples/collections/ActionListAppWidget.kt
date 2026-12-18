@@ -16,14 +16,8 @@
 
 package com.starception.submission.widget.samples.collections
 
-import android.annotation.SuppressLint
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.glance.GlanceId
-import androidx.glance.LocalContext
-import androidx.glance.appwidget.AppWidgetId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
@@ -31,15 +25,8 @@ import androidx.glance.appwidget.provideContent
 import com.starception.submission.R
 import com.starception.submission.widget.StarceptionWidgetTheme
 import com.starception.submission.widget.loadWidgetThemeSource
-import com.starception.submission.widget.samples.collections.data.FakeActionListDataRepository
-import com.starception.submission.widget.samples.collections.data.FakeActionListDataRepository.Companion.getActionListDataRepo
-import com.starception.submission.widget.samples.collections.layout.ActionListItem
-import com.starception.submission.widget.samples.collections.layout.ActionListLayout
-import com.starception.submission.widget.samples.utils.ActionUtils.actionStartDemoActivity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-/** A sample [GlanceAppWidget] demonstrating the [ActionListLayout]. */
+/** Real settings entry points, not in-memory switches that imitate saved settings. */
 class ActionListAppWidget : GlanceAppWidget() {
     // Unlike the "Single" size mode, using "Exact" allows us to have better control over rendering in
     // different sizes. And, unlike the "Responsive" mode, it doesn't cause several views for each
@@ -47,58 +34,27 @@ class ActionListAppWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = getActionListDataRepo(id)
-
-        val initialItems = withContext(Dispatchers.Default) {
-            repo.load()
-        }
         val themeSource = loadWidgetThemeSource(context)
-
         provideContent {
-            val items by repo.items().collectAsState(initial = initialItems)
-            val checkedItems by repo.checkedItems().collectAsState(initial = emptyList())
-
             StarceptionWidgetTheme(themeSource) {
-                WidgetContent(
-                    items = items,
-                    checkedItems = checkedItems,
-                    checkItemAction = { key -> repo.checkItem(key) },
-                )
+                com.starception.submission.widget.WidgetLinkList("Prayer settings", R.drawable.ic_app_top_bar_settings_24,
+                    prayerSettingsWidgetLinks)
             }
         }
     }
 
-    @Composable
-    fun WidgetContent(
-        items: List<ActionListItem>,
-        checkedItems: List<String>,
-        checkItemAction: (String) -> Unit,
-    ) {
-        val context = LocalContext.current
-
-        ActionListLayout(
-            title = context.getString(R.string.sample_action_list_app_widget_name),
-            titleIconRes = R.drawable.sample_home_icon,
-            titleBarActionIconRes = R.drawable.sample_power_settings_icon,
-            titleBarActionIconContentDescription = context.getString(
-                R.string.sample_action_list_settings_label,
-            ),
-            titleBarAction = actionStartDemoActivity("Power settings title bar action"),
-            items = items,
-            checkedItems = checkedItems,
-            actionButtonClick = checkItemAction,
-        )
-    }
 }
+
+internal val prayerSettingsWidgetLinks = listOf(
+    com.starception.submission.widget.WidgetLink(R.drawable.ic_app_search_schedule_24,
+        "Prayer times", "Open calculation and location settings", com.starception.submission.widget.WidgetNavigationTarget.Settings),
+    com.starception.submission.widget.WidgetLink(R.drawable.ic_notification_prayer,
+        "Notifications", "Open prayer alert settings", com.starception.submission.widget.WidgetNavigationTarget.Settings),
+    com.starception.submission.widget.WidgetLink(R.drawable.flaticon_widget_8338851,
+        "Widget appearance", "Open backgrounds and colors", com.starception.submission.widget.WidgetNavigationTarget.Settings),
+)
 
 class ActionListAppWidgetAppWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ActionListAppWidget()
 
-    @SuppressLint("RestrictedApi")
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach {
-            FakeActionListDataRepository.cleanUp(AppWidgetId(appWidgetId = it))
-        }
-        super.onDeleted(context, appWidgetIds)
-    }
 }

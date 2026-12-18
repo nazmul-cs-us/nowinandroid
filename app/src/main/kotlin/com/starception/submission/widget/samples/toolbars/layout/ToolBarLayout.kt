@@ -28,8 +28,8 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
-import androidx.glance.appwidget.components.Scaffold
-import androidx.glance.appwidget.components.TitleBar
+import com.starception.submission.widget.WidgetScaffold as Scaffold
+import com.starception.submission.widget.WidgetTitleBar as TitleBar
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -116,7 +116,8 @@ fun ToolBarLayout(
                     minItemSize = minButtonSize,
                     spacing = itemsSpacing,
                 )
-                val allItems = listOf(appIconItem, headerButtonItem) + buttonItems
+                // A decorative brand cell used to displace a real app shortcut at 4x1.
+                val allItems = listOf(headerButtonItem) + buttonItems
                 val finalItems = allItems.take(numberOfItems)
 
                 if (horizontal) {
@@ -147,7 +148,7 @@ fun ToolBarLayout(
                 horizontalPadding = widgetPadding,
             ) {
                 TwoRowGrid(
-                    items = listOf(appIconItem, headerButtonItem) + contentButtonsToShow,
+                    items = listOf(headerButtonItem) + contentButtonsToShow,
                     spacing = itemsSpacing,
                     modifier = GlanceModifier.fillMaxSize(),
                 )
@@ -190,7 +191,7 @@ private fun Header(
         iconColor = GlanceTheme.colors.primary,
         actions = {
             PillShapedButton(
-                iconImageProvider = ImageProvider(actionButton.iconRes),
+                iconImageProvider = actionButton.imageProvider ?: ImageProvider(actionButton.iconRes),
                 contentDescription = actionButton.contentDescription,
                 iconSize = iconSize,
                 backgroundColor = if (canUseFilledButtons()) {
@@ -239,7 +240,7 @@ private fun FluidHeaderAppIcon(@DrawableRes iconRes: Int) {
 @Composable
 private fun FluidHeaderIconButton(button: ToolBarButton) {
     RectangularIconButton(
-        imageProvider = ImageProvider(button.iconRes),
+        imageProvider = button.imageProvider ?: ImageProvider(button.iconRes),
         contentDescription = button.contentDescription,
         contentColor = if (canUseFilledButtons()) {
             GlanceTheme.colors.onTertiary
@@ -267,7 +268,7 @@ private fun FluidHeaderIconButton(button: ToolBarButton) {
 @Composable
 private fun FluidContentIconButton(button: ToolBarButton, filled: Boolean = true) {
     RectangularIconButton(
-        imageProvider = ImageProvider(button.iconRes),
+        imageProvider = button.imageProvider ?: ImageProvider(button.iconRes),
         contentDescription = button.contentDescription,
         iconSize = iconSize,
         roundedCornerShape = RoundedCornerShape.MEDIUM,
@@ -295,6 +296,7 @@ data class ToolBarButton(
     val contentDescription: String,
     val onClick: Action,
     val text: String? = null,
+    val imageProvider: ImageProvider? = null,
 )
 
 // Breakpoints from the UX design

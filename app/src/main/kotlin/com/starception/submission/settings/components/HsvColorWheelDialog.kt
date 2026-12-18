@@ -390,16 +390,24 @@ private fun ThemePreviewScreen(
                         selected = destination == TopLevelDestination.HOME,
                         onClick = {},
                         icon = {
+                            if (destination.iconRes != null) {
+                                Icon(painter = androidx.compose.ui.res.painterResource(destination.iconRes), contentDescription = null)
+                            } else {
                             Icon(
                                 imageVector = destination.unselectedIcon,
                                 contentDescription = null,
                             )
+                            }
                         },
                         selectedIcon = {
+                            if (destination.iconRes != null) {
+                                Icon(painter = androidx.compose.ui.res.painterResource(destination.iconRes), contentDescription = null)
+                            } else {
                             Icon(
                                 imageVector = destination.selectedIcon,
                                 contentDescription = null,
                             )
+                            }
                         },
                         label = { Text(stringResource(destination.iconTextId)) },
                     )

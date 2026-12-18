@@ -62,10 +62,11 @@ class FakeTextWithImageRepository {
         // five-minute cadence to keep its countdown honest, and a single failed fetch on any
         // one of those passes would otherwise replace the photograph with the placeholder
         // until the network came back.
-        val bitmap = fetchImage(context, item.url) ?: data.value?.imageData?.bitmap
+        val bitmap = com.starception.submission.widget.WidgetSurfaceArtwork.render(context,
+            com.starception.submission.widget.WidgetBackgroundType.HOME_ARTWORK, false, 640, 360)
         val mappedImageData = ImageData(
             bitmap = bitmap,
-            contentDescription = item.imageContentDescription,
+            contentDescription = "Mountain lake artwork",
         )
 
         // The words come from the app's own generator so the card describes the prayer that
@@ -83,13 +84,13 @@ class FakeTextWithImageRepository {
         data.value = TextWithImageData(
             textData = TextData(
                 key = "$itemIndex",
-                primary = live?.title ?: item.primary,
+                primary = live?.title ?: "Prayer times",
                 // The sample's caption slot carries an article's view count; this card's carries
                 // how fresh its reading is, which is the equivalent standing detail for content
                 // that is a countdown rather than an article.
-                caption = live?.let { updatedCaption() } ?: item.caption,
+                caption = live?.let { updatedCaption() } ?: "Location needed",
                 supporting = live?.elapsed,
-                secondary = live?.nextPrayerLine ?: item.secondary,
+                secondary = live?.nextPrayerLine ?: "Open Deenly to set your prayer location.",
             ),
             imageData = mappedImageData,
         )

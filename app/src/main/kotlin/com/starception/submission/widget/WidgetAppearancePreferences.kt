@@ -22,6 +22,8 @@ import android.content.Context
 enum class WidgetBackgroundType {
     BASIC,
     DYNAMIC_COLOR,
+    GLASS,
+    HOME_ARTWORK,
 }
 
 /** Controls whether widgets follow the phone's day/night state or use a fixed mode. */
@@ -70,7 +72,15 @@ internal fun WidgetAppearanceSettings.effectiveArtworkAlpha(
 
 /** Low-opacity surfaces need wallpaper-safe foregrounds rather than surface-coloured ink. */
 internal fun WidgetAppearanceSettings.needsWallpaperContrast(): Boolean =
-    !showBackground || backgroundOpacity <= WALLPAPER_CONTRAST_OPACITY
+    !showBackground || backgroundType == WidgetBackgroundType.HOME_ARTWORK ||
+        (backgroundType != WidgetBackgroundType.GLASS && backgroundOpacity <= WALLPAPER_CONTRAST_OPACITY)
+
+internal fun WidgetBackgroundType.isIllustratedSurface(): Boolean =
+    this == WidgetBackgroundType.GLASS || this == WidgetBackgroundType.HOME_ARTWORK
+
+/** The location/date sit on the photograph, unlike the weather's light capsule. */
+internal fun WidgetAppearanceSettings.referenceHeaderUsesLightInk(darkTheme: Boolean): Boolean =
+    showBackground && (darkTheme || backgroundType == WidgetBackgroundType.HOME_ARTWORK)
 
 // The supplied design sits on a near-white sheet (~#F1F1F4 over a blurred wallpaper), and
 // One UI itself reports opacity=70 for Now Brief's first slider position. Thinner plates

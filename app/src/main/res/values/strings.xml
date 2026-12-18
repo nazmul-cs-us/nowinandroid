@@ -42,6 +42,7 @@
   <string name="live_notification_title">Prayer Time</string>
   <string name="live_notification_content">%1$s prayer time</string>
   <string name="salah_detection_channel_name">Prayer detection</string>
+  <string name="reading_show_actions">Show reading actions</string>
   <string name="adhan_prayer_volume_title">%1$s adhan volume</string>
   <string name="adhan_prayer_volume_percent">%1$d%%</string>
   <string name="adhan_prayer_volume_muted">Muted · 0%</string>
@@ -178,8 +179,8 @@
   <string name="sample_action_list_app_widget_name">Prayer Settings</string>
   <string name="sample_image_grid_app_widget_name">Holy Quran</string>
   <string name="sample_expressive_toolbar_app_widget_name">Quick Actions</string>
-  <string name="sample_toolbar_app_widget_name">Prayer Toolbar</string>
-  <string name="sample_search_toolbar_app_widget_name">Search Quran</string>
+  <string name="sample_toolbar_app_widget_name">App Shortcuts</string>
+  <string name="sample_search_toolbar_app_widget_name">Search &amp; Shortcuts</string>
   <string name="sample_add_button_text">Add</string>
   <string name="sample_learn_more_button_text">Learn more</string>
   <string name="sample_see_more_button_label">See more</string>

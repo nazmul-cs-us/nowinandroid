@@ -1409,6 +1409,7 @@ internal fun SwipeableBigTiles(
     edgeToEdgeArtwork: Boolean = false,
     pageRequest: Pair<Int, Int>? = null,
     onReaderBoundsChange: (Rect) -> Unit = {},
+    homeReadingSurahNumber: Int? = null,
 ) {
     val insightPageCount = INSIGHT_PAGE_COUNT
     // Artwork selection is independent of the portrait-only immersive layout.
@@ -1663,8 +1664,9 @@ internal fun SwipeableBigTiles(
     }
     // The Friday/day-of-year rule lives in shared code so iOS suggests the same
     // surah on the same day; this only converts java.time to kotlinx.
-    val dailySurah = remember(today) {
-        dailyReading(KotlinLocalDate(today.year, today.monthValue, today.dayOfMonth))
+    val dailySurah = remember(today, homeReadingSurahNumber) {
+        QuranData.surahs.firstOrNull { it.number == homeReadingSurahNumber }
+            ?: dailyReading(KotlinLocalDate(today.year, today.monthValue, today.dayOfMonth))
     }
     val todayReadingState = remember(dailySurah.number) { TodayReadingState() }
     val liveInterestRoutine = remember(prayerTimes, currentTime.hour, currentTime.minute) {
@@ -2584,7 +2586,7 @@ internal fun SwipeableBigTiles(
                                 ?.takeIf { presentationExpanded }
                             InsightPreviewCard(
                             useEditorialExpandedLayout = true,
-                            label = if (isDrivingMode) "Driving · Listen" else "AI suggested",
+                            label = if (isDrivingMode) "Driving · Listen" else "Suggested reading",
                             // The expanded source panel replaces the compact
                             // recommendation summary. Rendering both caused the
                             // "Feeling blessed" summary to collide with the panel.

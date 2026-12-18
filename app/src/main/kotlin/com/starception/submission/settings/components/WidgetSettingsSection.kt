@@ -94,6 +94,9 @@ import com.starception.submission.widget.effectiveBackgroundAlpha
 import com.starception.submission.widget.needsWallpaperContrast
 import com.starception.submission.widget.previewRemoteViews
 import com.starception.submission.widget.widgetPreviewSpec
+import com.starception.submission.widget.WidgetSurfaceArtwork
+import com.starception.submission.widget.isIllustratedSurface
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlin.math.roundToInt
 
 /** Global appearance controls shared by every widget supplied by the app. */
@@ -117,7 +120,7 @@ fun WidgetSettingsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        WidgetPinningGallery()
+        WidgetPinningGallery(settings)
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -165,6 +168,14 @@ fun WidgetSettingsSection(
                     )
                 },
             )
+            for ((type, label, detail) in listOf(
+                Triple(WidgetBackgroundType.GLASS, "Glass look", "A shaded plate and fine rim—not live wallpaper blur. Lower opacity to reveal wallpaper."),
+                Triple(WidgetBackgroundType.HOME_ARTWORK, "Home artwork", "The bundled mountain lake from Home, with a dark veil for readable content."),
+            )) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                WidgetChoiceRow(title = label, description = detail, selected = settings.backgroundType == type,
+                    enabled = settings.showBackground, onClick = { onSettingsChanged(settings.copy(backgroundType = type)) })
+            }
         }
 
         Column(
@@ -245,14 +256,14 @@ fun WidgetSettingsSection(
 
 /** In-app counterpart to the launcher's widget picker, based on the platform sample. */
 @Composable
-private fun WidgetPinningGallery() {
+private fun WidgetPinningGallery(appearance: WidgetAppearanceSettings) {
     val context = LocalContext.current
     val providers = remember(context) { WidgetPinning.installedProviders(context) }
     val pinningSupported = remember(context) { WidgetPinning.isPinningSupported(context) }
 
     // Android 15+ can receive a real RemoteViews preview from the app. Publish the same Glance
     // compositions used below so the launcher picker and this gallery cannot drift apart.
-    LaunchedEffect(providers) {
+    LaunchedEffect(providers, appearance) {
         WidgetPreviewRegistrar.register(context)
     }
 
@@ -292,6 +303,7 @@ private fun WidgetPinningGallery() {
                 ) { provider ->
                     PinnableWidgetCard(
                         provider = provider,
+                        appearance = appearance,
                         onAdd = {
                             if (!WidgetPinning.requestPin(context, provider)) {
                                 Toast.makeText(
@@ -311,6 +323,7 @@ private fun WidgetPinningGallery() {
 @Composable
 private fun PinnableWidgetCard(
     provider: AppWidgetProviderInfo,
+    appearance: WidgetAppearanceSettings,
     onAdd: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -347,6 +360,7 @@ private fun PinnableWidgetCard(
                 if (provider.previewImage != 0) {
                     WidgetProviderPreview(
                         provider = provider,
+                        appearance = appearance,
                         contentDescription = description.ifBlank { label },
                     )
                 } else {
@@ -393,6 +407,7 @@ private fun PinnableWidgetCard(
 @Composable
 private fun WidgetProviderPreview(
     provider: AppWidgetProviderInfo,
+    appearance: WidgetAppearanceSettings,
     contentDescription: String,
 ) {
     val context = LocalContext.current
@@ -402,6 +417,7 @@ private fun WidgetProviderPreview(
     val livePreview by produceState<android.widget.RemoteViews?>(
         initialValue = null,
         key1 = spec,
+        key2 = appearance,
     ) {
         value = spec
             ?.takeUnless { it.source == WidgetPreviewSource.PACKAGED_IMAGE }
@@ -454,13 +470,11 @@ private fun WidgetProviderPreview(
         }
         val clippedModifier = previewModifier.clip(RoundedCornerShape(12.dp))
         val remoteViews = livePreview
-        if (spec?.source == WidgetPreviewSource.PACKAGED_IMAGE || remoteViews == null) {
-            Image(
-                painter = painter,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.FillBounds,
-                modifier = clippedModifier,
-            )
+        if (remoteViews == null) {
+            Box(modifier = clippedModifier, contentAlignment = Alignment.Center) {
+                Text("Preparing preview…", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface)
+            }
         } else {
             AndroidView(
                 factory = { FrameLayout(it) },
@@ -500,8 +514,8 @@ private fun WidgetAppearancePreview(
         WidgetColorMode.LIGHT -> false
         WidgetColorMode.DARK -> true
     }
-    val palette = if (
-        settings.backgroundType == WidgetBackgroundType.DYNAMIC_COLOR &&
+    val palette = if (settings.backgroundType == WidgetBackgroundType.HOME_ARTWORK) darkColorScheme() else if (
+        settings.backgroundType in setOf(WidgetBackgroundType.DYNAMIC_COLOR, WidgetBackgroundType.GLASS) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -541,6 +555,7 @@ private fun WidgetAppearancePreview(
             }
             Brush.linearGradient(colors = listOf(launcherAccent, launcherNeutral))
         }
+        WidgetBackgroundType.GLASS, WidgetBackgroundType.HOME_ARTWORK -> Brush.linearGradient(listOf(palette.surface, palette.surface))
     }
     val wallpaperSafeContent = settings.needsWallpaperContrast()
     val contentColor = if (wallpaperSafeContent) Color.White else palette.onSurface
@@ -564,6 +579,14 @@ private fun WidgetAppearancePreview(
             .background(wallpaperStandIn),
     ) {
         if (settings.showBackground) {
+            if (settings.backgroundType.isIllustratedSurface()) {
+                val image = remember(context, settings.backgroundType, dark, settings.backgroundOpacity) {
+                    WidgetSurfaceArtwork.render(context, settings.backgroundType, dark, width = 512, height = 256,
+                        plateAlpha = settings.effectiveBackgroundAlpha()).asImageBitmap()
+                }
+                Image(bitmap = image, contentDescription = null, contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize().alpha(settings.effectiveBackgroundAlpha()))
+            } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -572,6 +595,7 @@ private fun WidgetAppearancePreview(
                     }
                     .background(backgroundBrush),
             )
+            }
         }
 
         Column(

@@ -121,6 +121,20 @@ fun NiaNavHost(
         when (val target = widgetTarget) {
             null -> Unit
 
+            com.starception.submission.widget.WidgetNavigationTarget.Search -> {
+                appState.navigateToSearch()
+                com.starception.submission.widget.WidgetNavigationBus.consumed(target)
+            }
+            com.starception.submission.widget.WidgetNavigationTarget.Settings -> {
+                navController.navigate(com.starception.submission.settings.navigation.SettingsRoute)
+                com.starception.submission.widget.WidgetNavigationBus.consumed(target)
+            }
+
+            is com.starception.submission.widget.WidgetNavigationTarget.AppTab -> {
+                appState.navigateToTopLevelDestination(target.destination)
+                com.starception.submission.widget.WidgetNavigationBus.consumed(target)
+            }
+
             is com.starception.submission.widget.WidgetNavigationTarget.Hadith -> {
                 navController.navigateToHadithDetail(
                     collectionName = target.collectionName.ifBlank { "Sahih Bukhari" },

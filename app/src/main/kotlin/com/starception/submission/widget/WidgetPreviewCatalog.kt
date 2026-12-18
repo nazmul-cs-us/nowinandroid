@@ -87,7 +87,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerTimesWidgetReceiver::class.java.name,
             PrayerTimesWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_medium_image,
         ),
         WidgetPreviewSpec(
@@ -95,15 +95,15 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerNextWidgetReceiver::class.java.name,
             PrayerNextWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_next_image,
         ),
         WidgetPreviewSpec(
             "prayer_timeline",
             PrayerTimelineWidgetReceiver::class.java.name,
             PrayerTimelineWidget(),
-            DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            DpSize(325.dp, 556.dp),
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_timeline_image,
         ),
         WidgetPreviewSpec(
@@ -111,7 +111,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerDevotionalWidgetReceiver::class.java.name,
             PrayerDevotionalWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_devotional_lantern_v2,
             R.layout.prayer_widget_preview_devotional,
         ),
@@ -120,7 +120,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerTimesTinyWidgetReceiver::class.java.name,
             PrayerTimesTinyWidget(),
             DpSize(162.dp, 111.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_tiny_image,
         ),
         WidgetPreviewSpec(
@@ -128,7 +128,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerTimesSmallWidgetReceiver::class.java.name,
             PrayerTimesSmallWidget(),
             DpSize(162.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_small_image,
         ),
         WidgetPreviewSpec(
@@ -136,7 +136,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerTimesLargeWidgetReceiver::class.java.name,
             PrayerTimesLargeWidget(),
             DpSize(325.dp, 334.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_large_image,
         ),
         WidgetPreviewSpec(
@@ -144,7 +144,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             PrayerTimesFullWidgetReceiver::class.java.name,
             PrayerTimesFullWidget(),
             DpSize(406.dp, 445.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.prayer_widget_preview_full_image,
         ),
         WidgetPreviewSpec(
@@ -152,7 +152,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             ExpressiveToolbarAppWidgetReceiver::class.java.name,
             ExpressiveToolbarAppWidget(),
             DpSize(162.dp, 222.dp),
-            WidgetPreviewSource.PACKAGED_IMAGE,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_expressive_toolbar_preview,
         ),
         WidgetPreviewSpec(
@@ -176,7 +176,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             LongTextAppWidgetReceiver::class.java.name,
             LongTextAppWidget(),
             DpSize(162.dp, 222.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_long_text_preview,
             R.layout.daily_reminder_widget_preview,
         ),
@@ -193,7 +193,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             ImageTextListAppWidgetReceiver::class.java.name,
             ImageTextListAppWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_image_text_list_preview,
             R.layout.widget_preview_quran_surahs,
         ),
@@ -202,7 +202,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             CheckListAppWidgetReceiver::class.java.name,
             CheckListAppWidget(),
             DpSize(162.dp, 222.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_check_list_preview,
             R.layout.widget_preview_prayer_checklist,
         ),
@@ -211,7 +211,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             ActionListAppWidgetAppWidgetReceiver::class.java.name,
             ActionListAppWidget(),
             DpSize(325.dp, 222.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_action_list_preview,
             R.layout.widget_preview_prayer_settings,
         ),
@@ -220,7 +220,7 @@ val widgetPreviewSpecs: List<WidgetPreviewSpec> by lazy {
             ImageGridAppWidgetReceiver::class.java.name,
             ImageGridAppWidget(),
             DpSize(325.dp, 334.dp),
-            WidgetPreviewSource.HOST_LAYOUT,
+            WidgetPreviewSource.LIVE_GLANCE,
             R.drawable.sample_image_grid_preview,
             R.layout.widget_preview_quran_grid,
         ),
@@ -254,43 +254,58 @@ suspend fun WidgetPreviewSpec.previewRemoteViews(
     WidgetPreviewSource.PACKAGED_IMAGE -> imagePreviewRemoteViews(context)
     WidgetPreviewSource.HOST_LAYOUT -> RemoteViews(context.packageName, previewLayout)
     WidgetPreviewSource.LIVE_GLANCE -> runCatching {
-        composePreview(context, slot)
+        val views = composePreview(context, slot)
+        val bitmap = withContext(Dispatchers.Main) { rasterise(context, views, size) }
+            ?: error("Could not render the widget's preview footprint")
+        RemoteViews(context.packageName, R.layout.widget_preview_image).apply {
+            setImageViewBitmap(R.id.widget_preview_image, bitmap)
+        }
     }.getOrElse {
+        if (it is kotlinx.coroutines.CancellationException) throw it
         Log.w("WidgetPreviewCatalog", "Live preview failed for $key; using image", it)
         imagePreviewRemoteViews(context)
     }
 }
 
 private fun WidgetPreviewSpec.imagePreviewRemoteViews(context: Context): RemoteViews =
-    RemoteViews(context.packageName, R.layout.widget_preview_image).apply {
-        setImageViewResource(R.id.widget_preview_image, previewImage)
+    RemoteViews(context.packageName, R.layout.widget_preview_unavailable).apply {
+        setTextViewText(R.id.widget_preview_status, "Preview unavailable\nOpen Deenly to refresh")
     }
 
 /** Publishes actual Glance RemoteViews to Android 15+ launchers instead of approximation XML. */
 object WidgetPreviewRegistrar {
     private const val TAG = "WidgetPreviewRegistrar"
 
-    @Volatile private var registeredForProcess = false
+    @Volatile private var registeredAppearance: WidgetAppearanceSettings? = null
+    private val registrationMutex = kotlinx.coroutines.sync.Mutex()
 
     suspend fun register(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        if (registeredForProcess) return
-        registeredForProcess = true
-        val appContext = context.applicationContext
-        val manager = AppWidgetManager.getInstance(appContext)
-        widgetPreviewSpecs.forEach { spec ->
-            runCatching {
-                val views = spec.previewRemoteViews(appContext, slot = 2)
-                val accepted = manager.setWidgetPreview(
-                    ComponentName(appContext.packageName, spec.receiverClassName),
-                    APP_WIDGET_PROVIDER_CATEGORY_HOME_SCREEN,
-                    views,
-                )
-                Log.d(TAG, "${spec.key}: launcher preview accepted=$accepted")
-            }.onFailure { error ->
-                Log.e(TAG, "Unable to publish ${spec.key} preview", error)
+        registrationMutex.lock()
+        try {
+            val appearance = WidgetAppearancePreferences.read(context)
+            if (registeredAppearance == appearance) return
+            val appContext = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appContext)
+            var allAccepted = true
+            widgetPreviewSpecs.forEach { spec ->
+                runCatching {
+                    val views = spec.previewRemoteViews(appContext, slot = 2)
+                    val accepted = manager.setWidgetPreview(
+                        ComponentName(appContext.packageName, spec.receiverClassName),
+                        APP_WIDGET_PROVIDER_CATEGORY_HOME_SCREEN,
+                        views,
+                    )
+                    if (!accepted) allAccepted = false
+                    Log.d(TAG, "${spec.key}: launcher preview accepted=$accepted")
+                }.onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    allAccepted = false
+                    Log.e(TAG, "Unable to publish ${spec.key} preview", error)
+                }
             }
-        }
+            if (allAccepted) registeredAppearance = appearance
+        } finally { registrationMutex.unlock() }
     }
 }
 

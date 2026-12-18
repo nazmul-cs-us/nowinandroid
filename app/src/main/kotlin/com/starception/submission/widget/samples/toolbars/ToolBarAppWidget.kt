@@ -28,7 +28,8 @@ import com.starception.submission.widget.StarceptionWidgetTheme
 import com.starception.submission.widget.loadWidgetThemeSource
 import com.starception.submission.widget.samples.toolbars.layout.ToolBarButton
 import com.starception.submission.widget.samples.toolbars.layout.ToolBarLayout
-import com.starception.submission.widget.samples.utils.ActionUtils.actionStartDemoActivity
+import com.starception.submission.widget.WidgetNavigationBus
+import com.starception.submission.widget.WidgetIconEnvironment
 import com.starception.submission.core.ui.R as CoreUiR
 
 /**
@@ -51,37 +52,18 @@ class ToolBarAppWidget : GlanceAppWidget() {
 
     @Composable
     fun WidgetContent() {
+        WidgetIconEnvironment {
+        val actions = WidgetNavigationBus.widgetAppTabs.map { destination ->
+            val action = appTabButton(destination)
+            ToolBarButton(action.iconRes, action.contentDescription, action.onClick, imageProvider = action.imageProvider)
+        }
         ToolBarLayout(
-            appName = "App name",
-            appIconRes = R.drawable.flaticon_mosque_uicon,
-            headerButton = ToolBarButton(
-                iconRes = R.drawable.sample_mark_prayed_icon,
-                contentDescription = "Mark prayed",
-                onClick = actionStartDemoActivity("add button"),
-            ),
-            buttons = listOf(
-                ToolBarButton(
-                    iconRes = R.drawable.sample_qibla_icon,
-                    contentDescription = "Qibla",
-                    onClick = actionStartDemoActivity("mic button"),
-                ),
-                ToolBarButton(
-                    iconRes = CoreUiR.drawable.flaticon_magic_book_9061096,
-                    contentDescription = "Quran",
-                    onClick = actionStartDemoActivity("share button"),
-                ),
-                ToolBarButton(
-                    iconRes = R.drawable.sample_dua_icon,
-                    contentDescription = "Duas",
-                    onClick = actionStartDemoActivity("video button"),
-                ),
-                ToolBarButton(
-                    iconRes = R.drawable.sample_tasbih_icon,
-                    contentDescription = "Tasbih",
-                    onClick = actionStartDemoActivity("camera button"),
-                ),
-            ),
+            appName = "Deenly",
+            appIconRes = R.drawable.flaticon_mosque_15018020,
+            headerButton = actions.first(),
+            buttons = actions.drop(1),
         )
+        }
     }
 }
 
