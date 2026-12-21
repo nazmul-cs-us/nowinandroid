@@ -1,10 +1,15 @@
 package com.starception.submission.feature.prayertimes
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.clipRect
 
 private const val ReflectionOpaqueStart = .35f
 private const val ReflectionOpaqueEnd = .68f
@@ -28,6 +33,76 @@ internal fun homeBackdropFeedOpacity(scrollOffset: Float, coverHeight: Float): F
 internal fun homeSystemBarProtectionAlpha(scrollOffset: Float, coverHeight: Float, readerExpanded: Boolean): Float =
     if (readerExpanded || !scrollOffset.isFinite() || !coverHeight.isFinite() || scrollOffset <= 0f) 0f
     else homeBackdropFeedOpacity(scrollOffset, coverHeight)
+
+internal data class HomeSystemBarBands(
+    val statusTop: Float = 0f,
+    val statusHeight: Float = 0f,
+    val navigationTop: Float = 0f,
+    val navigationHeight: Float = 0f,
+)
+
+/** Intersect window-space bars with this surface; a displaced/inset sheet does not own them. */
+internal fun homeSystemBarBands(
+    surfaceTopInWindow: Float,
+    surfaceHeight: Float,
+    windowHeight: Float,
+    statusBarHeight: Float,
+    navigationBarHeight: Float,
+): HomeSystemBarBands {
+    if (listOf(surfaceTopInWindow, surfaceHeight, windowHeight, statusBarHeight, navigationBarHeight).any { !it.isFinite() } ||
+        surfaceHeight <= 0f || windowHeight <= 0f || statusBarHeight < 0f || navigationBarHeight < 0f) return HomeSystemBarBands()
+    val surfaceBottom = surfaceTopInWindow + surfaceHeight
+    if (!surfaceBottom.isFinite()) return HomeSystemBarBands()
+    fun overlap(start: Float, end: Float): Pair<Float, Float> {
+        val top = maxOf(surfaceTopInWindow, start, 0f)
+        val bottom = minOf(surfaceBottom, end, windowHeight)
+        return if (bottom > top) (top - surfaceTopInWindow) to (bottom - top) else 0f to 0f
+    }
+    val status = overlap(0f, statusBarHeight.coerceAtMost(windowHeight))
+    val navigation = overlap((windowHeight - navigationBarHeight).coerceAtLeast(0f), windowHeight)
+    return HomeSystemBarBands(status.first, status.second, navigation.first, navigation.second)
+}
+
+/** Protect only the actual status/gesture regions, never a second strip inside the feed. */
+internal fun Modifier.homeSystemBarProtection(
+    surfaceTopInWindow: () -> Float,
+    windowHeight: () -> Float,
+    statusBarHeight: Float,
+    navigationBarHeight: Float,
+    color: Color,
+    alpha: () -> Float,
+): Modifier = drawWithContent {
+    drawContent()
+    val opacity = alpha().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    if (opacity > 0f) {
+        val bands = homeSystemBarBands(surfaceTopInWindow(), size.height, windowHeight(), statusBarHeight, navigationBarHeight)
+        val paint = color.copy(alpha = color.alpha * opacity)
+        if (bands.statusHeight > 0f) drawRect(paint, Offset(0f, bands.statusTop), Size(size.width, bands.statusHeight))
+        if (bands.navigationHeight > 0f) drawRect(paint, Offset(0f, bands.navigationTop), Size(size.width, bands.navigationHeight))
+    }
+}
+
+/** Normal Home stays full-bleed; only an expanded reader owns an opaque gesture canvas. */
+internal fun homeReaderGestureProtectionAlpha(landscape: Boolean, readerExpanded: Boolean): Float =
+    if (!landscape && readerExpanded) 1f else 0f
+
+/** Keep foreground text out of window bars without painting over the continuous backdrop. */
+internal fun Modifier.homeSystemBarContentClip(
+    surfaceTopInWindow: () -> Float,
+    windowHeight: () -> Float,
+    statusBarHeight: Float,
+    navigationBarHeight: Float,
+    enabled: () -> Boolean,
+): Modifier = drawWithContent {
+    if (enabled()) {
+        val bands = homeSystemBarBands(surfaceTopInWindow(), size.height, windowHeight(), statusBarHeight, navigationBarHeight)
+        val top = if (bands.statusHeight > 0f) bands.statusTop + bands.statusHeight else 0f
+        val bottom = if (bands.navigationHeight > 0f) bands.navigationTop else size.height
+        clipRect(top = top, bottom = maxOf(top, bottom)) { this@drawWithContent.drawContent() }
+    } else {
+        drawContent()
+    }
+}
 
 internal fun homeReflectionScrim(startY: Float, endY: Float, feedBackground: Color): Brush =
     Brush.verticalGradient(

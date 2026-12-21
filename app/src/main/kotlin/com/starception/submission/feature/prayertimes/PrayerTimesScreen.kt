@@ -3022,6 +3022,9 @@ fun PrayerTimesScreen(
                 }
                 var measuredHomeViewport by remember { mutableStateOf(IntSize.Zero) }
                 var homeViewportTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
+                var homeSurfaceTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
+                var homeWindowHeightPx by remember { mutableFloatStateOf(0f) }
+                val homeSystemBarRootView = LocalView.current.rootView
                 var restingInsightTopInWindowPx by remember { mutableFloatStateOf(Float.NaN) }
                 var insightHeightPx by remember { mutableIntStateOf(0) }
                 var prayerHeaderHeightPx by remember { mutableIntStateOf(0) }
@@ -3491,33 +3494,27 @@ fun PrayerTimesScreen(
                 DisposableEffect(Unit) {
                     onDispose { com.starception.submission.ui.HomeSystemBarAppearance.update(null) }
                 }
+                val barDensity = LocalDensity.current
+                // SafeDrawing includes IME/consumed layout space. These masks belong
+                // only to the real window bars, not to an already shifted content sheet.
+                val protectionStatusHeight = WindowInsets.statusBars.getTop(barDensity).toFloat()
+                val protectionNavigationHeight = WindowInsets.navigationBars.getBottom(barDensity).toFloat()
                 Box(Modifier.fillMaxSize().then(
                     if (darkHome || !outerIsLandscape) Modifier.background(homeFeed.background)
                     else Modifier.background(mainPageBackgroundBrush()),
-                 ).drawWithContent {
-                     drawContent()
-                     if (!outerIsLandscape && !insightTileExpanded) {
-                         val protection = homeSystemBarProtectionAlpha(
-                             portraitScrollState.value.toFloat(), insightHeightPx.toFloat(), false)
-                         if (protection > 0f) {
-                             drawRect(statusFeedBackground.copy(alpha = protection),
-                                 size = androidx.compose.ui.geometry.Size(size.width, statusBarInset.toPx()))
-                             val inset = navigationBarInset.toPx()
-                             if (inset > 0f) drawRect(statusFeedBackground.copy(alpha = protection),
-                                 topLeft = Offset(0f, (size.height - inset).coerceAtLeast(0f)),
-                                 size = androidx.compose.ui.geometry.Size(size.width, inset))
-                         }
-                     }
-                     if (insightTileExpanded && !outerIsLandscape) {
-                        // The scrolling feed can extend beyond the reader into
-                        // the gesture inset. Never expose that unrelated content
-                        // below the floating navigation while reading.
-                        val inset = navigationBarInset.toPx()
-                        if (inset > 0f) drawRect(Color.Black,
-                            topLeft = Offset(0f, (size.height - inset).coerceAtLeast(0f)),
-                            size = androidx.compose.ui.geometry.Size(size.width, inset))
-                    }
-                }) {
+                 ).onGloballyPositioned {
+                     homeSurfaceTopInWindowPx = it.positionInWindow().y
+                     homeWindowHeightPx = homeSystemBarRootView.height.toFloat()
+                 }.homeSystemBarProtection(
+                     surfaceTopInWindow = { homeSurfaceTopInWindowPx },
+                     windowHeight = { homeWindowHeightPx },
+                      statusBarHeight = 0f,
+                     navigationBarHeight = protectionNavigationHeight,
+                      color = Color.Black,
+                     alpha = {
+                          homeReaderGestureProtectionAlpha(outerIsLandscape, insightTileExpanded)
+                     },
+                 )) {
                 if (!outerIsLandscape) {
                     HomeCoverArtworkBackdrop(
                         position = coverScrollPosition,
@@ -3558,7 +3555,17 @@ fun PrayerTimesScreen(
                             .fillMaxSize()
                             .clipToBounds()
                             .onSizeChanged { measuredHomeViewport = it }
-                            .onGloballyPositioned { homeViewportTopInWindowPx = it.positionInWindow().y }
+                             .onGloballyPositioned { homeViewportTopInWindowPx = it.positionInWindow().y }
+                             .homeSystemBarContentClip(
+                                 surfaceTopInWindow = { homeViewportTopInWindowPx },
+                                 windowHeight = { homeWindowHeightPx },
+                                 statusBarHeight = protectionStatusHeight,
+                                 navigationBarHeight = protectionNavigationHeight,
+                                 enabled = {
+                                     !outerIsLandscape && !insightTileExpanded && homeSystemBarProtectionAlpha(
+                                         portraitScrollState.value.toFloat(), insightHeightPx.toFloat(), false) > 0f
+                                 },
+                             )
                             .then(syncState.pullModifier)
                             .then(
                                 if (!outerIsLandscape) {
