@@ -1,6 +1,7 @@
 package com.starception.submission.feature.prayertimes
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -86,19 +87,45 @@ internal fun Modifier.homeSystemBarProtection(
 internal fun homeReaderGestureProtectionAlpha(landscape: Boolean, readerExpanded: Boolean): Float =
     if (!landscape && readerExpanded) 1f else 0f
 
+internal val HomeDockGap = 8.dp
+
 /** Keep foreground text out of window bars without painting over the continuous backdrop. */
 internal fun Modifier.homeSystemBarContentClip(
     surfaceTopInWindow: () -> Float,
     windowHeight: () -> Float,
     statusBarHeight: Float,
     navigationBarHeight: Float,
+    dockClearancePx: Int,
+    remainingScrollPx: () -> Int,
+    feedOpacity: () -> Float,
+    background: Color,
     enabled: () -> Boolean,
 ): Modifier = drawWithContent {
     if (enabled()) {
         val bands = homeSystemBarBands(surfaceTopInWindow(), size.height, windowHeight(), statusBarHeight, navigationBarHeight)
         val top = if (bands.statusHeight > 0f) bands.statusTop + bands.statusHeight else 0f
-        val bottom = if (bands.navigationHeight > 0f) bands.navigationTop else size.height
-        clipRect(top = top, bottom = maxOf(top, bottom)) { this@drawWithContent.drawContent() }
+        val systemBottom = if (bands.navigationHeight > 0f) bands.navigationTop else size.height
+        val bottom = minOf(systemBottom, size.height - dockClearancePx).coerceAtLeast(top)
+        clipRect(top = top, bottom = bottom) { this@drawWithContent.drawContent() }
+        val clear = background.copy(alpha = 0f)
+        val maxFade = (bottom - top) / 2f
+        // Match the feed only once it covers the artwork. Leave the status icons untouched.
+        val topFade = minOf(20.dp.toPx(), maxFade)
+        val opacity = ((feedOpacity() - .95f) / .05f).coerceIn(0f, 1f)
+        if (top > 0f && topFade > 0f && opacity > 0f) {
+            drawRect(
+                Brush.verticalGradient(listOf(background.copy(alpha = opacity), clear), top, top + topFade),
+                topLeft = Offset(0f, top), size = Size(size.width, topFade),
+            )
+        }
+        // The last card should be fully visible at rest, even with a compact bottom gap.
+        val fade = minOf(32.dp.toPx(), HomeDockGap.toPx() + remainingScrollPx(), maxFade)
+        if (dockClearancePx > 0 && fade > 0f) {
+            drawRect(
+                Brush.verticalGradient(listOf(clear, background), bottom - fade, bottom),
+                topLeft = Offset(0f, bottom - fade), size = Size(size.width, fade),
+            )
+        }
     } else {
         drawContent()
     }

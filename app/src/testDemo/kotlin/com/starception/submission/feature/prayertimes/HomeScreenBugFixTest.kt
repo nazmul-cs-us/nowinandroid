@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -716,6 +717,42 @@ class HomeScreenBugFixTest {
         val candidate = provider.load(LocalDate.of(2026, 11, 23), requiredSurahNumber = 99)
         assertEquals(exact.target, candidate?.target)
         assertEquals(exact.sourceText, candidate?.nudge?.supportingText)
+    }
+
+    @Test fun readingPlaceholderMovesTheLocationRowGraduallyInBothDirections() {
+        val loading = mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    HomeReadingRecommendations(
+                        day = "2026-12-22", page = if (loading.value) 1 else 0,
+                        candidates = emptyMap(), additionalRecommendations = emptyList(),
+                        readingSurahNumber = 1, translationLanguage = "en", preparing = loading.value,
+                        loadingMore = false, isScrolling = { false }, cardOutset = 16.dp, onOpen = {},
+                    )
+                    Box(Modifier.size(52.dp).testTag("location"))
+                }
+            }
+        }
+        fun top() = compose.onNodeWithTag("location").fetchSemanticsNode().boundsInRoot.top
+        val start = top()
+        compose.runOnIdle { loading.value = true }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(160)
+        val entering = top()
+        compose.mainClock.advanceTimeBy(450)
+        val loaded = top()
+        assertTrue("$start -> $entering -> $loaded", entering > start && entering < loaded)
+        compose.runOnIdle { loading.value = false }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(160)
+        val leaving = top()
+        assertTrue("$loaded -> $leaving -> $start", leaving > start && leaving < loaded)
+        compose.mainClock.advanceTimeBy(450)
+        assertEquals(start, top(), 1f)
     }
 
     @Test fun furtherReadingRowsUseAvailableWidthAndShowLongerExcerpts() {

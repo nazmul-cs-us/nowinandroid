@@ -56,7 +56,8 @@ class HomeSystemBarBandRenderingTest {
                     if (foreground.value) Box(Modifier.padding(top = top.value.dp)) {
                         Box(Modifier.fillMaxSize().homeSystemBarContentClip(
                             surfaceTopInWindow = { top.value }, windowHeight = { 240f },
-                            statusBarHeight = 24f, navigationBarHeight = 24f, enabled = { true },
+                            statusBarHeight = 24f, navigationBarHeight = 24f, dockClearancePx = 0,
+                            remainingScrollPx = { 0 }, feedOpacity = { 0f }, background = canvas, enabled = { true },
                         ).background(reading))
                     }
                 }

@@ -19,6 +19,7 @@ package com.starception.submission.widget.samples.collections
 import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -63,6 +64,10 @@ class ImageGridAppWidget : GlanceAppWidget() {
         provideContent {
             val items by repo.data().collectAsState(initial = initialItems)
             val coroutineScope = rememberCoroutineScope()
+            // Publish cached chapters first. A refresh changes the chapter list and cancels old work.
+            LaunchedEffect(items.map { it.surahNumber }) {
+                repo.fillMissingArtwork(context, items)
+            }
 
             StarceptionWidgetTheme(themeSource) {
                 key(LocalSize.current) {

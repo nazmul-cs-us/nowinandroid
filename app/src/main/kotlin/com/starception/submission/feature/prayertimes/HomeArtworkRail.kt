@@ -2,6 +2,7 @@ package com.starception.submission.feature.prayertimes
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -202,12 +203,17 @@ internal fun HomeReadingRecommendations(
     }
     DisposableEffect(Unit) { onDispose { onReadingExpandedChange(false) } }
     val ink = MaterialTheme.colorScheme.onBackground
-    AnimatedVisibility(
-        visible = recommendations.isNotEmpty() || preparing || loadingMore || showModelDownload,
-        modifier = modifier.fillMaxWidth(),
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(130)),
+    val showPlaceholder = loadingMore || (preparing && recommendations.isEmpty())
+    val placeholder = remember { MutableTransitionState(false) }
+    placeholder.targetState = showPlaceholder
+    // Keep this parent mounted even when empty. One height animation moves the footer
+    // through loading, results and empty states without stacking independent expansions.
+    Box(
+        modifier.expandHomeCardWidth(cardOutset).fillMaxWidth()
+            .animateContentSize(tween(360, easing = FastOutSlowInEasing))
+            .padding(horizontal = cardOutset),
     ) {
+        if (recommendations.isEmpty() && !showPlaceholder && placeholder.isIdle && !showModelDownload) return@Box
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             HorizontalDivider(color = ink.copy(alpha = .16f))
             Text(
@@ -231,7 +237,7 @@ internal fun HomeReadingRecommendations(
                     }
                     AnimatedVisibility(
                         visibleState = visibility,
-                        enter = readingCardEnter,
+                        enter = fadeIn(tween(220)),
                     ) {
                         HomeReadingRecommendation(
                             candidate, translationLanguage, isScrolling, modelAvailable,
@@ -259,9 +265,9 @@ internal fun HomeReadingRecommendations(
             }
             }
             AnimatedVisibility(
-                visible = preparing || loadingMore,
-                enter = readingCardEnter,
-                exit = readingPlaceholderExit,
+                visibleState = placeholder,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(100)),
             ) {
                 ReadingLoadingPlaceholder(
                     label = stringResource(

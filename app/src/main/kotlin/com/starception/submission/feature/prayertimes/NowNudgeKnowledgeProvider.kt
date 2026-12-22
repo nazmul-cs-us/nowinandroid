@@ -149,6 +149,8 @@ private object EmptyKnowledgeEngagementStore : KnowledgeEngagementStore {
 internal fun interface GroundedKnowledgeSourceLoader {
     suspend fun load(date: LocalDate, variation: Int): GroundedKnowledgeSource?
 
+    suspend fun rankedHomeSources(entries: List<HomeSemanticRankings.Entry>): List<GroundedKnowledgeSource> = emptyList()
+
     suspend fun quranSurah(surahNumber: Int): GroundedKnowledgeSource? = null
 
     suspend fun interestDuas(chapterId: Int): List<GroundedKnowledgeSource> = emptyList()
@@ -183,6 +185,7 @@ internal class NowNudgeKnowledgeProvider(
     private val sourceLoader: GroundedKnowledgeSourceLoader,
     private val decisionGenerator: KnowledgeDecisionGenerator,
     private val engagementStore: KnowledgeEngagementStore = EmptyKnowledgeEngagementStore,
+    private val semantic: Lazy<HomeSemanticRankings>? = null,
 ) {
     suspend fun load(
         date: LocalDate,
@@ -199,6 +202,7 @@ internal class NowNudgeKnowledgeProvider(
         recentHomeSourceIds: List<String> = emptyList(),
         preferTimelyInterests: Boolean = false,
         rerankForHome: Boolean = false,
+        homePage: Int? = null,
         onProgress: suspend (InsightSearchProgress) -> Unit = {},
     ): NowNudgeKnowledgeCandidate? {
         val requestedRoutine = rankingContext.interestRoutine.takeIf {
@@ -206,7 +210,32 @@ internal class NowNudgeKnowledgeProvider(
                 requiredSurahNumber == null && (sourceKind == null || sourceKind == KnowledgeSourceKind.DUA)
         }
         var selectedRoutine: HomeInterestRoutine? = null
+        var semanticOrder = emptyMap<String, Int>()
         val sources = withContext(Dispatchers.IO) {
+            if (homePage != null && semantic != null && sourceKind != null && requiredSurahNumber == null &&
+                task == DeenlyKnowledgeTask.KNOWLEDGE && !generateHeading
+            ) {
+                val index = semantic.value
+                val route = index.route(homePage, date, rankingContext, sourceKind)
+                val entries = route?.let { index.forKind(it, sourceKind) }.orEmpty()
+                if (entries.isNotEmpty()) {
+                    val available = entries.filterNot { entry ->
+                        entry.id in excludedSourceIds || "model-knowledge-$date-${entry.id}" in rankingContext.dismissedNudgeIds
+                    }.sortedBy { it.id in recentHomeSourceIds }
+                    semanticOrder = available.mapIndexed { position, entry -> entry.id to position }.toMap()
+                    val options = requestedRoutine?.let { routine ->
+                        selectedRoutine = routine
+                        sourceLoader.interestDuas(routine.chapterId).filter { source ->
+                            val dua = (source.target as? NowNudgeKnowledgeTarget.FortressDua)?.dua
+                            dua != null && routine.accepts(dua)
+                        }
+                    } ?: sourceLoader.rankedHomeSources(available)
+                    val hashes = available.associate { it.id to it.fingerprint }
+                    return@withContext options.filter { source ->
+                        sourceKind.matches(source.target) && hashes[source.id] == source.sourceText.sha256()
+                    }
+                }
+            }
             val routineSources = requestedRoutine?.let { routine ->
                 val available = try { sourceLoader.interestDuas(routine.chapterId) }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -299,7 +328,9 @@ internal class NowNudgeKnowledgeProvider(
                 rankSources(date, sources, context)
             } else matches
         }
-        val rankedSources = rank(rankingContext)
+        val rankedSources = rank(rankingContext).let { ranked ->
+            if (semanticOrder.isEmpty()) ranked else ranked.sortedBy { semanticOrder.getValue(it.source.id) }
+        }
         fun select(ranked: List<RankedKnowledgeSource>) =
             ranked.firstOrNull { it.source.id !in recentHomeSourceIds }
                 ?: ranked.maxByOrNull { recentHomeSourceIds.indexOf(it.source.id) }
@@ -315,7 +346,7 @@ internal class NowNudgeKnowledgeProvider(
             ?: return null
         val eligible = rankedSources.filter { it.source.id !in recentHomeSourceIds }
             .ifEmpty { rankedSources.sortedByDescending { recentHomeSourceIds.indexOf(it.source.id) } }.take(3)
-        val selection = if (rerankForHome && task == DeenlyKnowledgeTask.KNOWLEDGE && selectedRoutine == null &&
+        val selection = if (semanticOrder.isEmpty() && rerankForHome && task == DeenlyKnowledgeTask.KNOWLEDGE && selectedRoutine == null &&
             requiredSurahNumber == null && eligible.size > 1) {
             try {
                 withTimeoutOrNull(15_000L) { decisionGenerator.selectReading(appSituation.orEmpty(), eligible.map {
@@ -328,8 +359,9 @@ internal class NowNudgeKnowledgeProvider(
         val modelSelected = selection != null && eligible.any { it.source.id == selection }
         val source = rankedSource.source
         if (task == DeenlyKnowledgeTask.KNOWLEDGE && !generateHeading) {
+            if (semanticOrder.isNotEmpty()) android.util.Log.d("HomeSemantic", "page=$homePage source=${source.id}")
             return buildCandidate(date, source, decision = null, rankingScore = rankedSource.score,
-                interestRoutine = selectedRoutine).copy(modelRanked = modelSelected)
+                interestRoutine = selectedRoutine).copy(modelRanked = modelSelected || semanticOrder.isNotEmpty())
         }
         val envelope = DeenlySourceEnvelope(
             collection = source.collection,
@@ -653,6 +685,7 @@ internal class NowNudgeKnowledgeProvider(
                     override suspend fun selectReading(situation: String, candidates: List<GroundedReadingChoice>) = model.selectHomeReading(situation, candidates)
                 },
                 engagementStore = AndroidKnowledgeEngagementStore(appContext),
+                semantic = if (HomeSemanticRankings.enabled) lazy { HomeSemanticRankings.read(appContext) } else null,
             )
         }
 
@@ -1323,6 +1356,34 @@ private class AndroidGroundedKnowledgeSourceLoader(
     }
     private val hadithRepository by lazy {
         HadithRepository(appContext, assetRepository)
+    }
+
+    override suspend fun rankedHomeSources(entries: List<HomeSemanticRankings.Entry>): List<GroundedKnowledgeSource> {
+        val available = if (entries.firstOrNull()?.kind == KnowledgeSourceKind.HADITH) {
+            HADITH_COLLECTIONS.filter { HadithDatabase.isDatabaseAvailable(appContext, it.databaseFile) }
+                .associateBy { it.databaseFile.removeSuffix(".db") }
+        } else emptyMap()
+        val options = mutableListOf<GroundedKnowledgeSource>()
+        for (entry in entries) {
+            val number = entry.id.substringAfterLast('-').toInt()
+            val source = when (entry.kind) {
+                KnowledgeSourceKind.HADITH -> {
+                    val spec = available[entry.id.substringBeforeLast('-')] ?: continue
+                    mapHadithToGroundedSource(spec, number, HadithDatabase.getCollectionMetadata(appContext, spec.databaseFile))
+                }
+                KnowledgeSourceKind.SURAH -> {
+                    val surah = entry.id.split('-')[1].toInt()
+                    val verse = quranRepository.getAyahsBySurahNumber(surah).firstOrNull { it.numberInSurah == number } ?: continue
+                    GroundedKnowledgeSource(entry.id, "quran", "Quran $surah:$number",
+                        quranRepository.getSurahByNumber(surah)?.nameEnglish ?: "Surah $surah",
+                        verse.text, NowNudgeKnowledgeTarget.QuranAyah(surah, number))
+                }
+                KnowledgeSourceKind.DUA -> duaRepository.getDuaById(number)?.asGroundedInterestSource()
+            }
+            if (source != null) options.add(source)
+            if (options.size == 4) break
+        }
+        return options
     }
 
     override suspend fun interestDuas(chapterId: Int): List<GroundedKnowledgeSource> =

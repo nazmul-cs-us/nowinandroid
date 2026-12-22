@@ -19,6 +19,49 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class HomeRecommendationPipelineTest {
+    @Test fun bundledRankingUsesTheCorrectDayAndProtectsReadingProgress() {
+        val index = HomeSemanticRankings.read(ApplicationProvider.getApplicationContext())
+        val date = LocalDate.of(2026, 12, 22)
+        val context = NowNudgeKnowledgeRankingContext(currentPrayer = "Dhuhr")
+        val kind = KnowledgeSourceKind.HADITH
+        assertEquals("salah/dhuhr", index.route(1, date, context, kind))
+        assertEquals("prayer/friday", index.route(0, date.plusDays(3), context, kind))
+        assertNull(index.route(2, date, context, KnowledgeSourceKind.SURAH))
+        val qibla = index.forKind("qibla/qibla", kind).map { it.id }
+        assertTrue("sunan_nasai-490" in qibla)
+        assertTrue("sunan_nasai-747" in qibla)
+        assertFalse("sunan_nasai-2902" in qibla)
+        assertFalse(index.forKind("salah/fajr", kind).any { it.id == "sahih_bukhari-1037" })
+    }
+
+    @Test fun localRankerChecksFingerprintsAndDismissalsBeforeDisplayingThePassage() = runBlocking {
+        val record = GroundedKnowledgeSource(
+            "sahih_bukhari-566", "sahih_al_bukhari", "Record 566", "Prayer",
+            "Narrated Abu Huraira:\n\nAllah's Messenger (ﷺ) said, \"Whoever could get one rak`a (of the Fajr prayer) before sunrise, he has got the \n(morning) prayer and whoever could get one rak`a of the `Asr prayer before sunset, he has got the \n(`Asr) prayer.\"",
+            NowNudgeKnowledgeTarget.Hadith("Sahih al-Bukhari", "sahih_bukhari.db", 566),
+        )
+        var current = record
+        val provider = NowNudgeKnowledgeProvider(
+            sourceLoader = object : GroundedKnowledgeSourceLoader {
+                override suspend fun load(date: LocalDate, variation: Int) = error("Unexpected fallback")
+                override suspend fun rankedHomeSources(entries: List<HomeSemanticRankings.Entry>) = listOf(current)
+            },
+            decisionGenerator = KnowledgeDecisionGenerator { _, _ -> error("Unexpected generation") },
+            semantic = lazy { HomeSemanticRankings.read(ApplicationProvider.getApplicationContext()) },
+        )
+        suspend fun choose(exclude: Set<String> = emptySet()) = provider.load(
+            LocalDate.of(2026, 12, 22), rankingContext = NowNudgeKnowledgeRankingContext(currentPrayer = "Fajr"),
+            sourceKind = KnowledgeSourceKind.HADITH, homePage = 1, generateHeading = false,
+            requiredTopic = HomeRecommendationTopic.PRAYER, excludedSourceIds = exclude,
+        )
+        val chosen = requireNotNull(choose())
+        assertTrue(chosen.modelRanked)
+        assertEquals(record.sourceText, chosen.nudge.supportingText)
+        assertNull(choose(setOf(record.id)))
+        current = record.copy(sourceText = "Different source text")
+        assertNull(choose())
+    }
+
     private val sources = listOf("a", "b", "c").mapIndexed { i, id ->
         GroundedKnowledgeSource(id, "quran", "Reference $id", "Prayer",
             "Prayer teaches gratitude and mercy. Verified passage $id.", NowNudgeKnowledgeTarget.QuranAyah(1, i+1))

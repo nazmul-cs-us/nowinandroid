@@ -31,7 +31,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Fetch only Quran, Bukhari JSON, and Shama'il instead of every Hadith database",
     )
-    return parser.parse_args()
+    parser.add_argument("--home-ranker", action="store_true", help="Also fetch Bengali Quran and dua databases")
+    args = parser.parse_args()
+    if args.core_only and args.home_ranker:
+        parser.error("--home-ranker requires all Hadith collections")
+    return args
 
 
 def file_sha256(path: Path) -> str:
@@ -42,13 +46,16 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def fetch_sources(manifest_path: Path, output_dir: Path, include_all_hadith: bool = True) -> dict:
+def fetch_sources(manifest_path: Path, output_dir: Path, include_all_hadith: bool = True, *, home_ranker: bool = False) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base_url = manifest["base_url"].rstrip("/")
     output_dir.mkdir(parents=True, exist_ok=True)
     downloaded = []
 
     source_keys = list(CORE_SOURCE_KEYS)
+    if home_ranker:
+        source_keys.extend(("databases/quran/quran_bn.db", "databases/fortress_of_the_muslim.db",
+                            "databases/quranic_duas.db"))
     if include_all_hadith:
         source_keys.extend(
             key
@@ -93,7 +100,7 @@ def fetch_sources(manifest_path: Path, output_dir: Path, include_all_hadith: boo
 
     result = {
         "manifestVersion": manifest["version"],
-        "scope": "core" if not include_all_hadith else "all_hadith",
+        "scope": "home_ranker" if home_ranker else ("core" if not include_all_hadith else "all_hadith"),
         "sources": downloaded,
     }
     (output_dir / "sources.lock.json").write_text(
@@ -105,7 +112,7 @@ def fetch_sources(manifest_path: Path, output_dir: Path, include_all_hadith: boo
 
 def main() -> None:
     args = parse_args()
-    result = fetch_sources(args.manifest, args.output_dir, include_all_hadith=not args.core_only)
+    result = fetch_sources(args.manifest, args.output_dir, include_all_hadith=not args.core_only, home_ranker=args.home_ranker)
     print(json.dumps(result, indent=2))
 
 

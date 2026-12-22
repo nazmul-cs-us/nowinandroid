@@ -46,6 +46,7 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
             // Yesterday's recommendation stays visible while today's turn runs.
             if (stored.first == day && stored.second == recommendationContext(slot, contextKey, sessionId)) {
                 state.resolvedSlots[slot] = true
+                if (preferences.getBoolean("ranked_$slot", false)) state.rerankAttempted[slot] = true
                 if (stored.third.modelGenerated) state.attempted[slot] = true
             }
         }
@@ -72,10 +73,12 @@ internal class HomePageRecommendationStore(private val preferences: SharedPrefer
         candidate: NowNudgeKnowledgeCandidate,
         contextKey: String = "default",
         sessionId: String = "",
+        rerankAttempted: Boolean = false,
     ) {
         require(page in 0 until 5 + 5 * KnowledgeSourceKind.entries.size)
         val value = packInsightFields(listOf(day, recommendationContext(page, contextKey, sessionId), PreparedInsightReadings.encodeAiCandidate(candidate)))
         val editor = preferences.edit().putString("page_$page", value)
+            .putBoolean("ranked_$page", rerankAttempted)
         if (isHomeFeaturedRecommendation(page)) {
             val recent = (listOf(candidate.sourceId) + recentSourceIds(page)).distinct().take(12)
             editor.putString("recent_$page", packInsightFields(recent))

@@ -22,7 +22,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.Log
 import androidx.glance.GlanceId
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import com.starception.submission.feature.quran.QuranData
@@ -32,7 +32,10 @@ import com.starception.submission.widget.samples.utils.AspectRatio
 import com.starception.submission.widget.samples.utils.AspectRatio.Companion.asDouble
 import com.starception.submission.widget.samples.utils.ImageUtils.getMaxPossibleImageSize
 import com.starception.submission.widget.samples.utils.ImageUtils.getMaxWidgetMemoryAllowedSizeInBytes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -77,9 +80,23 @@ class FakeImageGridDataRepository {
         return data.value
     }
 
+    internal suspend fun fillMissingArtwork(
+        context: Context,
+        displayed: List<ImageGridItemData>,
+        fetch: suspend (Int) -> java.io.File? = { SurahArtworkResolver.from(context).ensureArtworkDownloaded(it) },
+    ) {
+        val chapters = items
+        if (chapters.map { it.key } != displayed.map { it.key } || displayed.none { it.image == null }) return
+        val updated = processImagesAndBuildData(context, chapters, displayed, fetch)
+        // A refresh may have replaced these chapters while downloads were running.
+        data.compareAndSet(displayed, updated)
+    }
+
     private suspend fun processImagesAndBuildData(
         context: Context,
         items: List<ImageGridItemBackendData>,
+        displayed: List<ImageGridItemData> = emptyList(),
+        fetch: suspend (Int) -> java.io.File? = { SurahArtworkResolver.from(context).resolveArtworkFile(it) },
     ): List<ImageGridItemData> {
         val maxAllowedBytes = context.getMaxWidgetMemoryAllowedSizeInBytes()
         val maxAllowedBytesPerImage = maxAllowedBytes / items.size
@@ -93,21 +110,24 @@ class FakeImageGridDataRepository {
         val height = width * 9 / 16
 
         val mappedItems = coroutineScope {
-            items.map { item ->
+            items.mapIndexed { index, item ->
                 async(Dispatchers.IO) {
+                    displayed.getOrNull(index)?.takeIf { it.image != null }?.let { return@async it }
                     var bitmap: Bitmap? = null
 
-                    // Chapter artwork ships from the CDN; use the cached file when
-                    // present and the bundled placeholder otherwise.
-                    val artworkFile = runCatching {
-                        SurahArtworkResolver.from(context).resolveArtworkFile(item.surahNumber)
-                    }.getOrNull()
-                    // Missing/deleted chapter art stays missing. The layout supplies
-                    // a clean Quran vector instead of referring to an obsolete asset.
-                    val result = if (artworkFile != null) ImageLoader(context).execute(
+                    val artworkFile = try {
+                        artworkPermits.withPermit { fetch(item.surahNumber) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Artwork unavailable for chapter ${item.surahNumber}", error)
+                        null
+                    }
+                    val result = if (artworkFile != null) context.imageLoader.execute(
                         ImageRequest.Builder(context)
                             .data(artworkFile)
                             .size(width, height)
+                            .allowHardware(false)
                             .target { res: Drawable ->
                                 bitmap = (res as? BitmapDrawable)?.bitmap
                             }.build(),
@@ -143,9 +163,7 @@ class FakeImageGridDataRepository {
     companion object {
         private val repositories = mutableMapOf<GlanceId, FakeImageGridDataRepository>()
 
-        // Chapter-specific, bundled 16:9 artwork. Keeping the images local makes the
-        // Quran widget deterministic offline and avoids replacing meaningful scenes with
-        // whichever remote photo happened to remain cached by the launcher.
+        private val artworkPermits = Semaphore(3)
 
         private val ayahCounts = intArrayOf(
             7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99,

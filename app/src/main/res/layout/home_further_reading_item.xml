@@ -19,7 +19,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
+                android:minHeight="28dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingEnd="12dp">
@@ -44,7 +44,10 @@
                     android:id="@+id/reading_end"
                     style="?attr/materialIconButtonStyle"
                     android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_height="28dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingVertical="0dp"
                     android:visibility="gone"
                     app:icon="@drawable/ic_reading_more" />
             </LinearLayout>

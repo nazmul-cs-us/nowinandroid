@@ -2,6 +2,8 @@ package com.starception.submission.feature.prayertimes
 
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.view.TouchDelegate
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -115,6 +117,17 @@ internal fun MaterialFurtherReadingListItem(
             // Keep the same line breaks and row height while the card moves.
             card.setContentPadding(leftPadding, card.contentPaddingTop, rightPadding, card.contentPaddingBottom)
             val end = layout.findViewById<MaterialButton>(R.id.reading_end)
+            // Keep the menu touch target square without making the source row taller.
+            card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                card.touchDelegate = if (end.isVisible) {
+                    val bounds = Rect()
+                    end.getDrawingRect(bounds)
+                    card.offsetDescendantRectToMyCoords(end, bounds)
+                    bounds.top = (bounds.centerY() - end.width / 2).coerceAtLeast(0)
+                    bounds.bottom = bounds.top + end.width
+                    TouchDelegate(bounds, end)
+                } else null
+            }
             layout.bindOverflow(card, end)
             val start = layout.findViewById<MaterialButton>(R.id.reading_start)
             val save = layout.findViewById<MaterialButton>(R.id.reading_save)

@@ -15,6 +15,40 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HomePageRecommendationStoreTest {
+    @Test fun salahRankingSurvivesRevisitsButDoesNotCarryOverToAnotherReading() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = HomePageRecommendationStore(context.getSharedPreferences("salah_ranking", 0))
+        val slot = homeRecommendationSlot(1, homeFeaturedRecommendationKind(1))
+        val day = "2026-12-21"
+        fun restore(prayer: String) = HomePageGenerationState().also { store.restore(day, it, prayer) }
+        val reading = candidate(1, "Prayer").copy(modelGenerated = false)
+        store.save(day, slot, reading, "Isha", rerankAttempted = true)
+        val same = restore("Isha")
+        assertFalse(same.needsSource(slot))
+        assertTrue(same.rerankAttempted[slot] == true)
+        assertFalse(restore("Fajr").rerankAttempted[slot] == true)
+        store.save(day, slot, reading, "Isha")
+        assertFalse(restore("Isha").rerankAttempted[slot] == true)
+    }
+
+    @Test fun paginationRequiresNewVerticalInputOnEachVisitAndAfterEachBatch() {
+        val input = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        val up = androidx.compose.ui.geometry.Offset(0f, -48f)
+        val first = ReadingPaginationScroll(48)
+        first.onPreScroll(up, input)
+        assertTrue(first.requested)
+        val revisit = ReadingPaginationScroll(48)
+        revisit.onPreScroll(up, androidx.compose.ui.input.nestedscroll.NestedScrollSource.SideEffect)
+        revisit.onPreScroll(androidx.compose.ui.geometry.Offset(-100f, 0f), input)
+        assertFalse(revisit.requested)
+        revisit.onPreScroll(up, input)
+        assertTrue(revisit.requested)
+        revisit.consumeRequest()
+        assertFalse(revisit.requested)
+        revisit.onPreScroll(up, input)
+        assertTrue(revisit.requested)
+    }
+
     @Test fun oldTimeWindowReadingsRemainInHistoryButCannotBeShownAsCurrent() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("home_stale_visibility_test", Context.MODE_PRIVATE)
