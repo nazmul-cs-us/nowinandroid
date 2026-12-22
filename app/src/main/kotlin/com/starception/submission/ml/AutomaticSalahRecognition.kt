@@ -4,6 +4,7 @@ package com.starception.submission.ml
 class AutomaticSalahRecognition @JvmOverloads constructor(
     private val patternFallbackEnabled: Boolean,
     val modelValidator: SalahSequenceValidator = SalahSequenceValidator(),
+    private val sarmShadowModel: SarmShadowModel? = null,
 ) {
     data class Result(
         val posture: SalahPosture?,
@@ -14,6 +15,11 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
     )
 
     private val motion = RelativeSalahDetector()
+    // SARM event labels have no trained, validated model yet. Compute features
+    // only in the existing experimental path; never use them to confirm prayer.
+    private val sarmFeatures = SarmFeatureStream()
+    private var lastSarmFeatures: SarmFeatureStream.Features? = null
+    private var lastSarmPrediction: SarmShadowModel.Prediction? = null
     private var lastTimestamp = 0L
     private var lastMotionEvidence = 0L
     private var lastAcceptedEvidence = 0L
@@ -26,10 +32,17 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
 
     fun diagnosticSummary(): String =
         "fallback_enabled=$patternFallbackEnabled motion_owner=$motionOwnsSession model_owner=$modelOwnsSession " +
-            motion.diagnosticSummary()
+            motion.diagnosticSummary() + " sarm_features=" + (lastSarmFeatures?.let {
+                "${it.maxX},${it.maxY},${it.maxZ}"
+            } ?: "not_ready") + " sarm_shadow=" + (lastSarmPrediction?.let {
+                "${it.label}:${it.confidence}"
+            } ?: if (sarmShadowModel == null) "no_model" else "not_ready")
 
     fun reset() {
         motion.reset()
+        sarmFeatures.reset()
+        lastSarmFeatures = null
+        lastSarmPrediction = null
         modelValidator.reset()
         lastTimestamp = 0L
         lastMotionEvidence = 0L
@@ -61,6 +74,15 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
             if (interrupted != null) return interrupted
         }
         lastTimestamp = now
+
+        if (sarmShadowModel != null && com.starception.submission.BuildConfig.DEBUG) {
+            sarmFeatures.add(sample)?.let {
+                lastSarmFeatures = it
+                lastSarmPrediction = runCatching {
+                    sarmShadowModel?.predict(floatArrayOf(it.maxX, it.maxY, it.maxZ))
+                }.getOrNull()
+            }
+        }
 
         val pose = if (patternFallbackEnabled) motion.detect(sample) else null
         if (motion.isSettlingFloor) lastSettlingFloor = now

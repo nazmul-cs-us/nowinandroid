@@ -24,7 +24,7 @@ import android.util.Log
  * Enforces:
  * 1. Valid posture transitions with relaxed rules for real-world ML detection
  * 2. Minimum duration per posture (prevents rapid flipping)
- * 3. Prayer confirmation after detecting standing + bowing + prostration
+ * 3. Prayer confirmation after standing, bowing, and two separated prostrations
  * 4. Rak'ah counting for complete prayer tracking
  *
  * One rak'ah sequence (ideal):
@@ -147,7 +147,9 @@ class SalahSequenceValidator {
 
     // Rak'ah milestone tracking
     private var seenRukuInRakah = false
+    private var returnedUprightAfterRuku = false
     private var seenSujudInRakah = false
+    private var seenSittingBetweenSujuds = false
     private var seenStandingInSession = false
 
     // Prayer timeout tracking
@@ -317,71 +319,85 @@ class SalahSequenceValidator {
         when (newPosture) {
             SalahPosture.RUKU -> {
                 seenRukuInRakah = true
+                returnedUprightAfterRuku = false
             }
             SalahPosture.GOING_TO_SUJUD -> {
                 // Transitional evidence only; common daily movements can resemble it.
             }
             SalahPosture.SUJUD -> {
                 seenSujudInRakah = true
-                sujudCountInRakah++
+                if (sujudCountInRakah == 0) {
+                    sujudCountInRakah = 1
+                } else if (sujudCountInRakah == 1 && seenSittingBetweenSujuds) {
+                    sujudCountInRakah = 2
+                }
 
-                // Require the characteristic standing -> bowing -> prostration pattern.
-                // Standing plus one bend is too common outside prayer to be trustworthy.
+                // One apparent prostration followed by standing can occur in ordinary
+                // phone use. Do not confirm a prayer until two are separated by a sit.
                 if (prayerState == PrayerState.DETECTING &&
-                    seenStandingInSession && seenRukuInRakah
+                    seenStandingInSession && seenRukuInRakah && returnedUprightAfterRuku && sujudCountInRakah >= 2
                 ) {
                     prayerState = PrayerState.CONFIRMED
-                    Log.d(TAG, "Prayer CONFIRMED: standing + ruku + sujud detected")
+                    Log.d(TAG, "Prayer CONFIRMED: standing + ruku + two separated sujud detected")
                 }
+            }
+            SalahPosture.JALSA -> {
+                if (sujudCountInRakah == 1) seenSittingBetweenSujuds = true
             }
             SalahPosture.RISING_TO_QIYAM -> {
                 // This movement is direct evidence that the current rak'ah ended and
                 // another is beginning. Unlike QIYAM_RISING, it never means i'tidal.
                 if (oldPosture == SalahPosture.JALSA || oldPosture == SalahPosture.TASHAHHUD) {
-                    if (sujudCountInRakah >= 2) {
+                    if (seenRukuInRakah && returnedUprightAfterRuku && sujudCountInRakah >= 2) {
                         rakahCount++
                         Log.d(TAG, "Rak'ah $rakahCount completed")
-                    } else if (sujudCountInRakah >= 1) {
-                        // Count partial rak'ah too (model may miss one sujud)
-                        rakahCount++
-                        Log.d(TAG, "Rak'ah $rakahCount completed (partial: $sujudCountInRakah sujud detected)")
                     }
                     // Reset rak'ah tracking
                     sujudCountInRakah = 0
                     seenRukuInRakah = false
+                    returnedUprightAfterRuku = false
                     seenSujudInRakah = false
+                    seenSittingBetweenSujuds = false
                 } else if (oldPosture == SalahPosture.SUJUD) {
-                    if (sujudCountInRakah >= 1) {
+                    if (seenRukuInRakah && returnedUprightAfterRuku && sujudCountInRakah >= 2) {
                         rakahCount++
                         Log.d(TAG, "Rak'ah $rakahCount completed (from sujud)")
                     }
                     sujudCountInRakah = 0
                     seenRukuInRakah = false
+                    returnedUprightAfterRuku = false
                     seenSujudInRakah = false
+                    seenSittingBetweenSujuds = false
                 }
             }
             SalahPosture.QIYAM -> {
                 // Backward-compatible fallback for the currently deployed seven-class
                 // model, which cannot yet emit RISING_TO_QIYAM.
                 if (oldPosture == SalahPosture.JALSA || oldPosture == SalahPosture.SUJUD) {
-                    if (sujudCountInRakah >= 1) rakahCount++
+                    if (seenRukuInRakah && returnedUprightAfterRuku && sujudCountInRakah >= 2) rakahCount++
                     sujudCountInRakah = 0
                     seenRukuInRakah = false
+                    returnedUprightAfterRuku = false
                     seenSujudInRakah = false
+                    seenSittingBetweenSujuds = false
                 }
             }
             SalahPosture.QIYAM_RISING -> {
                 // I'tidal (ruku to standing) is not a rak'ah boundary.
+                if (oldPosture == SalahPosture.RUKU) returnedUprightAfterRuku = true
             }
             SalahPosture.TASHAHHUD -> {
                 // Tashahhud might be final sitting - count the rak'ah
-                if (seenSujudInRakah && sujudCountInRakah >= 1) {
+                if (seenRukuInRakah && returnedUprightAfterRuku && seenSujudInRakah && sujudCountInRakah >= 2) {
                     rakahCount++
                     Log.d(TAG, "Rak'ah $rakahCount completed (entering Tashahhud)")
-                    sujudCountInRakah = 0
-                    seenRukuInRakah = false
-                    seenSujudInRakah = false
                 }
+                // Do not carry a partial cycle across a sitting boundary.
+                sujudCountInRakah = 0
+                seenRukuInRakah = false
+                returnedUprightAfterRuku = false
+                seenSujudInRakah = false
+                seenSittingBetweenSujuds = false
             }
             else -> { /* No special tracking */ }
         }
@@ -439,7 +455,9 @@ class SalahSequenceValidator {
         sujudCountInRakah = 0
         postureHistory.clear()
         seenRukuInRakah = false
+        returnedUprightAfterRuku = false
         seenSujudInRakah = false
+        seenSittingBetweenSujuds = false
         seenStandingInSession = false
         Log.d(TAG, "Reset")
     }

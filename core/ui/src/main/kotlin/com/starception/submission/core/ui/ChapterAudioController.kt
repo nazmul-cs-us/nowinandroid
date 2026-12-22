@@ -90,6 +90,7 @@ object ChapterAudioController {
     private var queuedIndex = -1
     private var queueId by mutableStateOf<String?>(null)
     private var queueFinished by mutableStateOf(false)
+    private var queueAnnouncesTitles = true
     var playlistTopic by mutableStateOf<String?>(null)
         private set
     val activePlaylistId: String? get() = queueId.takeUnless { queueFinished }
@@ -97,12 +98,13 @@ object ChapterAudioController {
         queuedTracks.getOrNull(queuedIndex)?.url == currentUrl && queuedIndex + 1 < queuedTracks.size
 
     /** Explicit URL-based playlists work with both current and legacy Fortress titles. */
-    fun playAll(id: String, topic: String, tracks: List<ChapterAudioTrack>) {
+    fun playAll(id: String, topic: String, tracks: List<ChapterAudioTrack>, announceTitles: Boolean = true) {
         val playable = tracks.filter { it.url.isNotBlank() }.distinctBy(ChapterAudioTrack::url)
         if (playable.isEmpty()) return
         queuedTracks = playable.toList()
         queueId = id
         queueFinished = false
+        queueAnnouncesTitles = announceTitles
         playlistTopic = topic
         playlistTitles = emptyList()
         playQueuedTrack(0)
@@ -129,7 +131,7 @@ object ChapterAudioController {
         val track = queuedTracks[index]
         currentTitle = track.title
         currentTopic = playlistTopic
-        startFromBeginning(track.url, announceTitle = true)
+        startFromBeginning(track.url, announceTitle = queueAnnouncesTitles)
     }
 
     private fun clearPlaylist() {
@@ -138,6 +140,7 @@ object ChapterAudioController {
         queueId = null
         queueFinished = false
         playlistTopic = null
+        queueAnnouncesTitles = true
     }
 
     /**

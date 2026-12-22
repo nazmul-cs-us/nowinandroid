@@ -24,12 +24,18 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import com.starception.submission.core.model.data.FollowableTopic
+import com.starception.submission.core.model.data.YaqeenTopic
 import com.starception.submission.core.testing.data.followableTopicTestData
 import com.starception.submission.feature.interests.InterestsScreen
 import com.starception.submission.feature.interests.InterestsUiState
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import com.starception.submission.core.ui.R as CoreUiR
 import com.starception.submission.feature.interests.R as InterestsR
 
@@ -106,6 +112,25 @@ class InterestsScreenTest {
         composeTestRule
             .onNodeWithText(interestsEmptyHeader)
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun yaqeenTopic_opensLikeOtherInterests() {
+        var selected: String? = null
+        composeTestRule.setContent {
+            InterestsScreen(
+                uiState = InterestsUiState.Interests(
+                    topics = followableTopicTestData + FollowableTopic(YaqeenTopic.topic, false),
+                    selectedTopicId = null,
+                ),
+                followTopic = { _, _ -> },
+                onTopicClick = { selected = it },
+            )
+        }
+        composeTestRule.onNodeWithTag("interests:topics")
+            .performScrollToNode(androidx.compose.ui.test.hasText(YaqeenTopic.topic.name))
+        composeTestRule.onNodeWithText(YaqeenTopic.topic.name).performClick()
+        composeTestRule.runOnIdle { assertEquals(YaqeenTopic.ID, selected) }
     }
 
     @Composable

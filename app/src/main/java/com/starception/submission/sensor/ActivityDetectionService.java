@@ -417,7 +417,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             salahSequenceValidator = new SalahSequenceValidator();
             automaticSalahRecognition = new AutomaticSalahRecognition(
                     com.starception.submission.BuildConfig.DEBUG && salahDetectionEngine.isExperimental(),
-                    salahSequenceValidator);
+                    salahSequenceValidator,
+                    com.starception.submission.ml.SarmShadowModel.loadOptional(context));
             Log.i(TAG, "  🕌 Salah Detection Engine: ✓");
         } catch (Exception e) {
             Log.e(TAG, "  🕌 Salah Detection Engine: ✗ (" + e.getMessage() + ")");

@@ -20,8 +20,10 @@ import com.starception.submission.core.contentdatabase.TopicsDao
 import com.starception.submission.core.data.Synchronizer
 import com.starception.submission.core.data.model.asExternalModel
 import com.starception.submission.core.model.data.Topic
+import com.starception.submission.core.model.data.YaqeenTopic
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -35,10 +37,10 @@ internal class OfflineFirstTopicsRepository @Inject constructor(
 
     override fun getTopics(): Flow<List<Topic>> =
         topicsDao.getAllTopicsFlow()
-            .map { entities -> entities.map { it.asExternalModel() } }
+            .map { entities -> entities.map { it.asExternalModel() } + YaqeenTopic.topic }
 
     override fun getTopic(id: String): Flow<Topic> =
-        topicsDao.getTopicByIdFlow(id.toIntOrNull() ?: 0)
+        if (id == YaqeenTopic.ID) flowOf(YaqeenTopic.topic) else topicsDao.getTopicByIdFlow(id.toIntOrNull() ?: 0)
             .filterNotNull()
             .map { it.asExternalModel() }
 

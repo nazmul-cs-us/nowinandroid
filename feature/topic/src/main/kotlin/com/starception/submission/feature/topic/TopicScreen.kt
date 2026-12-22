@@ -102,6 +102,7 @@ import com.starception.submission.core.model.data.HadithCollectionBook
 import com.starception.submission.core.model.data.HadithCollections
 import com.starception.submission.core.model.data.Topic
 import com.starception.submission.core.model.data.UserNewsResource
+import com.starception.submission.core.model.data.YaqeenTopic
 import com.starception.submission.core.ui.DevicePreviews
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
@@ -276,7 +277,8 @@ internal fun TopicScreen(
                             onBackClick = onBackClick,
                             onFollowClick = onFollowClick,
                             uiState = topicUiState.followableTopic,
-                            compact = topicUiState.followableTopic.topic.name.isHadithBookCollection(),
+                            compact = topicUiState.followableTopic.topic.name.isHadithBookCollection() ||
+                                topicUiState.followableTopic.topic.id == YaqeenTopic.ID,
                         )
                     }
                     topicBody(
@@ -421,14 +423,15 @@ private fun LazyListScope.topicBody(
         GeneratedHadithBooks.booksFor(collection.databaseFile)
     }.orEmpty()
     val isHadithBrowser = browserBooks.isNotEmpty()
+    val isYaqeenBrowser = topicId == YaqeenTopic.ID
 
     // The collection browser owns its compact identity header. The generic topic hero is useful
     // for editorial topics, but duplicates collection titles and consumes most of the first screen.
-    if (!isHadithBrowser) {
+    if (!isHadithBrowser && !isYaqeenBrowser) {
         item {
             TopicHeader(name, description, imageUrl)
         }
-        if (news is NewsUiState.Success) item(key = "topic-recitation-actions") {
+        if (news is NewsUiState.Success && topicId != YaqeenTopic.ID) item(key = "topic-recitation-actions") {
             TopicRecitationPlayAll(topicId, name, news.news,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         }
@@ -439,7 +442,9 @@ private fun LazyListScope.topicBody(
         belowHeaderContent()
     }
 
-    if (collection != null && isHadithBrowser) {
+    if (topicId == YaqeenTopic.ID) {
+        item(key = "yaqeen-audio") { YaqeenAudioBrowser() }
+    } else if (collection != null && isHadithBrowser) {
         // Bukhari and Shamai'l keep their dedicated routes so existing back-stack
         // behavior is unchanged; every other collection uses the parameterized route.
         val isBukhari = collection.databaseFile == "sahih_bukhari.db"
@@ -702,6 +707,35 @@ private fun HadithBookCard(
     position: HadithBookCardPosition,
     modifier: Modifier = Modifier,
 ) {
+    InterestCollectionCard(
+        number = book.id,
+        title = book.nameEnglish,
+        secondary = book.nameSecondary,
+        secondaryIsArabic = secondaryIsArabic,
+        footer = "${book.hadithCount} HADITHS · ${book.firstHadithId}–${book.lastHadithId}",
+        playDescription = "Play all ${book.hadithCount} hadiths in ${book.nameEnglish}",
+        onClick = onClick,
+        onPlayClick = onPlayClick,
+        position = position,
+        modifier = modifier,
+    )
+}
+
+/** Shared collection tile used by Hadith books and audio collections. */
+@Composable
+internal fun InterestCollectionCard(
+    number: Int,
+    title: String,
+    secondary: String,
+    secondaryIsArabic: Boolean,
+    footer: String,
+    playDescription: String,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    position: HadithBookCardPosition,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val outerCorner by animateDpAsState(
@@ -760,7 +794,7 @@ private fun HadithBookCard(
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = book.id.toString().padStart(2, '0'),
+                    text = number.toString().padStart(2, '0'),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.primary,
@@ -786,21 +820,29 @@ private fun HadithBookCard(
                     ),
                     interactionSource = playInteractionSource,
                 ) {
-                    FlaticonPlayIcon(
-                        contentDescription = "Play all ${book.hadithCount} hadiths in ${book.nameEnglish}",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        iconSize = 20.dp,
-                    )
+                    if (isPlaying) {
+                        androidx.compose.material3.Icon(
+                            com.starception.submission.core.designsystem.icon.NiaIcons.Pause,
+                            contentDescription = playDescription,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        FlaticonPlayIcon(
+                            contentDescription = playDescription,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            iconSize = 20.dp,
+                        )
+                    }
                 }
             }
-            HadithBookTitles(book.nameEnglish, book.nameSecondary, secondaryIsArabic)
+            HadithBookTitles(title, secondary, secondaryIsArabic)
             Spacer(Modifier.weight(1f))
             NiaTopicTag(
                 followed = true,
                 onClick = {},
             ) {
                 Text(
-                    text = "${book.hadithCount} HADITHS · ${book.firstHadithId}–${book.lastHadithId}",
+                    text = footer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -809,7 +851,7 @@ private fun HadithBookCard(
     }
 }
 
-private enum class HadithBookCardPosition {
+internal enum class HadithBookCardPosition {
     Left,
     Right,
     Solo,

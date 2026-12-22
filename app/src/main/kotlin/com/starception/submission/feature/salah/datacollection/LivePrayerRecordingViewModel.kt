@@ -82,7 +82,10 @@ class LivePrayerRecordingViewModel @Inject constructor(
         val targetRakahCount = _state.value.targetRakahCount
         val allowPattern = com.starception.submission.BuildConfig.DEBUG ||
             SalahRecordingContext.capture(context).pocket == SalahPocketPlacement.FRONT_TROUSER
-        recognition = AutomaticSalahRecognition(allowPattern)
+        recognition = AutomaticSalahRecognition(
+            allowPattern,
+            sarmShadowModel = com.starception.submission.ml.SarmShadowModel.loadOptional(context),
+        )
         Log.i(TAG, "Starting $targetRakahCount rak'ah live prayer recording...")
 
         var wasVehicleSuppressed = false

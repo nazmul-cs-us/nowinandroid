@@ -65,6 +65,48 @@ class SalahSequenceValidatorTest {
     }
 
     @Test
+    fun recordedFalsePositiveCannotConfirmOrCountOneProstration() {
+        val validator = SalahSequenceValidator()
+        listOf(
+            SalahPosture.QIYAM_RISING,
+            SalahPosture.RUKU,
+            SalahPosture.QIYAM_RISING,
+            SalahPosture.GOING_TO_SUJUD,
+            SalahPosture.SUJUD,
+            SalahPosture.QIYAM,
+        ).forEach { validator.stabilize(it, 0.9f) }
+
+        assertFalse(validator.isPrayerConfirmed)
+        assertEquals(0, validator.completedRakahs)
+    }
+
+    @Test
+    fun oneProstrationAndSittingCannotConfirmOrCount() {
+        val validator = SalahSequenceValidator()
+        listOf(
+            SalahPosture.QIYAM, SalahPosture.RUKU, SalahPosture.QIYAM_RISING,
+            SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD, SalahPosture.JALSA,
+            SalahPosture.TASHAHHUD,
+        ).forEach { validator.stabilize(it) }
+
+        assertFalse(validator.isPrayerConfirmed)
+        assertEquals(0, validator.completedRakahs)
+    }
+
+    @Test
+    fun skippedReturnFromBowingCannotConfirmOrCount() {
+        val validator = SalahSequenceValidator()
+        listOf(
+            SalahPosture.QIYAM, SalahPosture.RUKU, SalahPosture.GOING_TO_SUJUD,
+            SalahPosture.SUJUD, SalahPosture.JALSA, SalahPosture.SUJUD,
+            SalahPosture.TASHAHHUD,
+        ).forEach { validator.stabilize(it) }
+
+        assertFalse(validator.isPrayerConfirmed)
+        assertEquals(0, validator.completedRakahs)
+    }
+
+    @Test
     fun completeGuidedRakahConfirmsPrayerAndCountsOnce() {
         val validator = SalahSequenceValidator()
         val sequence = listOf(
@@ -139,5 +181,21 @@ class SalahSequenceValidatorTest {
 
         assertTrue(validator.isPrayerConfirmed)
         assertEquals(2, validator.completedRakahs)
+    }
+
+    @Test
+    fun threeAndFourCompleteCyclesAreCountedWithoutReusingEvidence() {
+        for (target in 3..4) {
+            val validator = SalahSequenceValidator()
+            repeat(target) { index ->
+                listOf(
+                    SalahPosture.QIYAM, SalahPosture.RUKU, SalahPosture.QIYAM_RISING,
+                    SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD, SalahPosture.JALSA,
+                    SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD,
+                    if (index == target - 1) SalahPosture.TASHAHHUD else SalahPosture.RISING_TO_QIYAM,
+                ).forEach { validator.stabilize(it) }
+                assertEquals(index + 1, validator.completedRakahs)
+            }
+        }
     }
 }

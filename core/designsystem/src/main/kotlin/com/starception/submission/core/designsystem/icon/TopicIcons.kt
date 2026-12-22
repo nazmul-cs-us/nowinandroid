@@ -28,6 +28,7 @@ import com.starception.submission.core.designsystem.R
 fun topicIconResFor(name: String): Int? {
     val n = name.lowercase()
     return when {
+        "yaqeen" in n -> R.drawable.topic_yaqeen
         "shamai" in n || "shamay" in n -> R.drawable.topic_shamayele_tirmidhi
         "bukhari" in n -> R.drawable.topic_sahih_bukhari
         "muslim" in n -> R.drawable.topic_sahih_muslim

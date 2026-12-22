@@ -96,7 +96,7 @@ class AutomaticSalahRecognitionTest {
     @Test fun existingModelConfirmationStillWorksWithoutThePatternFallback() {
         val session = Session(enabled = false)
         for (posture in listOf(SalahPosture.QIYAM, SalahPosture.RUKU, SalahPosture.QIYAM_RISING,
-            SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD)) {
+            SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD, SalahPosture.JALSA, SalahPosture.SUJUD)) {
             session.hold(0f, 0f, 9.8f, model = posture)
         }
         assertTrue(session.confirmed())

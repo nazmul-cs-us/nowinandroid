@@ -17,4 +17,29 @@
 <resources>
     <string name="feature_topic_loading">Loading topic</string>
     <string name="feature_topic_select_an_interest">Select an Interest</string>
+    <string name="yaqeen_audio_heading">Audio collections</string>
+    <string name="yaqeen_audio_browse">Browse 5 collections</string>
+    <string name="yaqeen_audio_collections">‹ Collections</string>
+    <string name="yaqeen_audio_collections_attribution">Yaqeen podcasts and the enDawah archive</string>
+    <string name="yaqeen_audio_search_collections">Search collections</string>
+    <string name="yaqeen_audio_episode">AUDIO</string>
+    <string name="yaqeen_audio_count_loading">LOADING…</string>
+    <string name="yaqeen_audio_count_unavailable">COUNT UNAVAILABLE</string>
+    <string name="yaqeen_audio_official_source">Yaqeen Institute</string>
+    <string name="yaqeen_audio_archive_source">enDawah · Internet Archive</string>
+    <plurals name="yaqeen_audio_episode_count">
+        <item quantity="one">%d EPISODE</item>
+        <item quantity="other">%d EPISODES</item>
+    </plurals>
+    <string name="yaqeen_audio_streaming">Internet connection required for streaming.</string>
+    <string name="yaqeen_audio_error">Unable to load audio. Check your connection and try again.</string>
+    <string name="yaqeen_audio_retry">Retry</string>
+    <string name="yaqeen_audio_search">Search episodes</string>
+    <string name="yaqeen_audio_play_all">Play all</string>
+    <string name="yaqeen_audio_pause_all">Pause</string>
+    <string name="yaqeen_audio_count">%1$d episodes</string>
+    <string name="yaqeen_audio_no_results">No episodes found.</string>
+    <string name="yaqeen_audio_play">Play %1$s</string>
+    <string name="yaqeen_audio_pause">Pause %1$s</string>
+    <string name="yaqeen_audio_show_more">Show more</string>
 </resources>

@@ -75,6 +75,8 @@ fun TopicsTabContent(
         var wasReordered by remember { mutableStateOf(false) }
 
         val reorderableLazyListState = rememberReorderableLazyListState(lazyListState) { from, to ->
+            // The bottom spacer is not a reorderable topic.
+            if (from.index !in localTopics.indices || to.index !in localTopics.indices) return@rememberReorderableLazyListState
             // Update local list immediately for smooth visual feedback
             localTopics.apply {
                 add(to.index, removeAt(from.index))
