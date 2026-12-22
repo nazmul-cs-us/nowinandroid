@@ -735,6 +735,7 @@ internal fun InterestCollectionCard(
     position: HadithBookCardPosition,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    secondaryIsCaption: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -835,7 +836,7 @@ internal fun InterestCollectionCard(
                     }
                 }
             }
-            HadithBookTitles(title, secondary, secondaryIsArabic)
+            HadithBookTitles(title, secondary, secondaryIsArabic, secondaryIsCaption = secondaryIsCaption)
             Spacer(Modifier.weight(1f))
             NiaTopicTag(
                 followed = true,

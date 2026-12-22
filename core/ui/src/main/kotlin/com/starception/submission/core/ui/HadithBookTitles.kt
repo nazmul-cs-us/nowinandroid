@@ -15,13 +15,22 @@ import com.starception.submission.core.designsystem.theme.QuranFonts
 
 /** Book/category names carry identity: let the card grow instead of hiding them behind ellipses. */
 @Composable
-fun HadithBookTitles(nameEnglish: String, nameSecondary: String, secondaryIsArabic: Boolean, modifier: Modifier = Modifier) {
+fun HadithBookTitles(
+    nameEnglish: String,
+    nameSecondary: String,
+    secondaryIsArabic: Boolean,
+    modifier: Modifier = Modifier,
+    secondaryIsCaption: Boolean = false,
+) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(nameEnglish, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             lineHeight = 20.sp)
-        Text(nameSecondary, modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = if (secondaryIsArabic) QuranFonts.PDMSSaleem else null, lineHeight = 23.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        if (nameSecondary.isNotBlank()) {
+            Text(nameSecondary, modifier = Modifier.fillMaxWidth(),
+                style = if (secondaryIsCaption) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = if (secondaryIsArabic) QuranFonts.PDMSSaleem else null, lineHeight = 23.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (secondaryIsCaption) TextAlign.Start else TextAlign.End)
+        }
     }
 }

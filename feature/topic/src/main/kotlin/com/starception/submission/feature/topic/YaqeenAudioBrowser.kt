@@ -179,8 +179,9 @@ internal fun YaqeenAudioBrowser(
                             InterestCollectionCard(
                                 number = YaqeenAudioSource.entries.indexOf(item) + 1,
                                 title = item.label,
-                                secondary = stringResource(if (item == YaqeenAudioSource.ARCHIVE) R.string.yaqeen_audio_archive_source else R.string.yaqeen_audio_official_source),
+                                secondary = if (item == YaqeenAudioSource.ARCHIVE) stringResource(R.string.yaqeen_audio_archive_source) else "",
                                 secondaryIsArabic = false,
+                                secondaryIsCaption = true,
                                 footer = countLabel,
                                 playDescription = stringResource(R.string.yaqeen_audio_play, item.label),
                                 onClick = { playOnLoad = false; sourceName = item.name },
