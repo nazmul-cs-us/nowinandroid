@@ -155,7 +155,7 @@ internal fun homeRecommendationKinds(page: Int): List<KnowledgeSourceKind> = whe
 
 internal fun homeFeaturedRecommendationKind(page: Int, routine: HomeInterestRoutine? = null): KnowledgeSourceKind = when {
     routine != null && page in setOf(0, 4) -> KnowledgeSourceKind.DUA
-    page == 2 -> KnowledgeSourceKind.HADITH
+    page == 2 || page == 3 -> KnowledgeSourceKind.HADITH
     else -> homeRecommendationKinds(page).first()
 }
 

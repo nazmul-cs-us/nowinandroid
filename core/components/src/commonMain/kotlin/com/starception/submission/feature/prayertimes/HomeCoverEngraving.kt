@@ -69,9 +69,13 @@ data class HomeCoverSkyInformation(
     val readingInsight: HomeCoverSkyDetail? = null,
     val nextPrayerName: String? = null,
     val nextPrayerClock: String? = null,
+    val prayerTeaching: String? = null,
+    val qiblaTeaching: String? = null,
 ) {
     fun detailFor(page: Int): HomeCoverSkyDetail? = when (page) {
-        0 -> if (!nextPrayerName.isNullOrBlank() && !nextPrayerClock.isNullOrBlank()) {
+        0 -> prayerTeaching?.takeIf(String::isNotBlank)?.let {
+            HomeCoverSkyDetail(it, nextPrayerTime, headlineMaxLines = 2)
+        } ?: if (!nextPrayerName.isNullOrBlank() && !nextPrayerClock.isNullOrBlank()) {
             HomeCoverSkyDetail("$nextPrayerName · $nextPrayerClock", "Next prayer")
         } else (nextPrayerTime ?: prayerCountdown ?: prayerTime)?.let { HomeCoverSkyDetail(it) }
         1 -> salahTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
@@ -85,7 +89,7 @@ data class HomeCoverSkyInformation(
                 if (reached != null) "$reached of $total ayahs reached" else name,
             ) else readingInsight
         }
-        3 -> qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
+        3 -> (qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
             val heading = qiblaHeading?.takeIf(Double::isFinite)
             if (heading != null) {
                 val turn = ((bearing - heading).mod(360.0) + 180.0).mod(360.0) - 180.0
@@ -98,7 +102,10 @@ data class HomeCoverSkyInformation(
                 val direction = directions[((bearing.mod(360.0) + 22.5) / 45.0).toInt() % directions.size]
                 HomeCoverSkyDetail("Face $direction", "Open compass to align")
             }
-        } ?: HomeCoverSkyDetail("Enable location", "Find your Qibla direction")
+        } ?: HomeCoverSkyDetail("Enable location", "Find your Qibla direction")).let { direction ->
+            if (qiblaTeaching.isNullOrBlank()) direction
+            else HomeCoverSkyDetail(qiblaTeaching, direction.headline, headlineMaxLines = 2)
+        }
         4 -> {
             suggestionTeaching?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
                 ?: suggestionTopic?.takeIf(String::isNotBlank)?.let { HomeCoverSkyDetail(it) }
@@ -181,9 +188,9 @@ fun HomeForegroundEngraving(
                 val text = bounds
                 val edge = foregroundEdge()
                 if (edge != null && text != null) {
-                    // Let the lower rim sit just inside the terrain at rest so
-                    // the mountain visibly passes in front of the engraving.
-                    val restingInset = 8.dp.toPx()
+                    // Keep the bottom line clear of the terrain so
+                    // the supporting text stays readable at rest.
+                    val restingInset = -4.dp.toPx()
                     // Keep clear of the hero below, but do not force the caption
                     // down into the mountain on shorter covers or steep skylines.
                     val latestTop = (text.top + maxBottomFromTextTop.toPx() - text.height)
@@ -235,7 +242,6 @@ fun HomeCoverEngraving(
                 fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
             maxLines = detail.headlineMaxLines?.coerceIn(1, 2) ?: if (supporting == null) 2 else 1,
             minFontSize = 18.sp,
-            depth = .10f,
             drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
@@ -247,7 +253,6 @@ fun HomeCoverEngraving(
                     fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
                 maxLines = 1,
                 minFontSize = 15.sp,
-                depth = .08f,
                 drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
@@ -262,7 +267,6 @@ private fun EngravedLine(
     style: TextStyle,
     maxLines: Int,
     minFontSize: TextUnit,
-    depth: Float,
     drawOpacity: () -> Float,
     onLastLineWidth: ((Float) -> Unit)?,
     onWidestLine: ((Float) -> Unit)?,
@@ -297,7 +301,12 @@ private fun EngravedLine(
                     .coerceIn(1.dp.toPx(), 2.4.dp.toPx())
                 val light = Offset(bevel * .55f, bevel * .84f)
                 CanvasDrawScope().draw(this, layoutDirection, Canvas(relief), size) {
-                    drawText(glyphs, color = Color.Black, alpha = depth)
+                    drawText(
+                        glyphs, color = Color.White,
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            Color.Black.copy(alpha = .80f), Offset(0f, 1.dp.toPx()), 5.dp.toPx(),
+                        ),
+                    )
                     // A shifted knockout leaves only the inside edge of the glyph.
                     // Feather the inner shadow into the unchanged sky-colored face.
                     // Keep the lower reflection subdued so it reads as a recess,

@@ -92,4 +92,22 @@ class HomeEngravingContentTest {
             suggestionTeaching = "Prayer is light.", suggestionSource = "Sahih Muslim 223",
         ).detailFor(4))
     }
+
+    @Test fun artworkUsesAnotherAvailableReadingOnTheSamePage() {
+        val reading = candidate("Prayer is light.")
+        assertEquals(KnowledgeSourceKind.HADITH, homeFeaturedRecommendationKind(3))
+        val slots = mapOf(homeRecommendationSlot(0, KnowledgeSourceKind.HADITH) to reading)
+        assertNull(homeArtworkReading(1, slots, null))
+        assertEquals("Prayer is light.", homeArtworkTeaching(homeArtworkReading(0, slots, HomeInterestRoutine.BEDTIME)))
+    }
+
+    @Test fun artworkKeepsLiveInformationWithTheTeaching() {
+        val info = HomeCoverSkyInformation(
+            prayerTeaching = "Prayer is light.", nextPrayerTime = "Asr starts at 3 PM",
+            qiblaTeaching = "Prayer is light.", qiblaBearing = 10.0, qiblaHeading = 350.0,
+        )
+        assertEquals("Prayer is light.", info.detailFor(0)?.headline)
+        assertEquals("Asr starts at 3 PM", info.detailFor(0)?.supporting)
+        assertEquals("Turn 20° right", info.detailFor(3)?.supporting)
+    }
 }

@@ -38,11 +38,13 @@ internal fun rememberHomeReadingEngraving(surah: Int, language: String, isScroll
 
 internal fun loadHomeReadingEngraving(context: Context, surah: Int, language: String): HomeCoverSkyDetail? {
     for (code in listOf(language, "en").distinct()) {
-        val verse = readLocalQuranVerses(context, code, surah, 1..4).entries
-            .firstOrNull { it.value.length in 6..72 } ?: continue
+        val verses = readLocalQuranVerses(context, code, surah, 1..4).entries
+        val verse = verses.firstOrNull { it.value.length in 6..72 }
+            ?: verses.firstOrNull { it.value.isNotBlank() } ?: continue
         val citation = quranPreviewReference(surah, verse.key.toString(), code) +
             if (code == language) "" else " · English"
-        return HomeCoverSkyDetail(verse.value, citation, headlineMaxLines = 2)
+        return if (verse.value.length <= 72) HomeCoverSkyDetail(verse.value, citation, headlineMaxLines = 2)
+        else HomeCoverSkyDetail(citation, "Today’s reading")
     }
     return null
 }
@@ -69,3 +71,18 @@ internal fun homeEngravingTeaching(candidate: NowNudgeKnowledgeCandidate?): Stri
             balanced && parentheses == 0 && it.lastOrNull() in listOf('.', '!', '?', '؟', '।', '۔')
     }
 }
+
+internal fun homeArtworkTeaching(candidate: NowNudgeKnowledgeCandidate?): String? {
+    candidate ?: return null
+    return homeEngravingTeaching(candidate)?.takeIf { it.any(Char::isWhitespace) }
+        ?: homeEngravingHeading(candidate)
+        ?: (candidate.target as? NowNudgeKnowledgeTarget.FortressDua)?.dua?.chapterTitle?.takeIf(String::isNotBlank)
+        ?: homeReflectionSourceLabel(candidate)
+}
+
+internal fun homeArtworkReading(
+    page: Int,
+    candidates: Map<Int, NowNudgeKnowledgeCandidate>,
+    routine: HomeInterestRoutine?,
+): NowNudgeKnowledgeCandidate? = homeFeaturedReading(page, candidates, routine)
+    ?: homeRecommendationKinds(page).firstNotNullOfOrNull { candidates[homeRecommendationSlot(page, it)] }

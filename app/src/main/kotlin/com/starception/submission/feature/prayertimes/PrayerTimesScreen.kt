@@ -3287,7 +3287,7 @@ fun PrayerTimesScreen(
                                         recentHomeSourceIds = recent,
                                     )
                                     if (candidate != null) {
-                                        if (kind == featuredKind) {
+                                        if (kind == featuredKind || homeArtworkReading(page, visibleHomePages, homeRoutine) == null) {
                                             awaitHomeLayoutIdle(homeIsScrolling)
                                         } else awaitReadingLayoutIdle()
                                         generatedHomePages[slot] = candidate
@@ -4318,10 +4318,8 @@ fun PrayerTimesScreen(
                                                 exit = fadeOut(tween(260)),
                                                 modifier = Modifier.matchParentSize(),
                                             ) {
-                                                val suggestedReading = homeFeaturedReading(4, visibleHomePages, homeRoutine)
-                                                val salahReading = visibleHomePages[
-                                                    homeRecommendationSlot(1, homeFeaturedRecommendationKind(1))
-                                                ] ?: visibleHomePages[1]
+                                                val suggestedReading = homeArtworkReading(4, visibleHomePages, homeRoutine)
+                                                val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
                                                     selectedPage = coverPage,
                                                     isDarkTheme = darkHome,
@@ -4344,14 +4342,16 @@ fun PrayerTimesScreen(
                                                          prayerCountdown = coverNextPrayer?.let {
                                                              "$coverNextPrayerName in ${PrayerTimeHelpers.getTimeUntilNextPrayer(currentTime, prayerTimes)}"
                                                          },
-                                                         salahTeaching = homeEngravingTeaching(salahReading),
+                                                         prayerTeaching = homeArtworkTeaching(homeArtworkReading(0, visibleHomePages, homeRoutine)) ?: homeFeedPage(0).prompt,
+                                                         qiblaTeaching = homeArtworkTeaching(homeArtworkReading(3, visibleHomePages, homeRoutine)) ?: homeFeedPage(3).prompt,
+                                                         salahTeaching = homeArtworkTeaching(salahReading) ?: homeFeedPage(1).prompt,
                                                          salahTopic = homeEngravingHeading(salahReading),
-                                                         readingInsight = coverReadingInsight,
+                                                         readingInsight = coverReadingInsight ?: HomeCoverSkyDetail(homeFeedPage(2).prompt),
                                                          readingSurahName = coverReading.nameEnglish,
                                                          readingResumeAyah = coverResumeAyah,
                                                          readingFurthestAyah = coverReadingProgress?.maxAyahReached,
                                                          readingTotalAyahs = coverReadingProgress?.totalAyahs,
-                                                         suggestionTeaching = homeEngravingTeaching(suggestedReading),
+                                                         suggestionTeaching = homeArtworkTeaching(suggestedReading) ?: homeFeedPage(4).prompt,
                                                         prayerTime = coverCurrentPrayer?.let {
                                                             "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"
                                                         },

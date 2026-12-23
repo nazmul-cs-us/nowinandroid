@@ -57,6 +57,19 @@ abstract class DuaDatabase : RoomDatabase() {
         private const val DATABASE_NAME = "fortress_of_the_muslim_v2.db"
         private const val TAG = "DuaDatabase"
 
+        private fun openSource(context: Context): java.io.InputStream {
+            val directory = File(context.filesDir, "cdn_assets/databases")
+            val latest = File(directory, DATABASE_NAME)
+            if (latest.length() > 0) return latest.inputStream()
+            return try {
+                context.assets.open("databases/$DATABASE_NAME")
+            } catch (missing: java.io.FileNotFoundException) {
+                val downloaded = File(directory, "fortress_of_the_muslim.db")
+                if (downloaded.length() == 0L) throw missing
+                downloaded.inputStream()
+            }
+        }
+
         @Volatile
         private var dbInstance: DuaDatabase? = null
 
@@ -70,7 +83,20 @@ abstract class DuaDatabase : RoomDatabase() {
                     DuaDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .createFromAsset("databases/$DATABASE_NAME")
+                    .createFromInputStream(
+                        { openSource(context.applicationContext) },
+                        object : PrepackagedDatabaseCallback() {
+                            override fun onOpenPrepackagedDatabase(db: SupportSQLiteDatabase) {
+                                // Add optional audio fields only to Room's private copy.
+                                for (table in listOf("chapters", "invocations")) {
+                                    val missing = db.query("SELECT * FROM $table LIMIT 0").use {
+                                        it.getColumnIndex("audio_url") < 0
+                                    }
+                                    if (missing) db.execSQL("ALTER TABLE $table ADD COLUMN audio_url TEXT")
+                                }
+                            }
+                        },
+                    )
                     .fallbackToDestructiveMigration()
                     .setJournalMode(JournalMode.TRUNCATE)
                     .addCallback(object : Callback() {
@@ -156,7 +182,7 @@ abstract class DuaDatabase : RoomDatabase() {
 
                     // Copy asset database to temp file to read from
                     val tempFile = File(context.cacheDir, "temp_fortress.db")
-                    context.assets.open("databases/$DATABASE_NAME").use { input ->
+                    openSource(context).use { input ->
                         FileOutputStream(tempFile).use { output ->
                             input.copyTo(output)
                         }
