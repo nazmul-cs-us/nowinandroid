@@ -26,6 +26,8 @@ import com.starception.submission.ml.SalahDetectionEngine
 import com.starception.submission.ml.SalahPocketPlacement
 import com.starception.submission.ml.SalahPosture
 import com.starception.submission.ml.SalahRecordingContext
+import com.starception.submission.ml.SalahShadowComparisonEngine
+import com.starception.submission.ml.SalahShadowPrediction
 import com.starception.submission.ml.SalahSequenceValidator
 import com.starception.submission.sensor.SalahDataCollectionService
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,6 +53,8 @@ data class LiveRecordingState(
     val recordedFilePath: String? = null,
     val usesAutomaticPatternFallback: Boolean = false,
     val vehicleSuppressed: Boolean = false,
+    val shadowComparisonActive: Boolean = false,
+    val shadowPredictions: List<SalahShadowPrediction> = emptyList(),
 )
 
 @HiltViewModel
@@ -68,6 +72,8 @@ class LivePrayerRecordingViewModel @Inject constructor(
     private val collectionService = SalahDataCollectionService(context)
     @Volatile
     private var detectionEngine: SalahDetectionEngine? = null
+    @Volatile
+    private var shadowComparisonEngine: SalahShadowComparisonEngine? = null
     private var recognition = AutomaticSalahRecognition(com.starception.submission.BuildConfig.DEBUG)
     private var timerJob: kotlinx.coroutines.Job? = null
 
@@ -89,12 +95,26 @@ class LivePrayerRecordingViewModel @Inject constructor(
         Log.i(TAG, "Starting $targetRakahCount rak'ah live prayer recording...")
 
         var wasVehicleSuppressed = false
+        var lastShadowLogTimestamp = 0L
         val estimate = fun(sample: SalahDataSample): SalahDataCollectionService.LivePostureEstimate? {
             return try {
                 val vehicleSuppressed = com.starception.submission.util.SalahVehicleGuard.isSuppressed(context)
-                if (vehicleSuppressed != wasVehicleSuppressed) detectionEngine?.reset()
+                if (vehicleSuppressed != wasVehicleSuppressed) {
+                    detectionEngine?.reset()
+                    shadowComparisonEngine?.reset()
+                }
                 wasVehicleSuppressed = vehicleSuppressed
                 val model = if (vehicleSuppressed) null else detectionEngine?.addSampleAndClassify(sample)
+                // Shadow outputs are displayed/logged for model comparison only. They
+                // are intentionally not passed to AutomaticSalahRecognition.
+                val shadowPredictions = if (vehicleSuppressed) emptyList() else
+                    shadowComparisonEngine?.addSampleAndClassify(sample).orEmpty()
+                if (shadowPredictions.isNotEmpty() && sample.timestamp - lastShadowLogTimestamp >= 1_000L) {
+                    lastShadowLogTimestamp = sample.timestamp
+                    Log.d(TAG, "Shadow-only predictions: " + shadowPredictions.joinToString { prediction ->
+                        "${prediction.experimentId}=${prediction.posture.name}:${"%.2f".format(prediction.confidence)}"
+                    })
+                }
                 val detected = recognition.process(sample, model?.posture, model?.confidence, vehicleSuppressed)
                 val result = if (vehicleSuppressed) SalahDataCollectionService.LivePostureEstimate(
                     SalahPosture.NOT_PRAYING, null, "vehicle_suppressed") else detected?.posture?.let {
@@ -107,6 +127,11 @@ class LivePrayerRecordingViewModel @Inject constructor(
                         prayerDetected = !vehicleSuppressed && (it.prayerDetected ||
                             (detected?.validation?.prayerState == SalahSequenceValidator.PrayerState.CONFIRMED)),
                         vehicleSuppressed = vehicleSuppressed,
+                        shadowPredictions = when {
+                            vehicleSuppressed -> emptyList()
+                            shadowPredictions.isNotEmpty() -> shadowPredictions
+                            else -> it.shadowPredictions
+                        },
                         sampleCount = it.sampleCount + 1,
                         rakahCount = detected?.validation?.rakahCount?.takeIf { count -> count > 0 } ?: it.rakahCount,
                     )
@@ -127,6 +152,9 @@ class LivePrayerRecordingViewModel @Inject constructor(
             _state.update { it.copy(isRecording = false, recordedFilePath = filePath) }
             detectionEngine?.close()
             detectionEngine = null
+            shadowComparisonEngine?.close()
+            shadowComparisonEngine = null
+            _state.update { it.copy(shadowComparisonActive = false, shadowPredictions = emptyList()) }
         }
 
         _state.value = LiveRecordingState(
@@ -139,10 +167,14 @@ class LivePrayerRecordingViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 val engine = SalahDetectionEngine(context)
+                val shadowEngine = SalahShadowComparisonEngine.loadOptional(context)
                 if (_state.value.isRecording && collectionService.predictLivePosture === estimate) {
                     detectionEngine = engine
+                    shadowComparisonEngine = shadowEngine
+                    _state.update { it.copy(shadowComparisonActive = shadowEngine != null) }
                 } else {
                     engine.close()
+                    shadowEngine?.close()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize ML engine, recording without predictions", e)
@@ -169,6 +201,9 @@ class LivePrayerRecordingViewModel @Inject constructor(
 
         detectionEngine?.close()
         detectionEngine = null
+        shadowComparisonEngine?.close()
+        shadowComparisonEngine = null
+        _state.update { it.copy(shadowComparisonActive = false, shadowPredictions = emptyList()) }
 
         Log.i(TAG, "Live recording saved to: $filePath")
     }
@@ -179,5 +214,6 @@ class LivePrayerRecordingViewModel @Inject constructor(
             stopRecording()
         }
         detectionEngine?.close()
+        shadowComparisonEngine?.close()
     }
 }

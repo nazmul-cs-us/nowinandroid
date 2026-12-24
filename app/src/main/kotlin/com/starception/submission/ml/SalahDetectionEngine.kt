@@ -43,7 +43,14 @@ import java.security.MessageDigest
  *   }
  *   engine.close()
  */
-class SalahDetectionEngine(context: Context) : Closeable {
+class SalahDetectionEngine private constructor(
+    context: Context,
+    private val modelFile: String,
+    private val normParamsFile: String,
+    private val minimumConfidenceOverride: Float?,
+) : Closeable {
+
+    constructor(context: Context) : this(context, MODEL_FILE, NORM_PARAMS_FILE, null)
 
     companion object {
         private const val TAG = "SalahDetectionEngine"
@@ -54,6 +61,12 @@ class SalahDetectionEngine(context: Context) : Closeable {
         const val FEATURE_CONTRACT_VERSION = 2
         const val MODEL_VERSION = FEATURE_CONTRACT_VERSION // Legacy API: compatibility, not deployment identity.
         const val EXPECTED_FEATURES = 30
+
+        internal fun createShadowCandidate(
+            context: Context,
+            modelFile: String,
+            normParamsFile: String,
+        ): SalahDetectionEngine = SalahDetectionEngine(context, modelFile, normParamsFile, 0f)
 
         // Per-posture confidence thresholds: lowered to improve recall.
         // The sequence validator provides additional filtering, so thresholds here
@@ -102,7 +115,8 @@ class SalahDetectionEngine(context: Context) : Closeable {
 
     init {
         // Load normalization parameters
-        val normJson = context.assets.open(NORM_PARAMS_FILE).bufferedReader().readText()
+        minimumConfidenceOverride?.let { require(it in 0f..1f) }
+        val normJson = context.assets.open(normParamsFile).bufferedReader().readText()
         val params = JSONObject(normJson)
         modelStatus = SalahModelStatus.fromJson(params)
         require(!modelStatus.experimental || com.starception.submission.BuildConfig.DEBUG) {
@@ -151,7 +165,7 @@ class SalahDetectionEngine(context: Context) : Closeable {
         featureBuffer = Array(sequenceLength) { FloatArray(featuresPerWindow) }
 
         // Load TFLite model
-        val modelBuffer = loadModelFile(context)
+        val modelBuffer = loadModelFile(context, modelFile)
         if (modelStatus.experimental) require(!modelStatus.modelSha256.isNullOrEmpty()) { "Experimental model needs its artifact hash" }
         modelStatus.modelSha256?.let { expected ->
             val hash = MessageDigest.getInstance("SHA-256")
@@ -188,6 +202,7 @@ class SalahDetectionEngine(context: Context) : Closeable {
             TAG,
             "Initialized: seq=$sequenceLength, features=$featuresPerWindow, " +
                 "model_version=${modelStatus.version}, feature_contract=$featureVersion, experimental=${modelStatus.experimental}, classes=${modelPostures.size}, " +
+                "experiment=${modelStatus.experimentId}, " +
                 "input=${interpreter.getInputTensor(0).shape().contentToString()}, " +
                 "output=${interpreter.getOutputTensor(0).shape().contentToString()}",
         )
@@ -281,7 +296,7 @@ class SalahDetectionEngine(context: Context) : Closeable {
             Log.d(TAG, "RAW[$rawStr] EMA[$smoothStr] best=${posture.displayName} conf=%.3f thr=%.2f ${if (bestProb < threshold) "REJECTED" else "ACCEPTED"}".format(bestProb, threshold))
         }
 
-        if (bestProb < threshold) return null
+        if (bestProb < (minimumConfidenceOverride ?: threshold)) return null
 
         return ClassificationResult(posture, bestProb, probabilities, isPartialSequence = false)
     }
@@ -312,8 +327,8 @@ class SalahDetectionEngine(context: Context) : Closeable {
         Log.d(TAG, "Closed")
     }
 
-    private fun loadModelFile(context: Context): MappedByteBuffer {
-        return context.assets.openFd(MODEL_FILE).use { fd ->
+    private fun loadModelFile(context: Context, assetName: String): MappedByteBuffer {
+        return context.assets.openFd(assetName).use { fd ->
             fd.createInputStream().use { input ->
                 input.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
             }

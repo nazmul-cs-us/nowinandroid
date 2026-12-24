@@ -32,6 +32,7 @@ import com.starception.submission.ml.FeatureSpacePCA
 import com.starception.submission.ml.SalahBatchInference
 import com.starception.submission.ml.SalahDataSample
 import com.starception.submission.ml.SalahPosture
+import com.starception.submission.ml.SarmEventLabel
 import com.starception.submission.sensor.SalahDataCollectionService
 import com.starception.submission.settings.components.TtsVoice
 import com.starception.submission.ui.AppTaskProgressBus
@@ -71,6 +72,12 @@ data class SalahDataCollectionUiState(
     val isRecording: Boolean = false,
     val isCountingDown: Boolean = false,
     val countdownSeconds: Int = 0,
+    val isSarmCountingDown: Boolean = false,
+    val sarmCountdownSeconds: Int = 0,
+    val isSarmRecording: Boolean = false,
+    val sarmSecondsRemaining: Int = 0,
+    val selectedSarmEventLabel: SarmEventLabel = SarmEventLabel.ST,
+    val sarmCaptureMessage: String? = null,
     val sessionId: String = "",
     val currentPosture: SalahPosture = SalahPosture.QIYAM,
     val totalSamples: Int = 0,
@@ -316,6 +323,10 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     companion object {
         const val COUNTDOWN_SECONDS = 5
         const val TRIM_LAST_MS = 3000L // Trim last 3 seconds when stopping
+        private const val SARM_COUNTDOWN_SECONDS = 3
+        private const val SARM_CAPTURE_SECONDS = 12
+        private const val SARM_CAPTURE_TAIL_MS = 500L
+        private const val SARM_MIN_WINDOWS = 120
     }
 
     private val collectionService = SalahDataCollectionService(application)
@@ -389,6 +400,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     val deployedModel: StateFlow<DeployedModelInfo?> = _deployedModel.asStateFlow()
 
     private var countdownJob: Job? = null
+    private var sarmCaptureJob: Job? = null
     private var guidedJob: Job? = null
     private var refreshJob: Job? = null
 
@@ -551,6 +563,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     }
 
     fun startRecording() {
+        if (_uiState.value.isRecording || _uiState.value.isSarmCountingDown) return
         countdownJob?.cancel()
         countdownJob = viewModelScope.launch {
             // Countdown phase - user puts phone in pocket
@@ -599,6 +612,111 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
             )
         }
         refreshFileList()
+    }
+
+    fun selectSarmEventLabel(label: SarmEventLabel) {
+        if (_uiState.value.isRecording || _uiState.value.isSarmCountingDown) return
+        _uiState.update { it.copy(selectedSarmEventLabel = label, sarmCaptureMessage = null) }
+    }
+
+    /** Record one bounded SARM event clip into a separate, non-posture-training directory. */
+    fun startSarmEventCapture() {
+        val initial = _uiState.value
+        if (initial.isRecording || initial.isCountingDown || initial.isSarmCountingDown ||
+            initial.guidedState !in setOf(GuidedRecordingState.IDLE, GuidedRecordingState.COMPLETED, GuidedRecordingState.CANCELLED)
+        ) return
+
+        val label = initial.selectedSarmEventLabel
+        sarmCaptureJob?.cancel()
+        sarmCaptureJob = viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(isSarmCountingDown = true, sarmCountdownSeconds = SARM_COUNTDOWN_SECONDS,
+                        sarmCaptureMessage = null, totalSamples = 0, postureCounts = emptyMap(), lastSample = null)
+                }
+                for (seconds in SARM_COUNTDOWN_SECONDS downTo 1) {
+                    _uiState.update { it.copy(sarmCountdownSeconds = seconds) }
+                    delay(1_000L)
+                }
+
+                collectionService.startRecording(
+                    captureImmediately = true,
+                    mode = SalahDataCollectionService.CollectionMode.SARM_EVENT,
+                    sarmEventLabel = label,
+                )
+                _uiState.update {
+                    it.copy(
+                        isSarmCountingDown = false,
+                        sarmCountdownSeconds = 0,
+                        isSarmRecording = true,
+                        isRecording = true,
+                        sessionId = collectionService.sessionId,
+                        currentPosture = SalahPosture.NOT_PRAYING,
+                        totalSamples = 0,
+                        postureCounts = emptyMap(),
+                        sarmSecondsRemaining = SARM_CAPTURE_SECONDS,
+                    )
+                }
+
+                // SARM features use 12-second windows; capture an extra half second
+                // so sensor startup jitter still leaves at least one complete window.
+                for (seconds in SARM_CAPTURE_SECONDS downTo 1) {
+                    _uiState.update { it.copy(sarmSecondsRemaining = seconds) }
+                    delay(1_000L)
+                }
+                delay(SARM_CAPTURE_TAIL_MS)
+                finishSarmEventCapture()
+                sarmCaptureJob = null
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                Log.e(TAG, "SARM event capture failed", error)
+                if (collectionService.isRecording()) collectionService.stopRecording(trimLastMs = 0)?.delete()
+                _uiState.update {
+                    it.copy(isSarmCountingDown = false, sarmCountdownSeconds = 0,
+                        isSarmRecording = false, isRecording = false, sarmSecondsRemaining = 0,
+                        sarmCaptureMessage = "Could not save the SARM capture. Please try again.")
+                }
+                sarmCaptureJob = null
+            }
+        }
+    }
+
+    /** Cancel a countdown or discard an incomplete event clip. */
+    fun cancelSarmEventCapture() {
+        val wasRecording = _uiState.value.isSarmRecording
+        sarmCaptureJob?.cancel()
+        sarmCaptureJob = null
+        if (wasRecording && collectionService.isRecording()) {
+            collectionService.stopRecording(trimLastMs = 0)?.delete()
+        }
+        _uiState.update {
+            it.copy(isSarmCountingDown = false, sarmCountdownSeconds = 0,
+                isSarmRecording = false, isRecording = false, sarmSecondsRemaining = 0,
+                currentPosture = SalahPosture.QIYAM,
+                sarmCaptureMessage = "Canceled capture discarded; no event label was kept.")
+        }
+    }
+
+    private fun finishSarmEventCapture() {
+        val file = collectionService.stopRecording(trimLastMs = 0)
+        val sampleCount = collectionService.getSessionStats().second
+        val accepted = file != null && file.length() > 0L && sampleCount >= SARM_MIN_WINDOWS
+        if (!accepted) file?.delete()
+        _uiState.update {
+            it.copy(
+                isSarmRecording = false,
+                isRecording = false,
+                currentPosture = SalahPosture.QIYAM,
+                totalSamples = sampleCount,
+                postureCounts = emptyMap(),
+                sarmSecondsRemaining = 0,
+                sarmCaptureMessage = if (accepted) {
+                    "Saved ${file!!.name}. Participant-selected label is pending independent review."
+                } else {
+                    "Capture was too short to make a 12-second window ($sampleCount windows); discarded. Please retake."
+                },
+            )
+        }
     }
 
     private fun loadDeployedModelReport() {
@@ -1303,11 +1421,13 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     override fun onCleared() {
         super.onCleared()
         guidedJob?.cancel()
+        sarmCaptureJob?.cancel()
         try {
             ttsService?.stopSpeaking()
         } catch (_: Exception) {}
         if (collectionService.isRecording()) {
-            collectionService.stopRecording()
+            val file = collectionService.stopRecording()
+            if (_uiState.value.isSarmRecording) file?.delete()
         }
     }
 }
