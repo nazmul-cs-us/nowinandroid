@@ -51,8 +51,8 @@ internal fun TodayQuranStudyHeader(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
                         tint = Color.White.copy(alpha = .8f), modifier = Modifier.padding(start = 4.dp).size(20.dp))
                 }
-                Text(features, color = Color.White.copy(alpha = .78f),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(features, color = Color.White.copy(alpha = .92f),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (stackMetadata) StudyMetadata(metadata)
             }
             if (!stackMetadata) {
@@ -65,6 +65,6 @@ internal fun TodayQuranStudyHeader(
 
 @Composable
 private fun StudyMetadata(text: String) {
-    Text(text, style = HomeTypography.eyebrow, color = Color(0xFFE7C57B).copy(alpha = .94f),
+    Text(text, style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFD992),
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }

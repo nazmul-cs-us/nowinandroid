@@ -128,7 +128,7 @@ fun HomeCoverSkyEngravings(
     swipeDirection: Float,
 ) {
     val informationTop = (coverHeight * .24f).coerceIn(68.dp, 152.dp)
-    val maxBottomFromTextTop = coverHeight * .56f - informationTop
+    val maxBottomFromTextTop = coverHeight * .64f - informationTop
     Box(Modifier.fillMaxSize()) {
         repeat(5) { page ->
             information.detailFor(page)?.let { detail ->
@@ -170,6 +170,7 @@ fun HomeForegroundEngraving(
     var lastLineWidth by remember(detail.supporting?.takeUnless(String::isBlank) ?: detail.headline) {
         mutableFloatStateOf(0f)
     }
+    // Anchor the visible bottom line to the ridge directly beneath its letters.
     fun foregroundEdge(): ClosedFloatingPointRange<Float>? {
         val text = bounds ?: return null
         val halfWidth = lastLineWidth / 2f
@@ -188,9 +189,8 @@ fun HomeForegroundEngraving(
                 val text = bounds
                 val edge = foregroundEdge()
                 if (edge != null && text != null) {
-                    // Keep the bottom line clear of the terrain so
-                    // the supporting text stays readable at rest.
-                    val restingInset = -4.dp.toPx()
+                    // Let the lower rim settle just inside the foreground.
+                    val restingInset = if (detail.supporting.isNullOrBlank()) 10.dp.toPx() else 7.dp.toPx()
                     // Keep clear of the hero below, but do not force the caption
                     // down into the mountain on shorter covers or steep skylines.
                     val latestTop = (text.top + maxBottomFromTextTop.toPx() - text.height)
@@ -205,7 +205,9 @@ fun HomeForegroundEngraving(
                     // Ease both ends of the reveal; the terrain, not a fade,
                     // exposes the glyphs as they clear their own ridge.
                     val concealed = distance * distance * (3f - 2f * distance)
-                    translationY = settledTop - text.top + (hiddenTop - settledTop) * concealed
+                    // Keep cached relief pixels sharp while the ridge reveals them.
+                    translationY = (settledTop - text.top + (hiddenTop - settledTop) * concealed)
+                        .roundToInt().toFloat()
                 } else {
                     translationX = -offset * 16.dp.toPx() * swipeDirection
                     translationY = abs(offset) * 8.dp.toPx()
@@ -238,10 +240,11 @@ fun HomeCoverEngraving(
     ) {
         EngravedLine(
             detail.headline,
-            TextStyle(fontFamily = fontFamily, fontSize = 32.sp, lineHeight = 37.sp,
-                fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp),
+            TextStyle(fontFamily = fontFamily, fontSize = 23.sp, lineHeight = 27.sp,
+                fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp,
+                lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
             maxLines = detail.headlineMaxLines?.coerceIn(1, 2) ?: if (supporting == null) 2 else 1,
-            minFontSize = 18.sp,
+            minFontSize = 16.sp,
             drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
@@ -249,10 +252,10 @@ fun HomeCoverEngraving(
         if (supporting != null) {
             EngravedLine(
                 supporting,
-                TextStyle(fontFamily = fontFamily, fontSize = 17.sp, lineHeight = 22.sp,
+                TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
                 maxLines = 1,
-                minFontSize = 15.sp,
+                minFontSize = 13.sp,
                 drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
@@ -301,22 +304,16 @@ private fun EngravedLine(
                     .coerceIn(1.dp.toPx(), 2.4.dp.toPx())
                 val light = Offset(bevel * .55f, bevel * .84f)
                 CanvasDrawScope().draw(this, layoutDirection, Canvas(relief), size) {
-                    drawText(
-                        glyphs, color = Color.White,
-                        shadow = androidx.compose.ui.graphics.Shadow(
-                            Color.Black.copy(alpha = .80f), Offset(0f, 1.dp.toPx()), 5.dp.toPx(),
-                        ),
-                    )
-                    // A shifted knockout leaves only the inside edge of the glyph.
-                    // Feather the inner shadow into the unchanged sky-colored face.
-                    // Keep the lower reflection subdued so it reads as a recess,
-                    // not the shiny bevel of raised metallic lettering.
+                    // Let the actual sky show through the recess. The upper shadow
+                    // defines it on bright skies and the lower lip catches light on dark skies.
+                    val depth = .34f
+                    drawText(glyphs, color = Color.Black, alpha = depth)
                     drawInnerRim(glyphs, light, Color.Black, .08f)
                     drawInnerRim(glyphs, light * .75f, Color.Black, .12f)
                     drawInnerRim(glyphs, light * .5f, Color.Black, .18f)
                     drawInnerRim(glyphs, light * .25f, Color.Black, .24f)
-                    drawInnerRim(glyphs, light * -.85f, Color.White, .08f)
-                    drawInnerRim(glyphs, light * -.5f, Color.White, .28f)
+                    drawInnerRim(glyphs, light * -.85f, Color.White, .18f)
+                    drawInnerRim(glyphs, light * -.5f, Color.White, .46f)
                 }
                 // Rasterize the relief once per layout; during a swipe only its opacity changes.
                 onDrawWithContent {

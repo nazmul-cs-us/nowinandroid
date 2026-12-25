@@ -456,7 +456,9 @@ class GlobalMediaViewModel(
         // chapter, so repeating it read as a bug.
         val topicName = com.starception.submission.core.ui.ChapterAudioController.currentTopic
             ?.trim()?.takeIf { it.isNotEmpty() }
-        val subtitle = if (topicName != null) {
+        val subtitle = if (com.starception.submission.core.ui.ChapterAudioController.activePlaylistId?.startsWith("yaqeen:") == true) {
+            listOfNotNull("Yaqeen Institute", topicName).joinToString(" · ")
+        } else if (topicName != null) {
             "Fortress of the Muslim · $topicName"
         } else {
             "Fortress of the Muslim"

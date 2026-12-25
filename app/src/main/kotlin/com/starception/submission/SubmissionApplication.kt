@@ -295,9 +295,18 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                         private var playGeneration = 0L
 
                         override fun play(url: String, title: String, announceTitle: Boolean) {
+                            val controller = com.starception.submission.core.ui.ChapterAudioController
+                            val podcast = controller.activePlaylistId?.startsWith("yaqeen:") == true
+                            val collection = controller.playlistTopic
                             val generation = ++playGeneration
                             pendingPlayJob?.cancel()
                             pendingPlayJob = delegateScope.launch {
+                                if (podcast) {
+                                    com.starception.submission.services.ChapterRecitationService.play(
+                                        appCtx, url, title, "Yaqeen Institute · $collection", yaqeen = true,
+                                    )
+                                    return@launch
+                                }
                                 val source = runCatching {
                                     audioDownloadHelper.resolveFortressAudioUrlToLocalPath(url)
                                 }.getOrNull() ?: url
@@ -480,7 +489,9 @@ class SubmissionApplication : Application(), ImageLoaderFactory {
                     }
                 }
                 com.starception.submission.services.ChapterRecitationState.onFortressWillContinue = {
-                    com.starception.submission.services.ChapterRecitationState.subtitle.startsWith("Fortress") &&
+                    com.starception.submission.services.ChapterRecitationState.subtitle.let {
+                        it.startsWith("Fortress") || it.startsWith("Yaqeen Institute")
+                    } &&
                         com.starception.submission.core.ui.ChapterAudioController.canAdvancePlaylist
                 }
                 com.starception.submission.services.ChapterRecitationState.onCompletion = {

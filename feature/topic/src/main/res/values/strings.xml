@@ -21,7 +21,7 @@
     <string name="yaqeen_audio_browse">Browse 5 collections</string>
     <string name="yaqeen_audio_collections">‹ Collections</string>
     <string name="yaqeen_audio_collections_attribution">Yaqeen podcasts and the enDawah archive</string>
-    <string name="yaqeen_audio_search_collections">Search collections</string>
+    <string name="yaqeen_audio_search_collections">Search collections and episodes</string>
     <string name="yaqeen_audio_episode">AUDIO</string>
     <string name="yaqeen_audio_count_loading">LOADING…</string>
     <string name="yaqeen_audio_count_unavailable">COUNT UNAVAILABLE</string>
@@ -42,4 +42,13 @@
     <string name="yaqeen_audio_play">Play %1$s</string>
     <string name="yaqeen_audio_pause">Pause %1$s</string>
     <string name="yaqeen_audio_show_more">Show more</string>
+    <string name="yaqeen_resume">Resume %1$s</string>
+    <string name="yaqeen_playing">Pause · %1$s</string>
+    <string name="yaqeen_now_playing">Playing</string>
+    <string name="yaqeen_played">Played · Replay</string>
+    <string name="yaqeen_replay">Replay %1$s</string>
+    <string name="yaqeen_resume_all">Resume playlist</string>
+    <string name="yaqeen_buffering">Buffering…</string>
+    <string name="yaqeen_search_loading">Searching remaining collections…</string>
+    <string name="yaqeen_retry_collection">Retry %1$s</string>
 </resources>

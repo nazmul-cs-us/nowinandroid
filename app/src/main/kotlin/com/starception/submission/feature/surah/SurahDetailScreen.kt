@@ -6763,14 +6763,14 @@ internal fun MushafPagerView(
         // Keep translations in the app's Ubuntu family alongside the Arabic face.
         fontSize = (typesetFontSize * MUSHAF_TRANSLATION_FONT_SCALE).sp,
         fontFamily = com.starception.submission.core.designsystem.theme.ubuntuInspiredFontFamily,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+        color = if (embedded) Color.White.copy(alpha = .96f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
     )
     val translationParagraphStyle = ParagraphStyle(
         textDirection = androidx.compose.ui.text.style.TextDirection.Content,
         textAlign = TextAlign.Start,
-        lineHeight = (typesetFontSize * MUSHAF_TRANSLATION_FONT_SCALE * 1.28f).sp,
+        lineHeight = (typesetFontSize * MUSHAF_TRANSLATION_FONT_SCALE * (if (embedded) 1.36f else 1.28f)).sp,
     )
     val translationSeparatorSpanStyle = SpanStyle(
         fontSize = (typesetFontSize * 0.12f).sp,
@@ -8445,7 +8445,7 @@ internal fun AyahTrackItem(
 
 // Helper function to get text style for different Arabic fonts
 @Composable
-private fun getArabicFontStyle(fontName: String, fontSize: Float = 22f): androidx.compose.ui.text.TextStyle {
+internal fun getArabicFontStyle(fontName: String, fontSize: Float = 22f): androidx.compose.ui.text.TextStyle {
     val lineHeightMultiplier = 1.6f // Line height is 1.6x font size
     return androidx.compose.ui.text.TextStyle(
         fontFamily = QuranFonts.familyFor(fontName), fontSize = fontSize.sp,

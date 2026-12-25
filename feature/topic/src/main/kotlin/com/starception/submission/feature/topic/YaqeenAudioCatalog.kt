@@ -9,7 +9,47 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 
-internal data class YaqeenAudioEpisode(val title: String, val audioUrl: String)
+private val numberedTitle = Regex("""(?i)\b(?:ep(?:isode)?|juz)['’]?\s*[.#:-]?\s*(\d{1,4})\b""")
+
+internal data class YaqeenAudioEpisode(
+    val title: String,
+    val audioUrl: String,
+    val published: Long? = null,
+    val season: Int? = null,
+    val feedNumber: Int? = null,
+) {
+    // Publishers sometimes label previews Ep. 0 while their feed field starts at 1.
+    val number = numberedTitle.find(title)?.groupValues?.get(1)?.toIntOrNull() ?: feedNumber
+}
+
+internal enum class EpisodeOrder(val label: String) {
+    SERIES("Series order"), NEWEST("Newest first"), OLDEST("Oldest first")
+}
+
+internal fun orderedEpisodes(
+    source: YaqeenAudioSource, episodes: List<YaqeenAudioEpisode>, order: EpisodeOrder,
+): List<YaqeenAudioEpisode> {
+    val byDate = compareBy<YaqeenAudioEpisode> { it.published ?: Long.MAX_VALUE }
+    return when (order) {
+        EpisodeOrder.NEWEST -> episodes.sortedByDescending { it.published ?: Long.MIN_VALUE }
+        EpisodeOrder.OLDEST -> episodes.sortedWith(byDate)
+        EpisodeOrder.SERIES -> when (source) {
+            YaqeenAudioSource.RAMADAN, YaqeenAudioSource.QURAN -> {
+                // A series repeats its numbering each year. Some feeds omit the season on
+                // individual items, so group the annual Quran series by publication year.
+                val groups = episodes.groupBy {
+                    if (source == YaqeenAudioSource.RAMADAN) it.season
+                    else it.published?.let { time -> java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneOffset.UTC).year }
+                }
+                groups.values.sortedByDescending { group -> group.mapNotNull { it.published }.maxOrNull() }
+                    .flatMap { group -> group.sortedWith(compareBy<YaqeenAudioEpisode> { it.number ?: Int.MAX_VALUE }.then(byDate)) }
+            }
+            YaqeenAudioSource.FIRSTS -> episodes.sortedWith(byDate)
+            YaqeenAudioSource.YAQEEN -> episodes.sortedByDescending { it.published ?: Long.MIN_VALUE }
+            YaqeenAudioSource.ARCHIVE -> episodes.sortedBy { it.title.lowercase().replace(Regex("""\d+""")) { n -> n.value.padStart(10, '0') } }
+        }
+    }
+}
 
 internal enum class YaqeenAudioSource(val label: String, val url: String, val attribution: String) {
     FIRSTS("The Firsts", "https://rss.buzzsprout.com/1194665.rss", "Official Yaqeen Institute podcast"),
@@ -51,14 +91,31 @@ internal object YaqeenAudioCatalog {
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
         parser.setInput(body.reader())
         val episodes = mutableListOf<YaqeenAudioEpisode>()
+        var published: Long? = null
+        var season: Int? = null
+        var episode: Int? = null
+        val dateFormat = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.US)
         var insideItem = false
         var title: String? = null
         var url: String? = null
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
             when (parser.eventType) {
                 XmlPullParser.DOCDECL -> throw IllegalArgumentException("DTD not supported")
-                XmlPullParser.START_TAG -> when (parser.name) {
-                    "item" -> { insideItem = true; title = null; url = null }
+                XmlPullParser.START_TAG -> when (parser.name.substringAfterLast(':')) {
+                    "item" -> {
+                        insideItem = true
+                        title = null
+                        url = null
+                        published = null
+                        season = null
+                        episode = null
+                    }
+                    "pubDate" -> if (insideItem) {
+                        val raw = parser.nextText().trim()
+                        published = dateFormat.parse(raw, java.text.ParsePosition(0))?.time
+                    }
+                    "episode" -> if (insideItem) episode = parser.nextText().trim().toIntOrNull()
+                    "season" -> if (insideItem) season = parser.nextText().trim().toIntOrNull()
                     "title" -> if (insideItem) title = parser.nextText().trim()
                     "enclosure" -> if (insideItem) {
                         val type = parser.getAttributeValue(null, "type").orEmpty()
@@ -67,7 +124,7 @@ internal object YaqeenAudioCatalog {
                     }
                 }
                 XmlPullParser.END_TAG -> if (parser.name == "item") {
-                    if (!title.isNullOrBlank() && url != null) episodes += YaqeenAudioEpisode(title, url)
+                    if (!title.isNullOrBlank() && url != null) episodes += YaqeenAudioEpisode(title, url, published, season, episode)
                     insideItem = false
                 }
             }
@@ -95,4 +152,33 @@ internal object YaqeenAudioCatalog {
         val uri = Uri.parse(url)
         return uri.scheme == "https" && uri.host == "www.buzzsprout.com" && uri.userInfo == null && uri.port == -1
     }
+}
+
+private val punctuation = Regex("""[^\p{L}\p{N}]+""")
+private val apostrophes = Regex("""['‘’ʼ]""")
+private val combiningMarks = Regex("""\p{M}+""")
+
+internal fun searchKey(text: String): String = java.text.Normalizer
+    .normalize(text.lowercase(), java.text.Normalizer.Form.NFKD)
+    .replace(combiningMarks, "")
+    .replace(apostrophes, "")
+    .replace(punctuation, " ").trim()
+
+internal data class EpisodeMatch(val collection: YaqeenAudioSource, val episode: YaqeenAudioEpisode) {
+    val key = searchKey(episode.title)
+}
+
+internal fun searchEpisodes(index: List<EpisodeMatch>, query: String): List<EpisodeMatch> {
+    val phrase = searchKey(query)
+    if (phrase.isEmpty()) return emptyList()
+    val terms = phrase.split(' ')
+    return index.filter { match -> terms.all { it in match.key } }
+        .sortedBy { match ->
+            when {
+                match.key == phrase -> 0
+                match.key.startsWith(phrase) -> 1
+                phrase in match.key -> 2
+                else -> 3
+            }
+        }
 }

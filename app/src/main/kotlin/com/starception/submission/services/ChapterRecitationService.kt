@@ -86,6 +86,25 @@ class ChapterRecitationService : Service() {
     private var progressRunnable: Runnable? = null
 
     private var currentSource: String? = null
+    private val listeningHistory by lazy { com.starception.submission.core.ui.YaqeenHistory.getInstance(this) }
+    private var podcastUrl: String? = null
+    private var lastCheckpoint = 0
+
+    private fun checkpoint(force: Boolean = true) {
+        val url = podcastUrl ?: return
+        val player = mediaPlayer ?: return
+        val position = runCatching { player.currentPosition }.getOrNull() ?: return
+        if (!force && lastCheckpoint != 0 && kotlin.math.abs(position - lastCheckpoint) < 5000) return
+        listeningHistory.save(url, position, runCatching { player.duration }.getOrDefault(0))
+        lastCheckpoint = position
+    }
+
+    private fun leavePodcast() {
+        if (podcastUrl != null) listeningHistory.loadedUrl.value = null
+        checkpoint()
+        podcastUrl = null
+        lastCheckpoint = 0
+    }
     private var currentTitle: String = ""
     private var currentHadithRecordId: Int? = null
     private var currentSubtitle: String = ""
@@ -161,6 +180,7 @@ class ChapterRecitationService : Service() {
             subtitle: String,
             continuousHandoff: Boolean = false,
             hadithRecordId: Int? = null,
+            yaqeen: Boolean = false,
         ) {
             // A Play-all sequence can advance while the app is backgrounded. Reuse the
             // already-running service directly because Android 12+ rejects another
@@ -171,7 +191,7 @@ class ChapterRecitationService : Service() {
                     title,
                     subtitle,
                     continuousHandoff,
-                    hadithRecordId,
+                    hadithRecordId, yaqeen,
                 )
             ) {
                 return
@@ -180,6 +200,7 @@ class ChapterRecitationService : Service() {
             val intent = Intent(context, ChapterRecitationService::class.java).apply {
                 action = ACTION_PLAY_SOURCE
                 putExtra(EXTRA_SOURCE, source)
+                putExtra("yaqeen", yaqeen)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_SUBTITLE, subtitle)
                 putExtra(EXTRA_CONTINUOUS_HANDOFF, continuousHandoff)
@@ -313,9 +334,9 @@ class ChapterRecitationService : Service() {
             } else null
         }
         ChapterRecitationState.onSourcePlaybackRequested =
-            { source, title, subtitle, continuousHandoff, recordId ->
+            { source, title, subtitle, continuousHandoff, recordId, yaqeen ->
                 handler.post {
-                    startPlayback(source, title, subtitle, continuousHandoff, recordId)
+                    startPlayback(source, title, subtitle, continuousHandoff, recordId, yaqeen)
                 }
             }
         ChapterRecitationState.onExternalPlaybackRequested = { title, subtitle, recordId ->
@@ -376,6 +397,7 @@ class ChapterRecitationService : Service() {
                 if (source != null) {
                     startPlayback(
                         source = source,
+                        yaqeen = intent.getBooleanExtra("yaqeen", false),
                         title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
                         subtitle = intent.getStringExtra(EXTRA_SUBTITLE).orEmpty(),
                         hadithRecordId = intent.getIntExtra(EXTRA_HADITH_RECORD_ID, 0).takeIf { it > 0 },
@@ -417,9 +439,10 @@ class ChapterRecitationService : Service() {
         subtitle: String,
         continuousHandoff: Boolean,
         hadithRecordId: Int? = null,
+        yaqeen: Boolean = false,
     ) {
         if (com.starception.submission.media.TravelDuaInterruption.controller.deferIfInterrupted(this) {
-                startPlayback(source, title, subtitle, continuousHandoff, hadithRecordId)
+                startPlayback(source, title, subtitle, continuousHandoff, hadithRecordId, yaqeen)
             }
         ) {
             startForegroundNotification()
@@ -428,7 +451,7 @@ class ChapterRecitationService : Service() {
         detachTafsirPlayback()
         // A fresh play request for the same source means replay from the beginning.
         // Play/pause requests arrive through ACTION_TOGGLE and never enter this branch.
-        if (source == currentSource && mediaPlayer != null) {
+        if (!yaqeen && source == currentSource && mediaPlayer != null) {
             val player = mediaPlayer ?: return
             runCatching {
                 player.seekTo(0)
@@ -440,6 +463,8 @@ class ChapterRecitationService : Service() {
             }
             return
         }
+        leavePodcast()
+        stopProgressUpdates()
         currentSource = source
         currentHadithRecordId = hadithRecordId
         ChapterRecitationState.setHadithIdentity(hadithRecordId)
@@ -462,19 +487,35 @@ class ChapterRecitationService : Service() {
                 .build(),
         )
         player.setOnPreparedListener { mp ->
+            if (mp !== mediaPlayer) return@setOnPreparedListener
+            val resume = if (yaqeen) {
+                listeningHistory[source]?.resumeMs?.takeIf { mp.duration <= 0 || it < mp.duration } ?: 0
+            } else 0
+            if (yaqeen) {
+                listeningHistory.loadedUrl.value = source
+                podcastUrl = source
+                lastCheckpoint = resume
+                if (resume > 0) mp.seekTo(resume)
+            }
             if (com.starception.submission.media.TravelDuaInterruption.controller.deferIfInterrupted(this) {
                     if (mediaPlayer === mp) togglePlayPause()
                 }
             ) return@setOnPreparedListener
             mp.start()
             ChapterRecitationState.publish(true, currentTitle, currentSubtitle)
-            ChapterRecitationState.publishProgress(0, mp.duration)
+            ChapterRecitationState.publishProgress(resume, mp.duration)
             updateMetadata(mp.duration.toLong())
             updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
             startForegroundNotification()
             startProgressUpdates()
         }
-        player.setOnCompletionListener {
+        player.setOnCompletionListener { finished ->
+            if (finished !== mediaPlayer) return@setOnCompletionListener
+            podcastUrl?.let {
+                listeningHistory.save(it, finished.duration, finished.duration, completed = true)
+                listeningHistory.loadedUrl.value = null
+            }
+            podcastUrl = null
             Log.d("DuaAutoPlay", "service setOnCompletionListener fired | title=${ChapterRecitationState.title}")
             stopProgressUpdates()
             // Route natural completion to the active content type. Hadith details
@@ -516,7 +557,8 @@ class ChapterRecitationService : Service() {
                 ChapterRecitationState.onCompletion?.invoke()
             }
         }
-        player.setOnErrorListener { _, what, extra ->
+        player.setOnErrorListener { failed, what, extra ->
+            if (failed !== mediaPlayer) return@setOnErrorListener true
             Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
             val completion = ChapterRecitationState.onHadithCompletion
             if (
@@ -610,6 +652,7 @@ class ChapterRecitationService : Service() {
         currentHadithRecordId = hadithRecordId
         ChapterRecitationState.setHadithIdentity(hadithRecordId)
         detachTafsirPlayback()
+        leavePodcast()
         mediaPlayer?.let {
             runCatching { it.stop() }
             it.release()
@@ -657,6 +700,7 @@ class ChapterRecitationService : Service() {
         bookPlaylistJob?.cancel()
         stopCurrentBookRenderer()
         stopProgressUpdates()
+        leavePodcast()
         mediaPlayer?.let {
             runCatching { it.stop() }
             it.release()
@@ -966,6 +1010,7 @@ class ChapterRecitationService : Service() {
         recordingContinuation = null
         recordingPrepared = false
         stopProgressUpdates()
+        leavePodcast()
         mediaPlayer?.let {
             runCatching { it.stop() }
             it.release()
@@ -1074,6 +1119,7 @@ class ChapterRecitationService : Service() {
         val player = mediaPlayer ?: return
         if (player.isPlaying) {
             player.pause()
+            checkpoint()
             ChapterRecitationState.publish(false, currentTitle, currentSubtitle)
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
             updateNotification()
@@ -1223,6 +1269,7 @@ class ChapterRecitationService : Service() {
         }
         ChapterRecitationState.setBookPlaylist(active = false)
         stopProgressUpdates()
+        leavePodcast()
         mediaPlayer?.let {
             runCatching { it.stop() }
             it.release()
@@ -1280,6 +1327,7 @@ class ChapterRecitationService : Service() {
             override fun run() {
                 val mp = mediaPlayer
                 if (mp != null) {
+                    checkpoint(force = false)
                     ChapterRecitationState.publishProgress(mp.currentPosition, mp.duration)
                     if (mp.isPlaying) {
                         updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
@@ -1411,6 +1459,7 @@ class ChapterRecitationService : Service() {
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
+        leavePodcast()
         mediaPlayer?.release()
         mediaPlayer = null
         releaseExternalPlaybackWakeLock()
@@ -1476,7 +1525,7 @@ object ChapterRecitationState {
     var onBookTrackChanged: ((hadithNumber: Int, isPlaying: Boolean, isActive: Boolean, collectionName: String) -> Unit)? = null
 
     @Volatile
-    internal var onSourcePlaybackRequested: ((String, String, String, Boolean, Int?) -> Unit)? = null
+    internal var onSourcePlaybackRequested: ((String, String, String, Boolean, Int?, Boolean) -> Unit)? = null
 
     @Volatile
     internal var onExternalPlaybackRequested: ((String, String, Int?) -> Unit)? = null
@@ -1588,9 +1637,10 @@ object ChapterRecitationState {
         subtitle: String,
         continuousHandoff: Boolean,
         hadithRecordId: Int? = null,
+        yaqeen: Boolean = false,
     ): Boolean {
         val callback = onSourcePlaybackRequested ?: return false
-        callback(source, title, subtitle, continuousHandoff, hadithRecordId)
+        callback(source, title, subtitle, continuousHandoff, hadithRecordId, yaqeen)
         return true
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -56,6 +57,30 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TodayQuranMushafTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val files = org.junit.rules.TemporaryFolder()
+
+    @Test fun tapArabicWordShowsItsMeaningInsideTheReader() {
+        val source = com.starception.submission.core.qurandatabase.QuranWordByWordRepository(files.newFolder()) {
+            """{"verse":{"verse_key":"87:1","words":[
+            {"position":1,"char_type_name":"word","text_uthmani":"سَبِّحِ","translation":{"text":"Glorify","language_name":"english"}},
+            {"position":2,"char_type_name":"word","text_uthmani":"اسْمَ","translation":{"text":"the name","language_name":"english"}}
+            ]}}"""
+        }
+        compose.setContent { MaterialTheme {
+            TodayQuranMushaf(listOf(verses.first().copy(text = "سَبِّحِ اسْمَ")), mapOf(1 to "Glorify the name"),
+                "uthmani_script", 30f, true, false, emptyMap(), "justify", "en", { fail("Unexpected navigation") },
+                Modifier.size(360.dp, 404.dp), wordSource = source)
+        } }
+        val layout = arabicLayout()
+        val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("اسْمَ")).center
+        compose.onAllNodes(hasText("سَبِّحِ", substring = true), useUnmergedTree = true)[0]
+            .performTouchInput { click(point) }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitUntil(5000) { compose.onAllNodesWithText("the name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Close word meaning").performClick()
+        compose.onNodeWithTag("word-meaning-overlay").assertDoesNotExist()
+    }
+
     private val busOwner = Any()
 
     @Test fun paginationDoesNotReserveAnInvisibleTrailingParagraphAsAContentLine() {

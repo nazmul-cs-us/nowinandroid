@@ -66,7 +66,6 @@ class QuranPlaybackService : Service() {
     // Querying duration/position while MediaPlayer is preparing can emit an
     // asynchronous -38 error on Samsung, even inside runCatching.
     private var playerReady = false
-    private var wakeLock: PowerManager.WakeLock? = null
     private var mediaSession: MediaSessionCompat? = null
     private val handler = Handler(Looper.getMainLooper())
     private var progressUpdateRunnable: Runnable? = null
@@ -147,7 +146,6 @@ class QuranPlaybackService : Service() {
         super.onCreate()
         Log.d("QuranService", "Service created")
         createNotificationChannel()
-        acquireWakeLock()
         initializeMediaSession()
         initializePlayer()
         com.starception.submission.media.TravelDuaInterruption.controller.register(this) {
@@ -159,16 +157,6 @@ class QuranPlaybackService : Service() {
                 }
                 resume
             } else null
-        }
-    }
-
-    private fun acquireWakeLock() {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "QuranPlayer::WakeLock",
-        ).apply {
-            acquire(10 * 60 * 60 * 1000L) // 10 hours
         }
     }
 
@@ -219,6 +207,7 @@ class QuranPlaybackService : Service() {
     private fun initializePlayer() {
         playerReady = false
         mediaPlayer = MediaPlayer().apply {
+            // MediaPlayer owns the lock only during playback, even when the service stays bound.
             setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
             setOnSeekCompleteListener { player ->
                 if (mediaPlayer !== player || !playerReady) return@setOnSeekCompleteListener
@@ -1066,7 +1055,5 @@ class QuranPlaybackService : Service() {
         mediaSession = null
         mediaPlayer?.release()
         mediaPlayer = null
-        wakeLock?.release()
-        wakeLock = null
     }
 }

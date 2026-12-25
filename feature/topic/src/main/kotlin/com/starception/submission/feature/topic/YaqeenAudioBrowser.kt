@@ -2,6 +2,7 @@ package com.starception.submission.feature.topic
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -22,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -44,10 +48,25 @@ import com.starception.submission.core.designsystem.component.NiaButton
 import com.starception.submission.core.designsystem.icon.topicIconResFor
 import com.starception.submission.core.ui.ChapterAudioController
 import com.starception.submission.core.ui.ChapterAudioTrack
+import com.starception.submission.core.ui.YaqeenHistory
+import com.starception.submission.core.ui.YaqeenProgress
+import androidx.compose.ui.platform.LocalContext
 import com.starception.submission.core.ui.FlaticonPlayIcon
 import com.starception.submission.core.ui.FlaticonSearchIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+internal fun YaqeenProgress.elapsedLabel(): String =
+    android.text.format.DateUtils.formatElapsedTime(resumeMs.toLong() / 1000)
+
+private fun toggleEpisode(source: YaqeenAudioSource, episode: YaqeenAudioEpisode, history: YaqeenHistory) {
+    if (ChapterAudioController.loadingUrl == episode.audioUrl) return
+    if (history.loadedUrl.value == episode.audioUrl) ChapterAudioController.togglePlayPause()
+    else ChapterAudioController.playAll(
+        "yaqeen:episode:${source.name}", source.label,
+        listOf(ChapterAudioTrack(episode.audioUrl, episode.title)), announceTitles = false,
+    )
+}
 
 private sealed interface CatalogState {
     data object Loading : CatalogState
@@ -66,6 +85,16 @@ internal fun YaqeenAudioBrowser(
     var playOnLoad by rememberSaveable { mutableStateOf(false) }
     val catalogs = remember { mutableStateMapOf<YaqeenAudioSource, CatalogState>() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("yaqeen_catalog", 0) }
+    var order by remember { mutableStateOf(EpisodeOrder.entries.firstOrNull {
+        it.name == preferences.getString("order", null)
+    } ?: EpisodeOrder.SERIES) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val history = remember(context) { YaqeenHistory.getInstance(context) }
+    val loadingUrl = ChapterAudioController.loadingUrl
+    val loaded = history.loadedUrl.value
+    val playingUrl = loaded.takeIf { ChapterAudioController.isPlaying }
     suspend fun refresh(item: YaqeenAudioSource) {
         catalogs[item] = CatalogState.Loading
         catalogs[item] = try {
@@ -81,18 +110,61 @@ internal fun YaqeenAudioBrowser(
     }
     val state = source?.let { catalogs[it] } ?: CatalogState.Loading
     val ready = (state as? CatalogState.Ready)?.takeIf { it.source == source }
+    val ordered = remember(ready, order) {
+        ready?.let { orderedEpisodes(it.source, it.episodes, order) }.orEmpty()
+    }
+    val playlistKey = "yaqeen:${source?.name}:${order.name}:"
     LaunchedEffect(source, ready, playOnLoad) {
         if (source != null && ready != null && playOnLoad) {
-            ChapterAudioController.playAll("yaqeen:${source.name}", source.label,
-                ready.episodes.map { ChapterAudioTrack(it.audioUrl, it.title) }, announceTitles = false)
+            ChapterAudioController.playAll(playlistKey, source.label,
+                ordered.map { ChapterAudioTrack(it.audioUrl, it.title) }, announceTitles = false)
             playOnLoad = false
         }
     }
 
-    val candidates = if (source == null) YaqeenAudioSource.entries else emptyList()
-    val filteredSources = candidates.filter { it.label.contains(query.trim(), ignoreCase = true) }
-    val filteredEpisodes = ready?.episodes.orEmpty().filter { it.title.contains(query.trim(), ignoreCase = true) }
-    val entries = if (source == null) filteredSources.size else filteredEpisodes.size
+    // Rebuild searchable titles only when feeds arrive, independently of playback ticks.
+    val searchIndex by remember {
+        derivedStateOf {
+            YaqeenAudioSource.entries.flatMap { collection ->
+                (catalogs[collection] as? CatalogState.Ready)?.episodes.orEmpty().map {
+                    EpisodeMatch(collection, it)
+                }
+            }
+        }
+    }
+    val inCollectionSearch = source != null && query.isNotBlank()
+    val globalSearch = source == null && query.isNotBlank()
+    val searchAcrossFeeds = globalSearch || inCollectionSearch
+    val filteredSources = if (source != null) emptyList() else YaqeenAudioSource.entries.filter {
+        query.isBlank() || (searchKey(query).isNotEmpty() && searchKey(query) in searchKey(it.label))
+    }
+    val matches = remember(searchIndex, source, query) {
+        if (query.isBlank()) emptyList()
+        else searchEpisodes(if (source == null || inCollectionSearch) searchIndex else searchIndex.filter { it.collection == source }, query)
+    }
+    val filteredEpisodes = remember(ordered, matches, query, source) {
+        when {
+            query.isBlank() -> ordered
+            searchAcrossFeeds -> matches.map { it.episode }
+            else -> {
+                val hits = matches.mapTo(mutableSetOf()) { it.episode.audioUrl }
+                ordered.filter { it.audioUrl in hits }
+            }
+        }
+    }
+    val pending = searchAcrossFeeds && YaqeenAudioSource.entries.any { catalogs[it] == null || catalogs[it] == CatalogState.Loading }
+    val unavailable = if (searchAcrossFeeds) YaqeenAudioSource.entries.filter { catalogs[it] == CatalogState.Error } else emptyList()
+    val recentBySource = catalogs.values.filterIsInstance<CatalogState.Ready>()
+        .filter { source == null || it.source == source }
+        .associate { group ->
+            group.source to group.episodes.asSequence().mapNotNull { episode ->
+                history[episode.audioUrl]?.takeIf { it.resumeMs > 0 }?.let { episode to it }
+            }.maxByOrNull { it.second.updated }
+        }
+    val latest = if (query.isBlank()) recentBySource.entries.mapNotNull { (collection, recent) ->
+        recent?.let { Triple(collection, it.first, it.second) }
+    }.maxByOrNull { it.third.updated } else null
+    val entries = filteredSources.size + filteredEpisodes.size
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("yaqeen:audio-browser")) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
@@ -120,17 +192,61 @@ internal fun YaqeenAudioBrowser(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                latest?.let { (collection, episode, progress) ->
+                    val active = episode.audioUrl == playingUrl
+                    val loading = episode.audioUrl == loadingUrl
+                    Surface(
+                        onClick = { toggleEpisode(collection, episode, history) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth().testTag("yaqeen:continue"),
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else EpisodeProgressIcon(progress, active, null)
+                            Column(Modifier.weight(1f)) {
+                                Text(if (loading) stringResource(R.string.yaqeen_buffering) else stringResource(if (active) R.string.yaqeen_playing else R.string.yaqeen_resume,
+                                    progress.elapsedLabel()), style = MaterialTheme.typography.labelLarge)
+                                Text(episode.title, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
                 if (source != null && ready != null) {
-                    val playlistId = "yaqeen:${source.name}:${query.trim()}"
-                    val owns = ChapterAudioController.activePlaylistId == playlistId
-                    NiaButton(onClick = {
-                        if (owns) ChapterAudioController.togglePlayPause()
-                        else ChapterAudioController.playAll(playlistId, source.label,
-                            filteredEpisodes.map { ChapterAudioTrack(it.audioUrl, it.title) }, announceTitles = false)
-                    }, enabled = filteredEpisodes.isNotEmpty()) {
-                        FlaticonPlayIcon(contentDescription = null, iconSize = 20.dp)
-                        Text(stringResource(if (owns && ChapterAudioController.isPlaying) R.string.yaqeen_audio_pause_all else R.string.yaqeen_audio_play_all),
-                            modifier = Modifier.padding(start = 8.dp))
+                    val playlistId = playlistKey + query.trim()
+                    val owns = loaded != null && ChapterAudioController.activePlaylistId == playlistId
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        NiaButton(onClick = {
+                            if (owns) ChapterAudioController.togglePlayPause()
+                            else ChapterAudioController.playAll(playlistId, source.label,
+                                filteredEpisodes.map { ChapterAudioTrack(it.audioUrl, it.title) }, announceTitles = false)
+                        }, enabled = filteredEpisodes.isNotEmpty()) {
+                            if (owns && ChapterAudioController.isPlaying) androidx.compose.material3.Icon(
+                                com.starception.submission.core.designsystem.icon.NiaIcons.Pause, null)
+                            else if (owns) Icon(painterResource(R.drawable.ic_yaqeen_resume), contentDescription = null)
+                            else FlaticonPlayIcon(contentDescription = null, iconSize = 20.dp)
+                            Text(stringResource(when {
+                                owns && ChapterAudioController.isPlaying -> R.string.yaqeen_audio_pause_all
+                                owns -> R.string.yaqeen_resume_all
+                                else -> R.string.yaqeen_audio_play_all
+                            }),
+                                modifier = Modifier.padding(start = 8.dp))
+                        }
+                        if (source != YaqeenAudioSource.ARCHIVE) Box {
+                            TextButton(onClick = { sortMenu = true }) { Text(order.label + " ▾") }
+                            androidx.compose.material3.DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                EpisodeOrder.entries.forEach { choice ->
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(choice.label) }, onClick = {
+                                        order = choice
+                                        preferences.edit().putString("order", choice.name).apply()
+                                        sortMenu = false
+                                    })
+                                }
+                            }
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -156,7 +272,13 @@ internal fun YaqeenAudioBrowser(
                 else -> CircularProgressIndicator(Modifier.padding(8.dp).size(24.dp))
             }
         } else {
-            if (entries == 0) Text(stringResource(R.string.yaqeen_audio_no_results), modifier = Modifier.padding(16.dp))
+            if (pending) Text(stringResource(R.string.yaqeen_search_loading), style = MaterialTheme.typography.bodySmall)
+            unavailable.forEach { collection ->
+                TextButton(onClick = { scope.launch { refresh(collection) } }) {
+                    Text(stringResource(R.string.yaqeen_retry_collection, collection.label))
+                }
+            }
+            if (entries == 0 && !pending && unavailable.isEmpty()) Text(stringResource(R.string.yaqeen_audio_no_results), modifier = Modifier.padding(16.dp))
             val visibleCount = minOf(entries, pageSize)
             for (start in 0 until visibleCount step 2) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 3.dp),
@@ -164,9 +286,14 @@ internal fun YaqeenAudioBrowser(
                     for (index in start until minOf(start + 2, visibleCount)) {
                         val position = if (start + 1 >= visibleCount) HadithBookCardPosition.Solo
                             else if (index == start) HadithBookCardPosition.Left else HadithBookCardPosition.Right
-                        if (source == null) {
+                        if (index < filteredSources.size) {
                             val item = filteredSources[index]
                             val itemState = catalogs[item] ?: CatalogState.Loading
+                            val recent = recentBySource[item]
+                            val active = playingUrl != null && (itemState as? CatalogState.Ready)?.episodes
+                                ?.any { it.audioUrl == playingUrl } == true
+                            val loading = loadingUrl != null && (itemState as? CatalogState.Ready)?.episodes
+                                ?.any { it.audioUrl == loadingUrl } == true
                             val countLabel = when (itemState) {
                                 is CatalogState.Ready -> pluralStringResource(
                                     R.plurals.yaqeen_audio_episode_count,
@@ -182,25 +309,58 @@ internal fun YaqeenAudioBrowser(
                                 secondary = if (item == YaqeenAudioSource.ARCHIVE) stringResource(R.string.yaqeen_audio_archive_source) else "",
                                 secondaryIsArabic = false,
                                 secondaryIsCaption = true,
-                                footer = countLabel,
-                                playDescription = stringResource(R.string.yaqeen_audio_play, item.label),
+                                footer = when {
+                                    loading -> stringResource(R.string.yaqeen_buffering)
+                                    active -> stringResource(R.string.yaqeen_now_playing)
+                                    recent != null -> stringResource(R.string.yaqeen_resume, recent.second.elapsedLabel())
+                                    else -> countLabel
+                                },
+                                episodeProgress = recent?.second, episodeLoading = loading,
+                                isPlaying = active,
+                                playDescription = when {
+                                    loading -> stringResource(R.string.yaqeen_buffering)
+                                    active -> stringResource(R.string.yaqeen_audio_pause, item.label)
+                                    recent != null -> stringResource(R.string.yaqeen_resume, recent.second.elapsedLabel()) + " · " + recent.first.title
+                                    else -> stringResource(R.string.yaqeen_audio_play, item.label)
+                                },
                                 onClick = { playOnLoad = false; sourceName = item.name },
-                                onPlayClick = { playOnLoad = true; sourceName = item.name }, position = position,
+                                onPlayClick = {
+                                    when {
+                                        loading -> Unit
+                                        active -> ChapterAudioController.togglePlayPause()
+                                        recent != null -> toggleEpisode(item, recent.first, history)
+                                        else -> { playOnLoad = true; sourceName = item.name }
+                                    }
+                                }, position = position,
                                 modifier = Modifier.weight(1f).fillMaxHeight().testTag("yaqeen:collection:${item.name}"),
                             )
                         } else {
-                            val episode = filteredEpisodes[index]
-                            val playing = ChapterAudioController.currentUrl == episode.audioUrl && ChapterAudioController.isPlaying
-                            val play = {
-                                ChapterAudioController.currentTitle = episode.title
-                                ChapterAudioController.currentTopic = source.label
-                                if (ChapterAudioController.currentUrl == episode.audioUrl) ChapterAudioController.togglePlayPause()
-                                else ChapterAudioController.playFromStart(episode.audioUrl, announceTitle = false)
+                            val episodeIndex = index - filteredSources.size
+                            val episode = filteredEpisodes[episodeIndex]
+                            val collection = source ?: matches[episodeIndex].collection
+                            val playing = playingUrl == episode.audioUrl
+                            val loading = loadingUrl == episode.audioUrl
+                            val progress = history[episode.audioUrl]
+                            val play = { toggleEpisode(collection, episode, history) }
+                            val status = when {
+                                loading -> stringResource(R.string.yaqeen_buffering)
+                                playing -> stringResource(R.string.yaqeen_now_playing)
+                                progress?.completed == true -> stringResource(R.string.yaqeen_played)
+                                progress != null -> stringResource(R.string.yaqeen_resume, progress.elapsedLabel())
+                                else -> stringResource(R.string.yaqeen_audio_episode)
                             }
                             InterestCollectionCard(
-                                number = index + 1, title = episode.title, secondary = "", secondaryIsArabic = false,
-                                footer = stringResource(R.string.yaqeen_audio_episode),
-                                playDescription = stringResource(if (playing) R.string.yaqeen_audio_pause else R.string.yaqeen_audio_play, episode.title),
+                                number = episode.number ?: episodeIndex + 1, title = episode.title,
+                                secondary = if (searchAcrossFeeds) collection.label else "",
+                                secondaryIsArabic = false, secondaryIsCaption = true,
+                                footer = status, episodeProgress = progress, episodeLoading = loading,
+                                playDescription = when {
+                                    loading -> stringResource(R.string.yaqeen_buffering)
+                                    playing -> stringResource(R.string.yaqeen_audio_pause, episode.title)
+                                    progress?.completed == true -> stringResource(R.string.yaqeen_replay, episode.title)
+                                    progress != null -> "$status · ${episode.title}"
+                                    else -> stringResource(R.string.yaqeen_audio_play, episode.title)
+                                },
                                 onClick = play, onPlayClick = play, isPlaying = playing, position = position,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
@@ -210,6 +370,25 @@ internal fun YaqeenAudioBrowser(
                 }
             }
             if (visibleCount < entries) TextButton(onClick = { pageSize += 25 }) { Text(stringResource(R.string.yaqeen_audio_show_more)) }
+        }
+    }
+}
+
+@Composable
+internal fun EpisodeProgressIcon(progress: YaqeenProgress, playing: Boolean, description: String?) {
+    val ink = LocalContentColor.current
+    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            progress = { progress.fraction },
+            modifier = Modifier.size(36.dp),
+            strokeWidth = 2.5.dp,
+            color = ink,
+            trackColor = ink.copy(alpha = .24f),
+        )
+        if (playing) {
+            Icon(com.starception.submission.core.designsystem.icon.NiaIcons.Pause, description)
+        } else {
+            Icon(painterResource(R.drawable.ic_yaqeen_resume), description, Modifier.size(22.dp))
         }
     }
 }

@@ -44,7 +44,7 @@ internal fun loadHomeReadingEngraving(context: Context, surah: Int, language: St
         val citation = quranPreviewReference(surah, verse.key.toString(), code) +
             if (code == language) "" else " · English"
         return if (verse.value.length <= 72) HomeCoverSkyDetail(verse.value, citation, headlineMaxLines = 2)
-        else HomeCoverSkyDetail(citation, "Today’s reading")
+        else HomeCoverSkyDetail("Which words stand out to you?", citation, headlineMaxLines = 2)
     }
     return null
 }
@@ -72,12 +72,45 @@ internal fun homeEngravingTeaching(candidate: NowNudgeKnowledgeCandidate?): Stri
     }
 }
 
-internal fun homeArtworkTeaching(candidate: NowNudgeKnowledgeCandidate?): String? {
+private val namedPrayer = Regex("""\b(fajr|dhuhr|zuhr|asr|maghrib|isha|witr|tahajjud|tarawih|duha)\b""", RegexOption.IGNORE_CASE)
+private val narrativeOpening = Regex(
+    """^(?:he|she|they|it|this|that|then|and|but|once|narrated|reported|when|if|whoever)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+// A reading prompt is editorial copy. Keep it separate from verbatim source text.
+internal fun homeArtworkTeaching(
+    candidate: NowNudgeKnowledgeCandidate?,
+    routine: HomeInterestRoutine? = null,
+): String? {
     candidate ?: return null
-    return homeEngravingTeaching(candidate)?.takeIf { it.any(Char::isWhitespace) }
-        ?: homeEngravingHeading(candidate)
-        ?: (candidate.target as? NowNudgeKnowledgeTarget.FortressDua)?.dua?.chapterTitle?.takeIf(String::isNotBlank)
-        ?: homeReflectionSourceLabel(candidate)
+    val target = candidate.target
+    val source = candidate.nudge.supportingText.orEmpty()
+    if (target is NowNudgeKnowledgeTarget.QuranAyah) {
+        return "Reflect on Quran ${target.surahNumber}:${target.ayahNumber}"
+    }
+    homeEngravingTeaching(candidate)?.takeIf {
+        it.count(Char::isWhitespace) >= 2 && !narrativeOpening.containsMatchIn(it) &&
+            it.none(Char::isDigit) && !it.contains("...") && !it.contains('…') &&
+            (target !is NowNudgeKnowledgeTarget.Hadith || !it.startsWith("I "))
+    }?.let { return it }
+    if (target is NowNudgeKnowledgeTarget.FortressDua) {
+        return when (routine?.takeIf { it.accepts(target.dua) }) {
+            HomeInterestRoutine.MORNING -> "Begin your morning with this dua"
+            HomeInterestRoutine.EVENING -> "Take a moment for evening remembrance"
+            HomeInterestRoutine.BEDTIME -> "Read this dua before sleep"
+            null -> "Read the dua and reflect on its meaning"
+        }
+    }
+    val prayers = namedPrayer.findAll(source + " " + candidate.topic).map {
+        it.value.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercase)
+    }.distinct().toList()
+    return when {
+        prayers.size == 1 -> "What does this Hadith teach about ${prayers.single()}?"
+        prayers.size > 1 -> "What does this Hadith teach about prayer?"
+        source.contains("prayer", ignoreCase = true) -> "What can you apply in your next prayer?"
+        else -> "What can you learn from this narration?"
+    }
 }
 
 internal fun homeArtworkReading(

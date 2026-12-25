@@ -588,8 +588,9 @@ class HomeScreenBugFixTest {
         val fittedHeadline = textLayout(headline)
         assertEquals(1, fittedHeadline.lineCount)
         assertFalse("A typical headline should fit in full on a phone", fittedHeadline.isLineEllipsized(0))
-        assertTrue("The headline should keep its larger display size on a phone",
-            fittedHeadline.layoutInput.style.fontSize.value >= 28f)
+        assertTrue("The engraving should stay compact on a phone",
+            fittedHeadline.layoutInput.style.fontSize.value in 16f..23f)
+        assertTrue(textLayout(supporting).layoutInput.style.fontSize.value in 13f..14f)
         assertEquals(1, textLayout(supporting).lineCount)
 
         compose.runOnIdle { availableWidth.intValue = 180 }

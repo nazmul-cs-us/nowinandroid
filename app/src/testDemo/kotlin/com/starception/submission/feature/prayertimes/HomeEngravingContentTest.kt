@@ -110,4 +110,23 @@ class HomeEngravingContentTest {
         assertEquals("Asr starts at 3 PM", info.detailFor(0)?.supporting)
         assertEquals("Turn 20° right", info.detailFor(3)?.supporting)
     }
+
+    @Test fun longNarrationOffersAPromptBasedOnTheSourceInsteadOfTheCollection() {
+        val reading = candidate("He described the Fajr prayer.")
+        assertEquals("What does this Hadith teach about Fajr?", homeArtworkTeaching(reading))
+        assertEquals("What does this Hadith teach about prayer?", homeArtworkTeaching(reading.copy(topic = "Witr Prayer")))
+        assertEquals("What does this Hadith teach about prayer?",
+            homeArtworkTeaching(candidate("He described Fajr and Maghrib.")))
+        assertEquals("What can you learn from this narration?", homeArtworkTeaching(candidate("He left.")))
+    }
+
+    @Test fun artworkAvoidsQuotingFragmentsAndKeepsVerseReferences() {
+        assertEquals("What can you learn from this narration?",
+            homeArtworkTeaching(candidate("We have entered a new day 1 and with it all dominion is Allah’s.")))
+        val fragment = candidate("Allah! This is a longer passage.")
+        assertEquals("What can you learn from this narration?", homeArtworkTeaching(fragment))
+        assertEquals("Reflect on Quran 16:1", homeArtworkTeaching(fragment.copy(
+            target = NowNudgeKnowledgeTarget.QuranAyah(16, 1),
+        )))
+    }
 }
