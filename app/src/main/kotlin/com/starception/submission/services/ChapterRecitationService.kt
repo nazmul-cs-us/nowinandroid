@@ -90,6 +90,13 @@ class ChapterRecitationService : Service() {
     private var podcastUrl: String? = null
     private var lastCheckpoint = 0
 
+    // Log transitions only. Never include the episode URL or listening history.
+    private fun tracePodcast(event: String) {
+        if (!com.starception.submission.BuildConfig.DEBUG || podcastUrl == null) return
+        val power = getSystemService(PowerManager::class.java)
+        Log.d(TAG, "Yaqeen $event interactive=${power?.isInteractive} idle=${power?.isDeviceIdleMode}")
+    }
+
     private fun checkpoint(force: Boolean = true) {
         val url = podcastUrl ?: return
         val player = mediaPlayer ?: return
@@ -318,6 +325,7 @@ class ChapterRecitationService : Service() {
         initSession()
         com.starception.submission.media.TravelDuaInterruption.controller.register(this, ChapterRecitationState) {
             if (ChapterRecitationState.isPlaying) {
+                tracePodcast("travel interruption")
                 val source = currentSource
                 val generation = bookPlaylistGeneration
                 when {
@@ -364,6 +372,7 @@ class ChapterRecitationService : Service() {
                     }
                 }
                 override fun onPause() {
+                    tracePodcast("media session pause requested")
                     if (ChapterRecitationState.isBookPlaylistActive) {
                         pauseBookPlaylist()
                     } else if (isExternalPlayback) {
@@ -382,6 +391,7 @@ class ChapterRecitationService : Service() {
                     seekTo(pos.toInt())
                 }
                 override fun onStop() {
+                    tracePodcast("media session stop requested")
                     stopPlaybackAndSelf()
                 }
             })
@@ -425,7 +435,10 @@ class ChapterRecitationService : Service() {
                 speakerId = intent.getIntExtra(EXTRA_SPEAKER_ID, 0),
                 shuffle = intent.getBooleanExtra(EXTRA_SHUFFLE, false),
             )
-            ACTION_TOGGLE -> togglePlayPause()
+            ACTION_TOGGLE -> {
+                tracePodcast("toggle command")
+                togglePlayPause()
+            }
             ACTION_NEXT -> skipHadith(next = true)
             ACTION_PREVIOUS -> skipHadith(next = false)
             ACTION_STOP -> stopPlaybackAndSelf()
@@ -486,6 +499,21 @@ class ChapterRecitationService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
+        if (yaqeen) {
+            player.setOnInfoListener { mp, what, _ ->
+                if (mp !== mediaPlayer) return@setOnInfoListener false
+                when (what) {
+                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> tracePodcast("buffering started")
+                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> {
+                        tracePodcast("buffering ended")
+                        // The progress loop exits if isPlaying becomes false during a stall.
+                        // Restart only the observer, never resume a user-paused episode.
+                        if (ChapterRecitationState.isPlaying && mp.isPlaying) startProgressUpdates()
+                    }
+                }
+                false
+            }
+        }
         player.setOnPreparedListener { mp ->
             if (mp !== mediaPlayer) return@setOnPreparedListener
             val resume = if (yaqeen) {
@@ -502,6 +530,7 @@ class ChapterRecitationService : Service() {
                 }
             ) return@setOnPreparedListener
             mp.start()
+            tracePodcast("started")
             ChapterRecitationState.publish(true, currentTitle, currentSubtitle)
             ChapterRecitationState.publishProgress(resume, mp.duration)
             updateMetadata(mp.duration.toLong())
@@ -511,6 +540,7 @@ class ChapterRecitationService : Service() {
         }
         player.setOnCompletionListener { finished ->
             if (finished !== mediaPlayer) return@setOnCompletionListener
+            tracePodcast("completed")
             podcastUrl?.let {
                 listeningHistory.save(it, finished.duration, finished.duration, completed = true)
                 listeningHistory.loadedUrl.value = null
@@ -559,6 +589,7 @@ class ChapterRecitationService : Service() {
         }
         player.setOnErrorListener { failed, what, extra ->
             if (failed !== mediaPlayer) return@setOnErrorListener true
+            tracePodcast("error what=$what extra=$extra")
             Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
             val completion = ChapterRecitationState.onHadithCompletion
             if (
@@ -1119,6 +1150,7 @@ class ChapterRecitationService : Service() {
         val player = mediaPlayer ?: return
         if (player.isPlaying) {
             player.pause()
+            tracePodcast("paused")
             checkpoint()
             ChapterRecitationState.publish(false, currentTitle, currentSubtitle)
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
@@ -1254,6 +1286,7 @@ class ChapterRecitationService : Service() {
     }
 
     private fun stopPlaybackAndSelf() {
+        tracePodcast("stopping service")
         detachTafsirPlayback()
         com.starception.submission.media.TravelDuaInterruption.controller.cancelGroup(ChapterRecitationState)
         bookPlaylistGeneration += 1
@@ -1332,6 +1365,8 @@ class ChapterRecitationService : Service() {
                     if (mp.isPlaying) {
                         updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
                         handler.postDelayed(this, 1000)
+                    } else {
+                        tracePodcast("progress stopped, player inactive")
                     }
                 }
             }
@@ -1440,6 +1475,7 @@ class ChapterRecitationService : Service() {
     }
 
     override fun onDestroy() {
+        tracePodcast("service destroyed")
         val wasTafsir = tafsirEntry != null
         detachTafsirPlayback()
         if (wasTafsir) ChapterRecitationState.markStopped()

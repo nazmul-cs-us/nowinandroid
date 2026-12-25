@@ -1,4 +1,4 @@
-"""Create unverified SARM event-boundary proposals from a draft recording.
+"""Create unverified SARM event-boundary proposals from posture recordings.
 
 These are navigation hints for human review, not training labels. Predictions,
 draft labels, and unclassified gaps must not be represented as ground truth.
@@ -39,14 +39,14 @@ def proposals(rows, source):
     for segment in segments:
         # Ignore provisional model output and unclassified rows entirely when
         # proposing a label. Unknown intervals can still lie inside an event.
-        if segment["source"] != "review_draft":
+        if segment["source"] not in ("review_draft", "human_reviewed"):
             continue
         if segment["label"] == "QIYAM" and segment["end"] - segment["start"] >= 12_000:
-            add("ST", segment["start"], segment["end"], "draft standing segment")
+            add("ST", segment["start"], segment["end"], "standing segment")
         elif segment["label"] == "RUKU":
-            add("STB", segment["start"] - 6_000, segment["end"] + 6_000, "draft bow with provisional 6-second margins")
+            add("STB", segment["start"] - 6_000, segment["end"] + 6_000, "bow with provisional 6-second margins")
         elif segment["label"] == "GOING_TO_SUJUD":
-            add("STP", segment["start"] - 6_000, segment["end"] + 12_000, "draft descent with provisional margins")
+            add("STP", segment["start"] - 6_000, segment["end"] + 12_000, "descent with provisional margins")
     return {"events": result, "status": "draft_only", "source_labels_verified": False,
             "note": "All events are unverified and may overlap. Do not train until a person independently checks labels and boundaries."}
 

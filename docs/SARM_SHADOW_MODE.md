@@ -28,3 +28,17 @@ The paper's three-class model has no non-prayer category and does not count
 rak'ahs. The model is trained on all supplied events after the session-isolated
 cross-validation report; therefore the report is not an independent release
 test, and neither its numbers nor shadow predictions establish accuracy.
+
+## Checking debug input before training
+
+Debug builds compute the three axis maxima even without a model. After roughly
+12 seconds of continuous input, check the INPUT log for `sarm_windows` and
+`sarm_features`. A gap over 400 ms clears the last result. Slower sensor streams
+can report partial window counts for diagnosis. Only 120 windows spanning
+11–13 seconds may enter the forest. A missing asset still reports `no_model`.
+A loaded forest with too few windows reports `insufficient_samples`.
+
+Run `python3 training/salah_model/propose_sarm_events.py --recording capture.jsonl --output draft.json`
+on a draft or reviewed posture recording to locate candidate intervals.
+Review actual event labels and start/end times separately, remove overlaps
+and combine verified intervals from multiple sessions before training.

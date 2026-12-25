@@ -45,4 +45,19 @@ class SarmShadowModelTest {
         assertTrue(shadow.diagnosticSummary().contains("sarm_shadow=STB:"))
         assertEquals(original.completedRakahs, shadow.completedRakahs)
     }
+
+    @Test fun debugFeaturesRunWithoutWeightsAndExpireAfterGap() {
+        val recognition = AutomaticSalahRecognition(false)
+        repeat(120) { recognition.process(sample(it), null, null) }
+        assertTrue(recognition.diagnosticSummary().contains("sarm_windows=120 sarm_shadow=no_model"))
+        recognition.process(sample(125), null, null)
+        assertTrue(recognition.diagnosticSummary().contains("sarm_features=not_ready"))
+    }
+
+    @Test fun slowerSensorsReportFeaturesWithoutRunningForest() {
+        val recognition = AutomaticSalahRecognition(false, sarmShadowModel = SarmShadowModel.parse(JSONObject(json)))
+        repeat(150) { recognition.process(sample(it).copy(timestamp = 1000L + it * 130L), null, null) }
+        assertFalse(recognition.diagnosticSummary().contains("sarm_features=not_ready"))
+        assertTrue(recognition.diagnosticSummary().contains("sarm_shadow=insufficient_samples"))
+    }
 }

@@ -4,13 +4,13 @@ package com.starception.submission.ml
 internal class SarmFeatureStream {
     private data class Window(val time: Long, val x: Float, val y: Float, val z: Float)
     private val windows = ArrayDeque<Window>()
-    private var windowsSinceEmission: Int? = null
+    private var lastEmission: Long? = null
 
-    data class Features(val timestamp: Long, val maxX: Float, val maxY: Float, val maxZ: Float)
+    data class Features(val timestamp: Long, val maxX: Float, val maxY: Float, val maxZ: Float, val windowCount: Int)
 
     fun reset() {
         windows.clear()
-        windowsSinceEmission = null
+        lastEmission = null
     }
 
     fun add(sample: SalahDataSample): Features? {
@@ -22,11 +22,16 @@ internal class SarmFeatureStream {
         val previous = windows.lastOrNull()?.time
         if (previous != null && sample.timestamp - previous !in 1L..400L) reset()
         windows.addLast(Window(sample.timestamp, axes[0].max(), axes[1].max(), axes[2].max()))
-        windowsSinceEmission = windowsSinceEmission?.plus(1)
-        if (windows.size > 120) windows.removeFirst()
-        if (windows.size != 120 || sample.timestamp - windows.first().time !in 11_000L..13_000L) return null
-        if (windowsSinceEmission != null && requireNotNull(windowsSinceEmission) < 60) return null
-        windowsSinceEmission = 0
-        return Features(sample.timestamp, windows.maxOf { it.x }, windows.maxOf { it.y }, windows.maxOf { it.z })
+        // Paired sensors can deliver fewer than 120 windows in 12 seconds.
+        // Report those maxima for diagnostics, but keep the training contract for inference.
+        while (windows.size > 120 || sample.timestamp - windows.first().time > 13_000L) windows.removeFirst()
+        val span = sample.timestamp - windows.first().time
+        if (span < 11_000L || (windows.size < 120 && span < 12_000L)) return null
+        if (lastEmission?.let { sample.timestamp - it < 6_000L } == true) return null
+        lastEmission = sample.timestamp
+        if (windows.size < 120) {
+            while (sample.timestamp - windows.first().time > 12_000L) windows.removeFirst()
+        }
+        return Features(sample.timestamp, windows.maxOf { it.x }, windows.maxOf { it.y }, windows.maxOf { it.z }, windows.size)
     }
 }

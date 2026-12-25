@@ -15,8 +15,8 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
     )
 
     private val motion = RelativeSalahDetector()
-    // SARM event labels have no trained, validated model yet. Compute features
-    // only in the existing experimental path; never use them to confirm prayer.
+    // Debug diagnostics are independent of model availability and never confirm prayer.
+    private var sarmLastSample = 0L
     private val sarmFeatures = SarmFeatureStream()
     private var lastSarmFeatures: SarmFeatureStream.Features? = null
     private var lastSarmPrediction: SarmShadowModel.Prediction? = null
@@ -34,12 +34,19 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         "fallback_enabled=$patternFallbackEnabled motion_owner=$motionOwnsSession model_owner=$modelOwnsSession " +
             motion.diagnosticSummary() + " sarm_features=" + (lastSarmFeatures?.let {
                 "${it.maxX},${it.maxY},${it.maxZ}"
-            } ?: "not_ready") + " sarm_shadow=" + (lastSarmPrediction?.let {
+            } ?: "not_ready") + " sarm_windows=" + (lastSarmFeatures?.windowCount ?: 0) +
+            " sarm_shadow=" + (lastSarmPrediction?.let {
                 "${it.label}:${it.confidence}"
-            } ?: if (sarmShadowModel == null) "no_model" else "not_ready")
+            } ?: when {
+                sarmShadowModel == null -> "no_model"
+                lastSarmFeatures == null -> "not_ready"
+                lastSarmFeatures?.windowCount != 120 -> "insufficient_samples"
+                else -> "prediction_failed"
+            })
 
     fun reset() {
         motion.reset()
+        sarmLastSample = 0L
         sarmFeatures.reset()
         lastSarmFeatures = null
         lastSarmPrediction = null
@@ -75,12 +82,18 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
         }
         lastTimestamp = now
 
-        if (sarmShadowModel != null && com.starception.submission.BuildConfig.DEBUG) {
+        if (com.starception.submission.BuildConfig.DEBUG) {
+            if (now - sarmLastSample > 400L) {
+                lastSarmFeatures = null
+                lastSarmPrediction = null
+            }
+            sarmLastSample = now
             sarmFeatures.add(sample)?.let {
                 lastSarmFeatures = it
-                lastSarmPrediction = runCatching {
-                    sarmShadowModel?.predict(floatArrayOf(it.maxX, it.maxY, it.maxZ))
-                }.getOrNull()
+                val forest = sarmShadowModel
+                lastSarmPrediction = if (forest != null && it.windowCount == 120) {
+                    runCatching { forest.predict(floatArrayOf(it.maxX, it.maxY, it.maxZ)) }.getOrNull()
+                } else null
             }
         }
 
