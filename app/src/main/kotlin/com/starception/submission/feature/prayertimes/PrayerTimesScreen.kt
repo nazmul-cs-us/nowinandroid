@@ -2985,13 +2985,14 @@ fun PrayerTimesScreen(
                 val portraitScrollState = rememberScrollState()
                 val homeIsScrolling = remember(portraitScrollState) { { portraitScrollState.isScrollInProgress } }
                 val immersiveScrollThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-                val insightTileImmersive = insightTileExpanded && shouldHideHomeNavigationForInsight(
+                val readingFullscreen = insightReaderOpen && expandedInsightPage == 2
+                val insightTileImmersive = insightTileExpanded && (readingFullscreen || shouldHideHomeNavigationForInsight(
                     readerOpen = insightTileExpanded,
                     readerChromeHidden = insightReaderChromeHidden,
                     scrollArmed = immersiveScrollArmed,
                     scrollOffsetPx = portraitScrollState.value,
                     thresholdPx = immersiveScrollThresholdPx,
-                )
+                ))
                 LaunchedEffect(insightTileImmersive) {
                     com.starception.submission.ui.InsightImmersiveBus.update(insightTileImmersive)
                 }
@@ -4319,6 +4320,11 @@ fun PrayerTimesScreen(
                                                 modifier = Modifier.matchParentSize(),
                                             ) {
                                                 val suggestedReading = homeArtworkReading(4, visibleHomePages, homeRoutine)
+                                                val suggestionText = homeArtworkTeaching(suggestedReading, homeRoutine)
+                                                val prayerReading = homeArtworkReading(0, visibleHomePages, homeRoutine)
+                                                val prayerText = homeArtworkTeaching(prayerReading, homeRoutine)
+                                                    ?.takeUnless { it == suggestionText }
+                                                    ?: "What will help you focus in your next prayer?"
                                                 val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
                                                     selectedPage = coverPage,
@@ -4342,16 +4348,14 @@ fun PrayerTimesScreen(
                                                          prayerCountdown = coverNextPrayer?.let {
                                                              "$coverNextPrayerName in ${PrayerTimeHelpers.getTimeUntilNextPrayer(currentTime, prayerTimes)}"
                                                          },
-                                                         prayerTeaching = homeArtworkTeaching(homeArtworkReading(0, visibleHomePages, homeRoutine)) ?: homeFeedPage(0).prompt,
-                                                         qiblaTeaching = homeArtworkTeaching(homeArtworkReading(3, visibleHomePages, homeRoutine)) ?: homeFeedPage(3).prompt,
-                                                         salahTeaching = homeArtworkTeaching(salahReading) ?: homeFeedPage(1).prompt,
-                                                         salahTopic = homeEngravingHeading(salahReading),
-                                                         readingInsight = coverReadingInsight ?: HomeCoverSkyDetail(homeFeedPage(2).prompt),
+                                                         prayerTeaching = prayerText,
+                                                         salahTeaching = homeArtworkTeaching(salahReading, homeRoutine) ?: "What intention will you bring to your prayer?",
+                                                         readingInsight = coverReadingInsight ?: HomeCoverSkyDetail("Which words stand out to you?"),
                                                          readingSurahName = coverReading.nameEnglish,
                                                          readingResumeAyah = coverResumeAyah,
                                                          readingFurthestAyah = coverReadingProgress?.maxAyahReached,
                                                          readingTotalAyahs = coverReadingProgress?.totalAyahs,
-                                                         suggestionTeaching = homeArtworkTeaching(suggestedReading) ?: homeFeedPage(4).prompt,
+                                                         suggestionTeaching = suggestionText ?: "What are you grateful for today?",
                                                         prayerTime = coverCurrentPrayer?.let {
                                                             "$coverCurrentPrayerName began at ${PrayerTimeHelpers.getPrayerTimeDisplay(it.name, prayerTimes)}"
                                                         },
@@ -4370,7 +4374,6 @@ fun PrayerTimesScreen(
                                                             (candidate.target as? NowNudgeKnowledgeTarget.Hadith)?.collectionName
                                                                 ?: homeReflectionSourceLabel(candidate)
                                                         },
-                                                         suggestionTopic = homeEngravingHeading(suggestedReading),
                                                         readingTime = latestExpandedKnowledgeContext.homeReadingTime,
                                                     ),
                                                      onOpen = { page ->

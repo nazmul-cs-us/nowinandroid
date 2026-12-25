@@ -67,6 +67,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -735,6 +737,8 @@ internal fun InterestCollectionCard(
     position: HadithBookCardPosition,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    episodeProgress: com.starception.submission.core.ui.YaqeenProgress? = null,
+    episodeLoading: Boolean = false,
     secondaryIsCaption: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -821,11 +825,26 @@ internal fun InterestCollectionCard(
                     ),
                     interactionSource = playInteractionSource,
                 ) {
-                    if (isPlaying) {
+                    if (episodeLoading) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp).semantics { contentDescription = playDescription },
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        return@FilledIconButton
+                    }
+                    if (episodeProgress != null && !episodeProgress.completed) {
+                        EpisodeProgressIcon(episodeProgress, isPlaying, playDescription)
+                    } else if (isPlaying) {
                         androidx.compose.material3.Icon(
                             com.starception.submission.core.designsystem.icon.NiaIcons.Pause,
                             contentDescription = playDescription,
                             tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else if (episodeProgress?.completed == true) {
+                        androidx.compose.material3.Icon(
+                            com.starception.submission.core.designsystem.icon.NiaIcons.Check,
+                            contentDescription = playDescription,
                         )
                     } else {
                         FlaticonPlayIcon(
@@ -840,7 +859,7 @@ internal fun InterestCollectionCard(
             Spacer(Modifier.weight(1f))
             NiaTopicTag(
                 followed = true,
-                onClick = {},
+                onClick = if (episodeProgress != null) onPlayClick else ({}),
             ) {
                 Text(
                     text = footer,

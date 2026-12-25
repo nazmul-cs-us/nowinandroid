@@ -64,7 +64,7 @@ class ChapterRecitationStateTest {
 
         var received: PlaybackRequest? = null
         ChapterRecitationState.onSourcePlaybackRequested =
-            { source, title, subtitle, continuousHandoff, _ ->
+            { source, title, subtitle, continuousHandoff, _, _ ->
                 received = PlaybackRequest(source, title, subtitle, continuousHandoff)
             }
 
@@ -88,9 +88,20 @@ class ChapterRecitationStateTest {
     }
 
     @Test
+    fun onlyPodcastRequestsEnableListeningHistory() {
+        val historyFlags = mutableListOf<Boolean>()
+        ChapterRecitationState.onSourcePlaybackRequested = { _, _, _, _, _, podcast ->
+            historyFlags.add(podcast)
+        }
+        ChapterRecitationState.requestSourcePlayback("episode", "Title", "Collection", false, yaqeen = true)
+        ChapterRecitationState.requestSourcePlayback("dua", "Title", "Collection", false)
+        assertEquals(listOf(true, false), historyFlags)
+    }
+
+    @Test
     fun singlePlaybackRequestDoesNotUseContinuousHandoff() {
         var continuousHandoff: Boolean? = null
-        ChapterRecitationState.onSourcePlaybackRequested = { _, _, _, isContinuous, _ ->
+        ChapterRecitationState.onSourcePlaybackRequested = { _, _, _, isContinuous, _, _ ->
             continuousHandoff = isContinuous
         }
 

@@ -8,6 +8,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.TriggerEvent;
+import android.hardware.TriggerEventListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -273,7 +275,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                 return;
             }
             if (salahDetectionEnabled) {
-                if (android.os.SystemClock.elapsedRealtime() - lastWakeLockRenewalElapsedMs >= 60_000L) acquireWakeLock();
+                if (!motionArmed && android.os.SystemClock.elapsedRealtime() - lastWakeLockRenewalElapsedMs >= 60_000L) acquireWakeLock();
                 checkSalahStreamFreshness();
             }
             analyzeCurrentActivity();
@@ -295,6 +297,59 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     // WakeLock to prevent CPU from sleeping during detection
     private PowerManager.WakeLock wakeLock;
     private long lastWakeLockRenewalElapsedMs;
+    private long lastMotionMs;
+    private boolean activeGps;
+    private volatile boolean motionArmed;
+    private final TriggerEventListener motionTrigger = new TriggerEventListener() {
+        @Override public void onTrigger(TriggerEvent event) {
+            synchronized (ActivityDetectionService.this) {
+                if (!motionArmed || !isRunning.get()) return;
+                motionArmed = false;
+                lastMotionMs = android.os.SystemClock.elapsedRealtime();
+                if (salahDetectionEnabled) acquireWakeLock();
+                setActiveGps(true);
+            }
+        }
+    };
+
+    private synchronized void disarmMotionTrigger() {
+        if (!motionArmed) return;
+        motionArmed = false;
+        sensorManager.cancelTriggerSensor(motionTrigger, null);
+    }
+
+    private synchronized void setActiveGps(boolean active) {
+        if (!isRunning.get() || sensorHandler == null || active == activeGps) return;
+        try {
+            locationManager.removeUpdates(this);
+            locationManager.requestLocationUpdates(
+                active ? LocationManager.GPS_PROVIDER : LocationManager.PASSIVE_PROVIDER,
+                LOCATION_UPDATE_INTERVAL, LOCATION_UPDATE_DISTANCE, this, sensorHandler.getLooper());
+            activeGps = active;
+        } catch (SecurityException | IllegalArgumentException e) {
+            Log.w(TAG, "Unable to switch activity location provider", e);
+        }
+    }
+
+    private synchronized void updateMotionPower(boolean moving) {
+        if (!isRunning.get()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (moving) {
+            lastMotionMs = now;
+            disarmMotionTrigger();
+            if (salahDetectionEnabled && wakeLock == null) acquireWakeLock();
+            setActiveGps(true);
+        } else if (now - lastMotionMs >= 30_000L && !isPrayerActive) {
+            // Keep opportunistic fixes, without powering the GPS chip at a desk.
+            setActiveGps(false);
+            if (!motionArmed) {
+                Sensor motion = sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
+                motionArmed = motion != null && sensorManager.requestTriggerSensor(motionTrigger, motion);
+                // Keep continuous detection on devices without a hardware wake-up path.
+                if (motionArmed) releaseWakeLock();
+            }
+        }
+    }
     
     // Data structures for sensor data
     private static class AccelerometerData {
@@ -495,7 +550,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
      * @param callback Callback for activity changes
      * @param externalHandler Handler from foreground service (null to use internal HandlerThread)
      */
-    public void startDetection(ActivityChangeCallback callback, Handler externalHandler) {
+    public synchronized void startDetection(ActivityChangeCallback callback, Handler externalHandler) {
         if (!hasRequiredPermissions()) {
             Log.w(TAG, "Required permissions not granted for activity detection");
             return;
@@ -517,7 +572,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         lastSalahWindowElapsedMs = 0L;
 
         // Acquire partial wake lock to keep CPU running for sensor processing
-        acquireWakeLock();
+        if (salahDetectionEnabled) acquireWakeLock();
 
         // Setup sensor handler for background operation
         if (externalHandler != null) {
@@ -565,19 +620,9 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             Log.i(TAG, "Linear Accelerometer registered with Handler");
         }
 
-        // Register location listener with Looper for background updates
-        try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                LOCATION_UPDATE_INTERVAL,
-                LOCATION_UPDATE_DISTANCE,
-                this,
-                sensorHandler.getLooper()
-            );
-            Log.i(TAG, "GPS location updates registered with Handler Looper");
-        } catch (SecurityException e) {
-            Log.e(TAG, "Location permission not granted", e);
-        }
+        lastMotionMs = android.os.SystemClock.elapsedRealtime();
+        activeGps = false;
+        setActiveGps(true);
 
         // Start periodic analysis
         startPeriodicAnalysis();
@@ -632,12 +677,13 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     /**
      * Stop activity detection
      */
-    public void stopDetection() {
+    public synchronized void stopDetection() {
         if (!isRunning.get()) {
             return;
         }
 
         isRunning.set(false);
+        disarmMotionTrigger();
 
         // Moving detection from its fallback thread to the foreground-service thread
         // must remove the previous analysis runnable. Otherwise every restart creates
@@ -742,6 +788,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
         // NEW: Get linear acceleration (gravity-free) for better motion detection
         double linearAccel = getMovingAverage(linearAccelBuffer);
+        updateMotionPower(stepsInWindow > 0 || maxSpeed > 1.0 || accelVariance > 0.12 ||
+            linearAccel > 0.4 || currentActivity == ActivityType.DRIVING);
 
         // Detect phone orientation for better activity classification
         PhoneOrientation orientation = detectPhoneOrientation(windowStart);
@@ -2357,7 +2405,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             int rate = this.salahDetectionEnabled ? SALAH_SENSOR_DELAY_US : SENSOR_DELAY_US;
             if (accelerometer != null) sensorManager.registerListener(this, accelerometer, rate, 0, sensorHandler);
             if (gyroscope != null) sensorManager.registerListener(this, gyroscope, rate, 0, sensorHandler);
-            if (this.salahDetectionEnabled) acquireWakeLock();
+            if (this.salahDetectionEnabled && !motionArmed) acquireWakeLock();
+            else releaseWakeLock();
         }
         if (!this.salahDetectionEnabled) {
             // Restore DND if disabling salah detection during active prayer

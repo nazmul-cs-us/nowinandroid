@@ -2837,6 +2837,7 @@ internal fun SwipeableBigTiles(
                         setExpansionExtent(0f)
                     },
                     showSurround = false,
+                    containerColor = if (expandedLogicalPage == 2) Color.Black.copy(alpha = .34f) else Color(0xFF0B0A12),
                     enabled = !pagerState.isScrollInProgress,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -4175,7 +4176,7 @@ internal fun InsightPreviewCard(
                                     Color(0xFF241D19).copy(alpha = 0.12f),
                                 1f to Color(0xFF241D19).copy(
                                     alpha = if (isExpanded) {
-                                        if (hasPrayerContext) 0.86f else 0.74f
+                                        if (readingSurahIndex != null) .46f else if (hasPrayerContext) 0.86f else 0.74f
                                     } else if (hasPrayerContext) {
                                         0.78f
                                     } else {
@@ -4191,7 +4192,7 @@ internal fun InsightPreviewCard(
                 // Reading needs stronger contrast across the whole passage, not
                 // just the lower gradient. Keep the closed Home cover untouched.
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(
-                    alpha = if (readingSurahIndex != null) .68f else .50f,
+                    alpha = if (readingSurahIndex != null) .51f else .50f,
                 )))
             }
 
@@ -4324,6 +4325,7 @@ internal fun InsightPreviewCard(
                                     onReadingPlayPause
                                 },
                                 showSurround = !sharedActionSurround,
+                                containerColor = Color.Black.copy(alpha = .34f),
                                 enabled = headerActionsSettled,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
