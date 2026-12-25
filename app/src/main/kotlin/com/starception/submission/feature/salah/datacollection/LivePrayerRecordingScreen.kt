@@ -38,9 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.starception.submission.BuildConfig
 import com.starception.submission.core.designsystem.component.NiaOutlinedButton
 import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
+import com.starception.submission.ml.SalahShadowPrediction
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,6 +117,8 @@ fun LivePrayerRecordingScreen(
                         detectedConfidence = state.detectedConfidence,
                         rakahCount = state.rakahCount,
                         targetRakahCount = state.targetRakahCount,
+                        shadowComparisonActive = state.shadowComparisonActive,
+                        shadowPredictions = state.shadowPredictions,
                         onStopRecording = { viewModel.stopRecording() },
                     )
                 }
@@ -438,6 +442,8 @@ private fun RecordingContent(
     detectedConfidence: Float?,
     rakahCount: Int,
     targetRakahCount: Int,
+    shadowComparisonActive: Boolean,
+    shadowPredictions: List<SalahShadowPrediction>,
     onStopRecording: () -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -668,6 +674,10 @@ private fun RecordingContent(
             }
         }
 
+        if (BuildConfig.DEBUG && BuildConfig.FLAVOR == "demo") {
+            ShadowComparisonCard(shadowComparisonActive, shadowPredictions)
+        }
+
         Spacer(modifier = Modifier.weight(1f))
 
         // Stop button
@@ -692,6 +702,57 @@ private fun RecordingContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun ShadowComparisonCard(
+    active: Boolean,
+    predictions: List<SalahShadowPrediction>,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Shadow model comparison · debug only", style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold)
+            Text(
+                "Candidate outputs are diagnostic only and do not affect detected postures or rakʿah counts.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when {
+                !active -> Text(
+                    "Candidates unavailable. Export the two shadow models to demoDebug assets to enable comparison.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                predictions.isEmpty() -> Text(
+                    "Warming up both models…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> predictions.forEach { prediction ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(prediction.experimentId, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f))
+                        Text(
+                            "${prediction.posture.displayName} · ${(prediction.confidence * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

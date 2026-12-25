@@ -25,8 +25,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.util.Log
+import com.starception.submission.BuildConfig
 import com.starception.submission.ml.SalahDataSample
 import com.starception.submission.ml.SalahPosture
+import com.starception.submission.ml.SarmEventLabel
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -62,6 +64,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
          */
         private const val MIN_SAMPLE_INTERVAL_NS = 18_000_000L
         private const val DATA_DIR_NAME = "salah_training_data"
+        private const val SARM_EVENT_DIR_NAME = "sarm_event_data"
         private const val MAX_PRAYER_DURATION_MS = 30 * 60 * 1000L // 30 minutes
 
         /** Filename prefix for live-prayer recordings pending review (see [getGlobalPostureCounts]). */
@@ -74,6 +77,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         const val REVIEWED_FILE_PREFIX = "salah_reviewed_"
 
         const val MANUAL_FILE_PREFIX = "salah_data_"
+        const val SARM_EVENT_FILE_PREFIX = "sarm_event_"
         private const val DATA_SCHEMA_VERSION = 2
     }
 
@@ -81,6 +85,7 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         MANUAL("manual", MANUAL_FILE_PREFIX),
         GUIDED("guided", GUIDED_FILE_PREFIX),
         LIVE("live", LIVE_FILE_PREFIX),
+        SARM_EVENT("sarm_event", SARM_EVENT_FILE_PREFIX),
     }
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -106,6 +111,8 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     private var isLiveMode: Boolean = false
     private var liveTargetRakahCount: Int? = null
     private var collectionMode: CollectionMode = CollectionMode.MANUAL
+    @Volatile
+    private var currentSarmEventLabel: SarmEventLabel? = null
 
     // Live mode auto-stop timer
     private var liveAutoStopHandler: Handler? = null
@@ -182,10 +189,19 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     fun startRecording(
         captureImmediately: Boolean = true,
         mode: CollectionMode = CollectionMode.MANUAL,
+        sarmEventLabel: SarmEventLabel? = null,
     ) {
         if (isRecording) {
             Log.w(TAG, "Already recording")
             return
+        }
+        require((mode == CollectionMode.SARM_EVENT) == (sarmEventLabel != null)) {
+            "SARM event captures require a SARM label, and other capture modes must not set one"
+        }
+        if (mode == CollectionMode.SARM_EVENT) {
+            require(BuildConfig.DEBUG && BuildConfig.FLAVOR == "demo") {
+                "SARM research capture is restricted to demoDebug builds"
+            }
         }
 
         sessionId = UUID.randomUUID().toString().take(8)
@@ -196,14 +212,17 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         isSampleCaptureEnabled = captureImmediately
         isLiveMode = false
         collectionMode = mode
+        currentSarmEventLabel = sarmEventLabel
+        if (mode == CollectionMode.SARM_EVENT) currentPosture = SalahPosture.NOT_PRAYING
 
         // Create output directory
-        val dataDir = getDataDirectory()
+        val dataDir = if (mode == CollectionMode.SARM_EVENT) getSarmEventDataDirectory() else getDataDirectory()
         dataDir.mkdirs()
 
         // Create output file
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        outputFile = File(dataDir, "${mode.filePrefix}${timestamp}_$sessionId.jsonl")
+        val labelInName = sarmEventLabel?.let { "${it.code.lowercase(Locale.US)}_" }.orEmpty()
+        outputFile = File(dataDir, "${mode.filePrefix}${labelInName}${timestamp}_$sessionId.jsonl")
         writer = BufferedWriter(FileWriter(outputFile, true))
 
         // Initialize sensor timestamp reference for converting to wall clock
@@ -258,8 +277,8 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
      * @param trimLastMs If > 0, discard samples from the last N milliseconds
      *                   (to remove noise from pulling phone out of pocket).
      */
-    fun stopRecording(trimLastMs: Long = 0) {
-        if (!isRecording) return
+    fun stopRecording(trimLastMs: Long = 0): File? {
+        if (!isRecording) return outputFile
 
         isRecording = false
         isSampleCaptureEnabled = false
@@ -291,7 +310,10 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         // Name the file for what it actually holds, after trimming. Deriving the
         // descriptor from the finished file rather than from the requested mode means an
         // aborted guided run is labelled `partial<n>` instead of claiming to be complete.
-        outputFile = outputFile?.let(SalahRecordingName::renameToDescriptive)
+        if (collectionMode != CollectionMode.SARM_EVENT) {
+            outputFile = outputFile?.let(SalahRecordingName::renameToDescriptive)
+        }
+        val stoppedFile = outputFile
 
         Log.i(TAG, "🕌 Salah data collection stopped")
         Log.i(TAG, "   Total samples: $totalSamplesWritten")
@@ -300,6 +322,9 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
         postureCounts.forEach { (posture, count) ->
             Log.i(TAG, "   $posture: $count windows")
         }
+        currentSarmEventLabel = null
+        currentPosture = SalahPosture.QIYAM
+        return stoppedFile
     }
 
     /**
@@ -580,16 +605,17 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
 
         val mode = collectionMode
         val prediction = if (mode == CollectionMode.LIVE) predictLivePosture?.invoke(sample) else null
-        val recordedPosture = if (mode == CollectionMode.LIVE) {
-            prediction?.posture ?: SalahPosture.NOT_PRAYING
-        } else {
-            posture
+        val recordedPosture = when (mode) {
+            CollectionMode.LIVE -> prediction?.posture ?: SalahPosture.NOT_PRAYING
+            CollectionMode.SARM_EVENT -> SalahPosture.NOT_PRAYING // Internal placeholder; omitted from SARM JSONL.
+            CollectionMode.MANUAL, CollectionMode.GUIDED -> posture
         }
 
         // Write to JSONL file
         try {
             writer?.apply {
                 val json = sample.toJson().apply {
+                    if (mode == CollectionMode.SARM_EVENT) remove("posture")
                     put("schema_version", DATA_SCHEMA_VERSION)
                     put("collection_mode", mode.jsonValue)
                     recordingContext.appendTo(this)
@@ -599,8 +625,14 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                             CollectionMode.MANUAL -> "manual_user"
                             CollectionMode.GUIDED -> "guided_instruction"
                             CollectionMode.LIVE -> prediction?.labelSource ?: "unclassified"
+                            CollectionMode.SARM_EVENT -> "participant_selected_unverified"
                         },
                     )
+                    if (mode == CollectionMode.SARM_EVENT) {
+                        put("sarm_event_label", currentSarmEventLabel?.code)
+                        put("sarm_annotation_status", "pending_independent_review")
+                        put("sarm_target_window_seconds", 12)
+                    }
                     if (mode == CollectionMode.LIVE) {
                         put("posture", recordedPosture.name)
                         put("human_reviewed", false)
@@ -612,7 +644,9 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
                 newLine()
             }
             totalSamplesWritten++
-            postureCounts[recordedPosture] = (postureCounts[recordedPosture] ?: 0) + 1
+            if (mode != CollectionMode.SARM_EVENT) {
+                postureCounts[recordedPosture] = (postureCounts[recordedPosture] ?: 0) + 1
+            }
 
             // Notify callbacks
             onSampleRecorded?.invoke(sample)
@@ -761,6 +795,9 @@ class SalahDataCollectionService(private val context: Context) : SensorEventList
     fun getDataDirectory(): File {
         return File(context.getExternalFilesDir(null), DATA_DIR_NAME)
     }
+
+    /** SARM event clips stay outside the posture-training library and loaders. */
+    fun getSarmEventDataDirectory(): File = File(context.getExternalFilesDir(null), SARM_EVENT_DIR_NAME)
 
     /**
      * List all recorded training data files.

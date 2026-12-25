@@ -5,6 +5,10 @@ recognition path. A separately trained SARM forest can run alongside it in
 debug builds as a diagnostic shadow. It never controls prayer state, rak'ah
 counts, notifications, Do Not Disturb, or recording labels.
 
+The Salah Training Lab's **SARM research capture** records separate raw clips for
+ST, STB, and STP; see [`SARM_DATA_COLLECTION.md`](SARM_DATA_COLLECTION.md). Those
+participant-selected labels remain pending until independent review.
+
 `training/salah_model/sarm_events.py` requires a JSON manifest of independently
 verified `ST`, `STB`, and `STP` event intervals. The source JSONL files retain
 their raw accelerometer arrays and session IDs; do not relabel isolated posture

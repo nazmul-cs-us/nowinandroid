@@ -189,7 +189,7 @@ fun SalahDataCollectionScreen(
     val guidedActive = uiState.guidedState !in setOf(
         GuidedRecordingState.IDLE, GuidedRecordingState.COMPLETED, GuidedRecordingState.CANCELLED,
     )
-    val captureActive = uiState.isRecording || uiState.isCountingDown || guidedActive
+    val captureActive = uiState.isRecording || uiState.isCountingDown || uiState.isSarmCountingDown || guidedActive
     LaunchedEffect(captureActive) {
         if (captureActive) {
             selectedTab = SalahTrainingTab.RECORD
@@ -219,7 +219,19 @@ fun SalahDataCollectionScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
-                        if (uiState.isCountingDown) {
+                        if (uiState.isSarmCountingDown) {
+                            Text(
+                                text = "Starting SARM ${uiState.selectedSarmEventLabel.code} in ${uiState.sarmCountdownSeconds}s...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        } else if (uiState.isSarmRecording) {
+                            Text(
+                                text = "Recording SARM ${uiState.selectedSarmEventLabel.code} · ${uiState.sarmSecondsRemaining}s",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else if (uiState.isCountingDown) {
                             Text(
                                 text = "Starting in ${uiState.countdownSeconds}s...",
                                 style = MaterialTheme.typography.bodySmall,
@@ -288,6 +300,21 @@ fun SalahDataCollectionScreen(
                              item("full-prayer") { LivePrayerRecordingCard(onNavigateToLiveRecording) }
                          }
                          item("record-model") { SalahModelStatusCard(installedModelStatus, compact = true) }
+                         if (com.starception.submission.BuildConfig.DEBUG &&
+                             com.starception.submission.BuildConfig.FLAVOR == "demo"
+                         ) item("sarm-event-capture") {
+                             SarmEventCaptureCard(
+                                 selectedLabel = uiState.selectedSarmEventLabel,
+                                 isCountingDown = uiState.isSarmCountingDown,
+                                 countdownSeconds = uiState.sarmCountdownSeconds,
+                                 isRecording = uiState.isSarmRecording,
+                                 secondsRemaining = uiState.sarmSecondsRemaining,
+                                 savedMessage = uiState.sarmCaptureMessage,
+                                 onSelectLabel = viewModel::selectSarmEventLabel,
+                                 onStart = viewModel::startSarmEventCapture,
+                                 onCancel = viewModel::cancelSarmEventCapture,
+                             )
+                         }
                          if (!captureActive) item("lab-overview") {
                              SalahLabOverview(uiState, syntheticSessions.size,
                                  onLibrary = { selectedTab = SalahTrainingTab.LIBRARY })
@@ -297,7 +324,7 @@ fun SalahDataCollectionScreen(
                                 postureExpanded = showPostureTraining || captureActive,
                                 onTogglePosture = { if (!captureActive) showPostureTraining = !showPostureTraining })
                         }
-                        if (showPostureTraining || captureActive) {
+                        if ((showPostureTraining || captureActive) && !uiState.isSarmRecording && !uiState.isSarmCountingDown) {
                             item("capture-mode") {
                                 SalahCaptureModePicker(captureMode, enabled = !captureActive, onSelect = { captureMode = it })
                             }

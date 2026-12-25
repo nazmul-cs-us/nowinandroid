@@ -44,6 +44,8 @@ import com.starception.submission.ml.SalahPosture;
 import com.starception.submission.ml.SalahSequenceValidator;
 import com.starception.submission.ml.AutomaticSalahRecognition;
 import com.starception.submission.ml.SalahSensorWindowBuffer;
+import com.starception.submission.ml.SalahShadowComparisonEngine;
+import com.starception.submission.ml.SalahShadowPrediction;
 
 /**
  * ENHANCED ACTIVITY DETECTION SERVICE: Multi-sensor activity recognition
@@ -189,6 +191,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
 
     // Salah (prayer) posture detection via TFLite ML model
     private SalahDetectionEngine salahDetectionEngine;
+    private SalahShadowComparisonEngine salahShadowComparisonEngine;
     private SalahSequenceValidator salahSequenceValidator;
     private AutomaticSalahRecognition automaticSalahRecognition;
     private String lastSalahEstimateSource = "";
@@ -215,6 +218,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
     private boolean isPrayerActive = false;
     private boolean salahSuppressedByVehicle = false;
     private long lastSalahPostureLogTimeMs = 0;
+    private long lastSalahShadowLogElapsedMs = 0L;
 
     // File-based salah detection logging (for testing with phone in pocket)
     private BufferedWriter salahLogWriter = null;
@@ -474,6 +478,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                     com.starception.submission.BuildConfig.DEBUG && salahDetectionEngine.isExperimental(),
                     salahSequenceValidator,
                     com.starception.submission.ml.SarmShadowModel.loadOptional(context));
+            salahShadowComparisonEngine = SalahShadowComparisonEngine.loadOptional(context);
             Log.i(TAG, "  🕌 Salah Detection Engine: ✓");
         } catch (Exception e) {
             Log.e(TAG, "  🕌 Salah Detection Engine: ✗ (" + e.getMessage() + ")");
@@ -729,6 +734,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         if (salahSequenceValidator != null) salahSequenceValidator.reset();
         if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
         if (salahDetectionEngine != null) salahDetectionEngine.reset();
+        if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
 
         Log.i(TAG, "Activity detection stopped");
     }
@@ -2071,6 +2077,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         salahSensorWindows.reset();
         if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
         if (salahDetectionEngine != null) salahDetectionEngine.reset();
+        if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
         if (isPrayerActive) {
             isPrayerActive = false;
             disablePrayerDnd();
@@ -2096,6 +2103,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             salahSuppressedByVehicle = false;
             automaticSalahRecognition.reset();
             salahDetectionEngine.reset();
+            if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
             writeSalahLogEvent("VEHICLE SUPPRESSION CLEARED: waiting for a new ordered pattern");
         }
         // Pose durations follow the hardware timestamps even if callbacks arrive
@@ -2114,6 +2122,18 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             Log.w(TAG, "Discarded delayed Salah inference instead of publishing late prayer evidence");
             writeSalahLogEvent("STREAM delayed inference discarded");
             return;
+        }
+        List<SalahShadowPrediction> shadowPredictions = runSalahShadowComparison(sample);
+        long shadowLogNow = android.os.SystemClock.elapsedRealtime();
+        if (!shadowPredictions.isEmpty() && shadowLogNow - lastSalahShadowLogElapsedMs >= 1_000L) {
+            lastSalahShadowLogElapsedMs = shadowLogNow;
+            StringBuilder summary = new StringBuilder("SHADOW_ONLY");
+            for (SalahShadowPrediction prediction : shadowPredictions) {
+                summary.append(' ').append(prediction.getExperimentId()).append('=')
+                        .append(prediction.getPosture().name()).append(':')
+                        .append(String.format(Locale.US, "%.2f", prediction.getConfidence()));
+            }
+            Log.d(TAG, summary.toString());
         }
         lastSalahWindowElapsedMs = android.os.SystemClock.elapsedRealtime();
         AutomaticSalahRecognition.Result recognition = automaticSalahRecognition.process(sample,
@@ -2179,6 +2199,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
                 currentSalahConfidence = 0f;
                 automaticSalahRecognition.reset();
                 salahDetectionEngine.reset();
+                if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
             }
             return;
         }
@@ -2256,6 +2277,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             salahSuppressedByVehicle = true;
             automaticSalahRecognition.reset();
             salahDetectionEngine.reset();
+            if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
             if (isPrayerActive) disablePrayerDnd();
             isPrayerActive = false;
             currentSalahPosture = null;
@@ -2268,6 +2290,23 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
         if (lastSalahWindowElapsedMs - lastSalahStreamLogMs >= 30_000L) {
             lastSalahStreamLogMs = lastSalahWindowElapsedMs;
             writeSalahLogEvent("VEHICLE SUPPRESSED: " + reason + "; fresh sensor input; no prayer inference/effects");
+        }
+    }
+
+    /** Shadow failures are isolated so candidate inference can never interrupt the active detector. */
+    private List<SalahShadowPrediction> runSalahShadowComparison(SalahDataSample sample) {
+        if (salahShadowComparisonEngine == null) return java.util.Collections.emptyList();
+        try {
+            return salahShadowComparisonEngine.addSampleAndClassify(sample);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Salah shadow comparison stopped; active detector is unchanged", error);
+            try {
+                salahShadowComparisonEngine.close();
+            } catch (RuntimeException closeError) {
+                Log.w(TAG, "Failed to close Salah shadow models", closeError);
+            }
+            salahShadowComparisonEngine = null;
+            return java.util.Collections.emptyList();
         }
     }
 
@@ -2417,6 +2456,7 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             if (salahSequenceValidator != null) salahSequenceValidator.reset();
             if (automaticSalahRecognition != null) automaticSalahRecognition.reset();
             if (salahDetectionEngine != null) salahDetectionEngine.reset();
+            if (salahShadowComparisonEngine != null) salahShadowComparisonEngine.reset();
         }
         Log.i(TAG, "🕌 Salah detection " + (this.salahDetectionEnabled ? "enabled" : "disabled"));
     }
