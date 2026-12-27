@@ -42,12 +42,31 @@ class HomeWindowLayoutTest {
             assertFalse(dashboard.sideBySide)
             assertEquals(2, dashboard.prayerColumns)
         }
-        for (window in listOf(768f, 820f, 1024f, 1366f, 1600f)) {
+        for (window in listOf(768f, 820f, 1024f)) {
             val dashboard = dashboardLayout(window - railWidth, 1f)
             assertTrue(dashboard.sideBySide)
             assertEquals(2, dashboard.prayerColumns)
             assertEquals(dashboard.artworkHeight + 58f, dashboard.prayerRowHeight * 3, 1f)
         }
+    }
+
+    @Test fun wideDashboardFitsThreePrayersAndReflectionBesideArtwork() {
+        for (width in listOf(1120f, 1290f, 1524f, 2400f)) {
+            val layout = dashboardLayout(width, 1f)
+            assertTrue(layout.sideBySide)
+            assertEquals(3, layout.prayerColumns)
+            assertTrue(layout.gutter <= 28f)
+            assertEquals(layout.artworkHeight + 16f + 58f, layout.prayerRowHeight * 2 + 8f + 16f + 148f)
+        }
+    }
+
+    @Test fun desktopReadingsUseAvailableWidthAndRespectTypeSize() {
+        val wide = dashboardLayout(1780f, 1f)
+        assertEquals(24f, wide.gutter)
+        assertEquals(3, wide.readingColumns)
+        assertEquals(2, dashboardLayout(1780f, 1.5f).readingColumns)
+        assertEquals(2, dashboardLayout(1200f, 1f).readingColumns)
+        assertEquals(1, dashboardLayout(600f, 1f).readingColumns)
     }
 
     @Test fun dashboardReservesRoomForLargerTypeBeforeAddingColumns() {
@@ -63,9 +82,20 @@ class HomeWindowLayoutTest {
                 val content = width - layout.gutter * 2
                 val schedule = if (layout.sideBySide) (content - 16f) / 2 else content
                 assertTrue(layout.prayerRowHeight >= 96f * scale)
+                if (layout.prayerColumns == 3) assertTrue((schedule - 24f) / 3 >= 168f * scale)
                 if (layout.prayerColumns == 2) assertTrue((schedule - 12f) / 2 >= 156f * scale)
             }
         }
+    }
+
+    @Test fun splitReadersAndSettingsRequireEnoughWidthForText() {
+        assertFalse(hasRoomForReaderPanes(959f, 1f))
+        assertTrue(hasRoomForReaderPanes(960f, 1f))
+        assertFalse(hasRoomForSettingsColumns(1099f, 1f))
+        assertTrue(hasRoomForSettingsColumns(1100f, 1f))
+        assertFalse(hasRoomForReaderPanes(1376f, 1.5f))
+        assertFalse(hasRoomForSettingsColumns(1376f, 1.5f))
+        assertTrue(hasRoomForSettingsColumns(1800f, 1.5f))
     }
 
     @Test fun greetingMatchesAndroidSignedInAndSignedOutPresentation() {

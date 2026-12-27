@@ -76,6 +76,11 @@ class SharedSearchController internal constructor() {
     var query by mutableStateOf("")
     var voiceActive by mutableStateOf(false)
 
+    // Each native tab hosts a separate navigation stack and recognizer.
+    internal var startCapture: () -> Unit = {}
+    internal var stopCapture: () -> Unit = {}
+    internal var destinations: SharedSearchDestinations? by mutableStateOf(null)
+
     fun open() {
         active = true
     }
@@ -129,9 +134,8 @@ fun rememberSharedSearchController(
         controller.voiceActive = false
     }
 
-    // expose the voice entry points through the controller's tag
-    controller.tag = { startVoice() }
-    controller.stopTag = { stopCapture() }
+    controller.startCapture = { startVoice() }
+    controller.stopCapture = { stopCapture() }
     LaunchedEffect(controller.active) {
         if (!controller.active) {
             recognizer.stop()
@@ -166,19 +170,13 @@ internal class SharedSearchDestinations(
 
 /** Opens search with live voice capture — the FAB and mic behavior. */
 fun SharedSearchController.openVoice() {
-    (tag as? () -> Unit)?.invoke()
+    startCapture()
 }
 
 /** Stops an in-place capture without opening anything. */
 fun SharedSearchController.stopVoice() {
-    (stopTag as? () -> Unit)?.invoke()
+    stopCapture()
 }
-
-internal var SharedSearchController.tag: Any? by mutableStateOf(null)
-
-internal var SharedSearchController.stopTag: Any? by mutableStateOf(null)
-
-internal var SharedSearchController.destinations: SharedSearchDestinations? by mutableStateOf(null)
 
 /**
  * The full-screen SearchView surface: back arrow + input toolbar with the
@@ -195,9 +193,11 @@ fun SharedSearchOverlay(controller: SharedSearchController, onOpenProfile: () ->
     ) {
         Column(
             modifier = Modifier
+                .desktopPageWidth(desktopListWidth)
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = if (LocalNativeDesktopNavigation.current) desktopGutter else 16.dp)
+                .padding(top = if (LocalNativeDesktopNavigation.current) 12.dp else 0.dp),
         ) {
             Row(
                 modifier = Modifier

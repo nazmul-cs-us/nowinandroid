@@ -17,7 +17,6 @@
 package com.starception.submission.shared.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +27,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -111,15 +112,17 @@ fun PrayerSettingsScreen(
     AdaptiveSurface(
         modifier = Modifier.fillMaxSize(),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         ) {
+            val desktop = LocalNativeDesktopNavigation.current
+            val split = desktop && hasRoomForSettingsColumns(maxWidth.value, LocalDensity.current.fontScale)
             Column(
                 modifier = Modifier
-                    .widthIn(max = 760.dp)
+                    .widthIn(max = if (split) desktopListWidth else if (desktop) desktopFormWidth else 760.dp)
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = if (desktop) desktopGutter else 16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
@@ -149,13 +152,7 @@ fun PrayerSettingsScreen(
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .imePadding()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val preferences: @Composable () -> Unit = {
                     SettingsGroupLabel("Prayer & personalization")
 
                     SettingsSection(
@@ -260,6 +257,8 @@ fun PrayerSettingsScreen(
                         )
                     }
 
+                }
+                val services: @Composable () -> Unit = {
                     SettingsGroupLabel("Voice")
 
                     SettingsSection(
@@ -399,6 +398,19 @@ fun PrayerSettingsScreen(
                         )
                     }
 
+                }
+                val sectionSpacing = Arrangement.spacedBy(8.dp)
+                val body = Modifier.weight(1f).imePadding()
+                if (split) {
+                    Row(body.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(desktopPaneGap)) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                            verticalArrangement = sectionSpacing) { preferences() }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                            verticalArrangement = sectionSpacing) { services() }
+                    }
+                } else Column(body.verticalScroll(rememberScrollState()), verticalArrangement = sectionSpacing) {
+                    preferences()
+                    services()
                     Spacer(Modifier.fillMaxWidth().height(32.dp))
                 }
             }

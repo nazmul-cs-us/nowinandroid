@@ -1,11 +1,18 @@
 package com.starception.submission.feature.prayertimes
 
 import com.starception.submission.core.designsystem.theme.homeFeedPalette
+import com.starception.submission.prayer.model.DayPrayerTimes
+import com.starception.submission.prayer.model.PrayerTimeOffsets
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -124,7 +131,7 @@ internal fun homeCoverCopy(
     2 -> HomeCoverCopy(
         "TODAY'S READING",
         readingSurahName.takeIf(String::isNotBlank)?.let { "Read $it" } ?: "Read today's Surah",
-        if (readingSurahNumber > 0) "Surah $readingSurahNumber · today's ayahs" else "Today's Quran passage",
+        if (readingSurahNumber > 0) "Surah $readingSurahNumber" else "",
     )
     3 -> HomeCoverCopy("QIBLA DIRECTION", "Find the Qibla", "Live compass toward Makkah")
     else -> HomeCoverCopy("AI SUGGESTED", "A verified reading", "Quran, Hadith or dua for this moment")
@@ -163,7 +170,9 @@ internal fun HomeCoverArtworkBackdrop(
     isExpanded: Boolean,
     scrollOffsetPx: () -> Int = { 0 },
     coverHeightPx: Int = 0,
+    valleySky: ValleySky? = null,
     skyScene: HomeCoverSkyScene? = null,
+    panorama: HaramPanorama? = null,
 ) {
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
     val scrollPosition = position.value
@@ -174,10 +183,21 @@ internal fun HomeCoverArtworkBackdrop(
         4 -> swipeProgress
         else -> 0f
     }
-    HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
+    val showValley = valleySky != null && !isExpanded
+    if (showValley && valleySky != null) {
+        val visible by remember(coverHeightPx, scrollOffsetPx) {
+            derivedStateOf { coverHeightPx > 0 && scrollOffsetPx() < coverHeightPx }
+        }
+        PrayerValley(valleySky, visible, scrollPosition, coverHeightPx, panorama = panorama)
+    } else {
+        HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
+    }
     // Keep bright skies from erasing the greeting, weather and system icons.
     // Shade only the header region; the photograph's focal area remains untouched.
-    if (!isExpanded) Box(Modifier.fillMaxWidth().height(homeHeaderScrimHeight).background(homeHeaderArtworkScrim()))
+    if (!isExpanded) {
+        val shadeHeight = if (showValley) 148.dp else homeHeaderScrimHeight
+        Box(Modifier.fillMaxWidth().height(shadeHeight).background(homeHeaderArtworkScrim()))
+    }
     Box(Modifier.fillMaxSize().background(
         homeCoverScrim(prayerVisibility, feedBackground, isExpanded)
     ))
@@ -200,6 +220,8 @@ internal fun ImmersiveHomeCover(
     useNightArtwork: Boolean = isDarkTheme,
     nextPrayerName: String,
     nextPrayerCountdown: String,
+    valleyTimes: DayPrayerTimes? = null,
+    valleyOffsets: PrayerTimeOffsets? = null,
     currentPrayerName: String = "",
     readingSurahName: String = "",
     readingSurahNumber: Int = 0,
@@ -207,7 +229,11 @@ internal fun ImmersiveHomeCover(
     onScrollPositionChanged: (Float) -> Unit = {},
     skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     skyScene: HomeCoverSkyScene? = null,
+    panorama: HaramPanorama? = null,
     qiblaCoordinates: Pair<Double, Double>? = null,
+    skyDisc: ValleySky? = null,
+    skyScrollOffset: () -> Int = { 0 },
+    onToggleDayEffect: () -> Unit = {},
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -237,13 +263,27 @@ internal fun ImmersiveHomeCover(
     )
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize()
+        .haramPinch(if (currentCover == 3) panorama else null)
         .onVisibilityChanged(minDurationMs = 100, minFractionVisible = .2f) { coverVisible = it }
         .clickable { onOpen(currentCover) }) {
-        val indicatorBottom = maxHeight * .012f
-        val copyBottom = (maxHeight * .055f).coerceAtLeast(32.dp)
+        val indicatorBottom = maxHeight * .005f
+        val copyBottom = (maxHeight * .048f).coerceAtLeast(23.dp)
+        val info = if (qiblaCoordinates != null) skyInformation.copy(qiblaHeading = liveQiblaHeading) else skyInformation
+        if (valleyOffsets != null && currentCover == 0) {
+            ValleyClock(valleyTimes, valleyOffsets, coverVisible,
+                Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .31f + homeCoverTextDrop)
+                    .height(maxHeight * .18f).graphicsLayer {
+                        alpha = homeCoverCopyOpacity(homeSwipePageOffset(textPosition, 0) * 2)
+                    })
+        }
         HomeCoverSkyEngravings(
-            information = if (qiblaCoordinates != null) skyInformation.copy(qiblaHeading = liveQiblaHeading) else skyInformation,
-            scene = skyScene,
+            panorama = panorama,
+            information = if (valleyOffsets == null) info else info.copy(
+                prayerTeaching = null, prayerTime = null, nextPrayerTime = null,
+                nextPrayerName = null, nextPrayerClock = null, prayerCountdown = null,
+            ),
+            scene = if (valleyOffsets == null) skyScene else null,
+            valleyNight = useNightArtwork.takeIf { valleyOffsets != null },
             coverHeight = maxHeight,
             currentPage = currentCover,
             pageOffset = { page -> homeSwipePageOffset(currentCover + pagerState.currentPageOffsetFraction, page) },
@@ -253,18 +293,43 @@ internal fun ImmersiveHomeCover(
         val captions = (0..4).map { page ->
             val copy = homeCoverCopy(
                 page, currentPrayerName, nextPrayerName, nextPrayerCountdown,
-                readingSurahName, readingSurahNumber,
+                readingSurahName.ifBlank { skyInformation.readingSurahName.orEmpty() }, readingSurahNumber,
             )
-            HomeSwipeCaption(copy.eyebrow, copy.title, copy.detail)
+            if (page == 0 && valleyOffsets != null) {
+                HomeSwipeCaption(copy.eyebrow, copy.title, if (maxHeight >= 420.dp) info.prayerTeaching.orEmpty() else "")
+            } else HomeSwipeCaption(copy.eyebrow, copy.title, copy.detail)
         }
         HomeSwipeCaptions(captions, currentCover,
             pageOffset = { page -> homeSwipePageOffset(textPosition, page) },
-            eyebrowStyle = HomeTypography.eyebrow, titleStyle = HomeTypography.hero, detailStyle = HomeTypography.body,
+            eyebrowStyle = HomeTypography.eyebrow.copy(letterSpacing = 1.5.sp),
+            titleStyle = HomeTypography.hero.copy(fontSize = 24.sp, lineHeight = 29.sp),
+            detailStyle = HomeTypography.body,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .offset(y = homeCoverTextDrop)
                 .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
+        val discX = maxWidth * ((skyDisc?.x ?: .5f) - .5f)
+        val discY = skyDisc?.let { maxHeight * it.y }
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize()) {
+                if (discY != null) {
+                    // The sky stays fixed behind the scrollable cover. Keep the gesture
+                    // inside the pager so drags starting on the disc still change pages.
+                    Box(
+                        Modifier.align(Alignment.TopCenter)
+                            .absoluteOffset {
+                                IntOffset(discX.roundToPx(), discY.roundToPx() - 24.dp.roundToPx() + skyScrollOffset())
+                            }
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = { onOpen(currentCover) },
+                                onDoubleClick = onToggleDayEffect,
+                            ),
+                    )
+                }
+            }
         }
+        if (currentCover == 3 && panorama != null) HaramDragArea(panorama)
         HomeCoverPageMarks(
             pagerState,
             useNightArtwork,
@@ -315,7 +380,7 @@ private fun HomeCoverPageMarks(
                     .semantics { contentDescription = "Show insight ${index + 1} of 5" },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width = (3f + 9f * emphasis).dp, height = 4.dp)
+                Box(Modifier.offset(y = homeCoverTextDrop).size(width = (3f + 9f * emphasis).dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(indicatorInk.copy(alpha = .48f + .52f * emphasis)))
             }

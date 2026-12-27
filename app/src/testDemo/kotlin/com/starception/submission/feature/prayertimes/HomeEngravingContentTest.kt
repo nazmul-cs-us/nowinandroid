@@ -56,6 +56,12 @@ class HomeEngravingContentTest {
             HomeCoverSkyInformation(readingSurahName = "An-Nas").detailFor(2))
     }
 
+    @Test fun readingUsesSurahMetadataWhenNoVerseOrProgressIsAvailable() {
+        val reading = HomeCoverSkyInformation(readingSurahName = "Al-Kahf",
+            surahArabicName = "ٱلْكَهْف", revelationType = "Meccan")
+        assertEquals(HomeCoverSkyDetail("ٱلْكَهْف", "Meccan"), reading.detailFor(2))
+    }
+
     @Test fun corruptReadingPositionsAreNotPresentedAsRealProgress() {
         assertNull(HomeCoverSkyInformation(readingSurahName = "Al-Falaq", readingResumeAyah = 20,
             readingFurthestAyah = 20, readingTotalAyahs = 5).detailFor(2))

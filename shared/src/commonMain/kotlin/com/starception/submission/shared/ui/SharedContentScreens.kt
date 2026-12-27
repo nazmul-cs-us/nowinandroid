@@ -22,6 +22,7 @@ import com.starception.submission.feature.quran.PublishedTafsirPicker
 import com.starception.submission.feature.quran.PublishedTafsirs
 
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -749,6 +750,8 @@ internal fun QuranDetailScreen(
         showReadingSettings = true
     }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val desktopReader = LocalNativeDesktopNavigation.current && hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)
+    val readerWidth = minOf(maxWidth, 720.dp)
     val headerCollapseOffset = remember { mutableFloatStateOf(0f) }
     // The ayah list drives the floating surah name and the play FAB's
     // hide-on-scroll behavior, matching Android's scrollState.
@@ -756,7 +759,7 @@ internal fun QuranDetailScreen(
     var inlineHeaderHeight by remember(number, inlineBook) { mutableIntStateOf(0) }
     val inlineBismillah = number != 1 && number != 9 && (ayahState as? QuranAyahState.Loaded)
         ?.verses?.firstOrNull()?.arabicText?.let(::hasLeadingBismillah) == true
-    val firstInlineAyahIndex = 1 + if (inlineBismillah) 1 else 0
+    val firstInlineAyahIndex = (if (desktopReader) 0 else 1) + if (inlineBismillah) 1 else 0
 
     // Android's pinned play FAB and the info card share one toggle; both the
     // pinned FAB and the toolbar's play action route through it.
@@ -774,141 +777,91 @@ internal fun QuranDetailScreen(
     } else {
         0f
     }
-    val artworkBottomPx = headerAboveArtworkPx + with(density) { (maxWidth * 2f / 3f).toPx() }
-    val tafsirScrollInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+    val artworkBottomPx = headerAboveArtworkPx + with(density) { (readerWidth * 2f / 3f).toPx() }
+    val tafsirScrollInset = if (desktopReader) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
     val ayahFling = com.starception.submission.feature.quran.rememberAyahFlingBehavior(
         ayahListState, firstInlineAyahIndex, inlineHeaderHeight, tafsirScrollInset)
     val ayahScrollGuide = com.starception.submission.feature.quran.rememberAyahScrollGuide(
         ayahListState, "$number:$inlineBook", showInlineTafsir, tafsirNarration,
         firstInlineAyahIndex, inlineHeaderHeight, tafsirScrollInset,
-        beforeFollow = { headerCollapseOffset.floatValue = -artworkBottomPx })
-    LaunchedEffect(showInlineTafsir, inlineTafsirTarget) {
+        beforeFollow = { if (!desktopReader) headerCollapseOffset.floatValue = -artworkBottomPx })
+    LaunchedEffect(showInlineTafsir, inlineTafsirTarget, desktopReader, ayahState is QuranAyahState.Loaded) {
         if (showInlineTafsir && ayahState is QuranAyahState.Loaded) {
-            headerCollapseOffset.floatValue = -artworkBottomPx
+            if (!desktopReader) headerCollapseOffset.floatValue = -artworkBottomPx
             androidx.compose.runtime.withFrameNanos { }
             ayahListState.scrollToItem(firstInlineAyahIndex + (inlineTafsirTarget - 1).coerceAtLeast(0))
         }
     }
 
-    ImmersiveDetailScaffold(
-        onBack = onBack,
-        collapsibleHeader = true,
-        headerCollapseOffset = headerCollapseOffset,
-        contentHorizontalPadding = 0.dp,
-        contentTopPadding = 0.dp,
-        // Android's AlbumPlayerTopBar: the toolbar stays on screen after the
-        // header collapses, its background fading in with the collapse so the
-        // floating surah name and the back button always keep a home. In
-        // mushaf mode the minibar's header toolbar already covers this.
-        pinnedTopBar = if (!mushafMode) {
-            {
+    val readerHeader: @Composable () -> Unit = {
+        Column {
+            if (mushafMode) {
+                SurahMushafMiniBar(
+                    surah = surah,
+                    currentPage = mushafCurrentPage,
+                    totalPages = mushafTotalPages,
+                    onPrevious = {
+                        if (mushafCurrentPage > 1) {
+                            requestedMushafPage = mushafCurrentPage - 1
+                        } else if (number > 1) {
+                            onOpenSurah(number - 1)
+                        }
+                    },
+                    onNext = {
+                        if (mushafCurrentPage < mushafTotalPages) {
+                            requestedMushafPage = mushafCurrentPage + 1
+                        } else if (number < 114) {
+                            onOpenSurah(number + 1)
+                        }
+                    },
+                )
+            }
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(3f / 2f)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+            ) {
+                com.starception.submission.shared.quran.SurahArtworkHeader(
+                    surahNumber = number,
+                    contentDescription = "Symbolic artwork for Surah ${surah.nameEnglish}",
+                    modifier = if (desktopReader) Modifier.fillMaxSize() else Modifier.fillMaxSize().detailCollapseParallax(headerCollapseOffset),
+                )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .matchParentSize()
                         .background(
-                            MaterialTheme.colorScheme.surface.copy(
-                                alpha = (-headerCollapseOffset.floatValue / artworkBottomPx)
-                                    .coerceIn(0f, 1f),
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.30f),
+                                0.4f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.08f),
                             ),
                         ),
-                ) {
-                    DetailToolbar(
-                        onBack = onBack,
-                        inlineActions = listOf(
-                            translationChipAction,
-                            tafsirAction,
-                            reciterAction,
-                            bookmarkAction,
-                        ),
-                        sheetActions = listOf(
-                            playAudioAction,
-                            readingSettingsAction,
-                        ),
-                        contentColor = if (
-                            -headerCollapseOffset.floatValue > artworkBottomPx / 2f
-                        ) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            androidx.compose.ui.graphics.Color.White
-                        },
-                        toolbarTitle = "Surah ${surah.number} · ${surah.nameEnglish}",
-                    )
-                }
-            }
-        } else {
-            null
-        },
-        header = {
-            Column {
-                if (mushafMode) {
-                    SurahMushafMiniBar(
-                        surah = surah,
-                        currentPage = mushafCurrentPage,
-                        totalPages = mushafTotalPages,
-                        onPrevious = {
-                            if (mushafCurrentPage > 1) {
-                                requestedMushafPage = mushafCurrentPage - 1
-                            } else if (number > 1) {
-                                onOpenSurah(number - 1)
-                            }
-                        },
-                        onNext = {
-                            if (mushafCurrentPage < mushafTotalPages) {
-                                requestedMushafPage = mushafCurrentPage + 1
-                            } else if (number < 114) {
-                                onOpenSurah(number + 1)
-                            }
-                        },
-                    )
-                }
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(3f / 2f)
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
-                ) {
-                    com.starception.submission.shared.quran.SurahArtworkHeader(
-                        surahNumber = number,
-                        contentDescription = "Symbolic artwork for Surah ${surah.nameEnglish}",
-                        modifier = Modifier.fillMaxSize().detailCollapseParallax(headerCollapseOffset),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.30f),
-                                    0.4f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = 0.08f),
-                                ),
+                )
+                if (mushafMode && !desktopReader) {
+                    Column {
+                        DetailToolbar(
+                            onBack = onBack,
+                            inlineActions = listOf(
+                                translationChipAction,
+                                tafsirAction,
+                                reciterAction,
+                                bookmarkAction,
                             ),
-                    )
-                    if (mushafMode) {
-                        Column {
-                            DetailToolbar(
-                                onBack = onBack,
-                                inlineActions = listOf(
-                                    translationChipAction,
-                                    tafsirAction,
-                                    reciterAction,
-                                    bookmarkAction,
-                                ),
-                                sheetActions = listOf(
-                                    playAudioAction,
-                                    readingSettingsAction,
-                                ),
-                                contentColor = androidx.compose.ui.graphics.Color.White,
-                                toolbarTitle = "Surah ${surah.number} · ${surah.nameEnglish}",
-                                includeStatusBarInset = false,
-                            )
-                        }
+                            sheetActions = listOf(
+                                playAudioAction,
+                                readingSettingsAction,
+                            ),
+                            contentColor = androidx.compose.ui.graphics.Color.White,
+                            toolbarTitle = "Surah ${surah.number} · ${surah.nameEnglish}",
+                            includeStatusBarInset = false,
+                        )
                     }
                 }
             }
-        },
-    ) {
-        // The Arabic font picker — Android's FontSelectionDialog as a sheet:
-        // one row per font, the active one checked, tap to apply.
+        }
+    }
+    val readerContent: @Composable ColumnScope.() -> Unit = {
         // Surah-to-surah swipe, matching Android's SurahSwipeContainer. In
         // mushaf mode the pager owns horizontal gestures, so the detector
         // only runs in the ayah-list mode.
@@ -1193,6 +1146,9 @@ internal fun QuranDetailScreen(
                             }
                         }
                     }
+                    val albumInfo: @Composable () -> Unit = {
+                        SurahAlbumInfoCard(surah, displayVerses.size, state.nameTranslation, selectedArabicFont)
+                    }
                     if (mushafMode) {
                         MushafPagerView(
                             verses = displayVerses,
@@ -1203,14 +1159,7 @@ internal fun QuranDetailScreen(
                             textAlignment = textAlignment,
                             showBismillah = showBismillah,
                             tajweedAnnotations = if (tajweedEnabled) tajweedAnnotations else null,
-                            openingContent = {
-                                SurahAlbumInfoCard(
-                                    surah = surah,
-                                    ayahCount = displayVerses.size,
-                                    nameTranslation = state.nameTranslation,
-                                    arabicFont = selectedArabicFont,
-                                )
-                            },
+                            openingContent = if (desktopReader) null else albumInfo,
                             requestedPage = requestedMushafPage,
                             onPageChanged = { current, total ->
                                 mushafCurrentPage = current
@@ -1230,14 +1179,7 @@ internal fun QuranDetailScreen(
                             // Android's AlbumInfoCard: the surah panel between
                             // the artwork and the verses — name translation
                             // quote, then the info chips row.
-                            item(key = "surah_info_panel") {
-                                SurahAlbumInfoCard(
-                                    surah = surah,
-                                    ayahCount = displayVerses.size,
-                                    nameTranslation = state.nameTranslation,
-                                    arabicFont = selectedArabicFont,
-                                )
-                            }
+                            if (!desktopReader) item(key = "surah_info_panel") { albumInfo() }
                             if (showBismillah) {
                                 item(key = "bismillah") {
                                     Text(
@@ -1329,6 +1271,106 @@ internal fun QuranDetailScreen(
             }
         }
     }
+    if (desktopReader) {
+        Column(
+            Modifier.align(Alignment.TopCenter).widthIn(max = desktopReaderWidth).fillMaxSize()
+                .safeDrawingPadding().padding(horizontal = 24.dp),
+        ) {
+            DetailToolbar(
+                onBack = onBack,
+                inlineActions = listOf(translationChipAction, tafsirAction, reciterAction, bookmarkAction),
+                sheetActions = listOf(playAudioAction, readingSettingsAction),
+                toolbarTitle = "Surah ${surah.number} · ${surah.nameEnglish}",
+                includeStatusBarInset = false,
+            )
+            Row(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(desktopPaneGap)) {
+                Column(
+                    Modifier.fillMaxWidth(.33f).verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp).testTag("desktop-surah-panel"),
+                ) {
+                    Column(Modifier.clip(RoundedCornerShape(20.dp))) {
+                        readerHeader()
+                        val loaded = ayahState as? QuranAyahState.Loaded
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Surah $number · ${surah.revelationType}" +
+                                (loaded?.let { " · ${it.verses.size} ayahs" } ?: ""),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(surah.nameEnglish, style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Text(surah.nameArabic, fontFamily = QuranArabicFonts.fontFamily(selectedArabicFont),
+                                style = MaterialTheme.typography.headlineSmall)
+                            loaded?.nameTranslation?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = toggleSurahPlay, enabled = !audioLoading,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(playAudioAction.label)
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().testTag("desktop-surah-verses"),
+                    content = readerContent)
+            }
+        }
+    } else {
+        ImmersiveDetailScaffold(
+            onBack = onBack,
+            collapsibleHeader = true,
+            headerCollapseOffset = headerCollapseOffset,
+            contentHorizontalPadding = 0.dp,
+            contentTopPadding = 0.dp,
+            // Android's AlbumPlayerTopBar: the toolbar stays on screen after the
+            // header collapses, its background fading in with the collapse so the
+            // floating surah name and the back button always keep a home. In
+            // mushaf mode the minibar's header toolbar already covers this.
+            pinnedTopBar = if (!mushafMode) {
+                {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surface.copy(
+                                    alpha = (-headerCollapseOffset.floatValue / artworkBottomPx)
+                                        .coerceIn(0f, 1f),
+                                ),
+                            ),
+                    ) {
+                        DetailToolbar(
+                            onBack = onBack,
+                            inlineActions = listOf(
+                                translationChipAction,
+                                tafsirAction,
+                                reciterAction,
+                                bookmarkAction,
+                            ),
+                            sheetActions = listOf(
+                                playAudioAction,
+                                readingSettingsAction,
+                            ),
+                            contentColor = if (
+                                -headerCollapseOffset.floatValue > artworkBottomPx / 2f
+                            ) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                androidx.compose.ui.graphics.Color.White
+                            },
+                            toolbarTitle = "Surah ${surah.number} · ${surah.nameEnglish}",
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            header = readerHeader,
+            content = readerContent,
+        )
+    }
 
     if (showInlineTafsir) com.starception.submission.feature.quran.AyahScrollHint(
         ayahScrollGuide, tafsirNarration != null,
@@ -1360,12 +1402,12 @@ internal fun QuranDetailScreen(
         }
     }
     AnimatedVisibility(
-        visible = showFabVisible && !showAudioPlayer,
+        visible = !desktopReader && showFabVisible && !showAudioPlayer,
         enter = scaleIn(tween(300, easing = FastOutSlowInEasing)) + fadeIn(tween(300)),
         exit = scaleOut(tween(300, easing = FastOutSlowInEasing)) + fadeOut(tween(300)),
         modifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(end = 12.dp)
+            .padding(end = (maxWidth - readerWidth) / 2 + 12.dp)
             .offset {
                 // Match Android's artwork-edge overlap: one quarter above, three quarters below.
                 // Read collapse in placement so scrolling moves the FAB without recomposing the reader.
@@ -3466,7 +3508,8 @@ private fun HadithReaderLayout(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.desktopPageWidth(desktopReaderWidth).fillMaxSize().safeDrawingPadding()
+            .padding(horizontal = if (LocalNativeDesktopNavigation.current) desktopGutter else 0.dp)) {
             DetailToolbar(
                 onBack = onBack,
                 inlineActions = inlineActions,
@@ -3498,126 +3541,137 @@ private fun HadithDetailPage(
     val canListen = hadith.english.isNotBlank()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compactArtwork = maxWidth >= 600.dp || maxHeight < maxWidth
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 32.dp),
-        ) {
-            item {
-                Column {
-                    Box(Modifier.fillMaxWidth()) {
-                        NewsHeaderArtwork(
-                            resourceName = "masjid_al_nawabi",
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(bottom = if (canListen) 28.dp else 0.dp)
-                                .then(if (compactArtwork) Modifier.height(200.dp) else Modifier.aspectRatio(4f / 3f))
-                                .detailAlbumParallax(listState),
-                        )
-                        if (canListen) {
-                            FloatingActionButton(
-                                onClick = onListen,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ) {
-                                Icon(
-                                    imageVector = if (listening) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (listening) "Stop narration" else "Listen",
+        val split = LocalNativeDesktopNavigation.current &&
+            hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)
+        val album: @Composable () -> Unit = {
+            Column {
+                Box(Modifier.fillMaxWidth()) {
+                    NewsHeaderArtwork(
+                        resourceName = "masjid_al_nawabi",
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(bottom = if (canListen) 28.dp else 0.dp)
+                            .then(if (compactArtwork) Modifier.height(200.dp) else Modifier.aspectRatio(4f / 3f))
+                            .detailAlbumParallax(listState),
+                    )
+                    if (canListen) {
+                        FloatingActionButton(
+                            onClick = onListen,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Icon(
+                                imageVector = if (listening) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (listening) "Stop narration" else "Listen",
+                            )
+                        }
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(
+                        start = 24.dp,
+                        top = if (canListen) 8.dp else 16.dp,
+                        end = 24.dp,
+                        bottom = 4.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = bookTitle ?: collectionTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    ReaderTag(collectionTitle.uppercase())
+                }
+            }
+        }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(desktopPaneGap, Alignment.CenterHorizontally)) {
+            if (split) {
+                Column(Modifier.fillMaxWidth(.33f).verticalScroll(rememberScrollState())
+                    .padding(top = 12.dp, bottom = 24.dp).clip(RoundedCornerShape(16.dp))) {
+                    album()
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.widthIn(max = if (split) desktopReaderWidth else 720.dp).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = if (split) 12.dp else 0.dp, bottom = 32.dp),
+            ) {
+                if (!split) item { album() }
+                if (hadith.arabic.isNotBlank()) {
+                    item {
+                        ReaderSection(
+                            "Arabic (Original)",
+                            MaterialTheme.colorScheme.primary,
+                            collapsible = true,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            showChevron = true,
+                        ) {
+                            Text(
+                                remember(hadith.arabic) { normalizeHadithReaderParagraphs(hadith.arabic) },
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    textDirection = TextDirection.Rtl,
+                                    lineBreak = LineBreak.Paragraph,
+                                ),
+                                fontFamily = QuranArabicFonts.fontFamily(arabicFont),
+                                fontSize = arabicFontSize.sp,
+                                lineHeight = (arabicFontSize * 1.55f).sp,
+                                letterSpacing = 0.sp,
+                                textAlign = readerTextAlignment(textAlignment),
+                            )
+                        }
+                    }
+                }
+                if (hadith.english.isNotBlank()) {
+                    item {
+                        val hasSelectedTranslation = !translatedText.isNullOrBlank() && translatedText != hadith.english
+                        val language = if (hasSelectedTranslation || isTranslating) translationLanguage else "en"
+                        val isRtl = language == "ar" || language == "ur"
+                        val passage = translatedText.takeIf { hasSelectedTranslation } ?: hadith.english
+                        ReaderSection(
+                            title = "Translation (${SharedTranslationService.displayName(language)})",
+                            accent = MaterialTheme.colorScheme.primary,
+                            collapsible = true,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            showChevron = true,
+                        ) {
+                            if (isTranslating) {
+                                Text(
+                                    "Translating…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    remember(passage) { normalizeHadithReaderParagraphs(passage) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        lineHeight = 27.sp,
+                                        textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Content,
+                                    ),
+                                    textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
                                 )
                             }
                         }
                     }
-                    Column(
-                        Modifier.fillMaxWidth().padding(
-                            start = 24.dp,
-                            top = if (canListen) 8.dp else 16.dp,
-                            end = 24.dp,
-                            bottom = 4.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = bookTitle ?: collectionTitle,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        ReaderTag(collectionTitle.uppercase())
-                    }
                 }
-            }
-            if (hadith.arabic.isNotBlank()) {
-                item {
-                    ReaderSection(
-                        "Arabic (Original)",
-                        MaterialTheme.colorScheme.primary,
-                        collapsible = true,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        showChevron = true,
-                    ) {
-                        Text(
-                            remember(hadith.arabic) { normalizeHadithReaderParagraphs(hadith.arabic) },
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                textDirection = TextDirection.Rtl,
-                                lineBreak = LineBreak.Paragraph,
-                            ),
-                            fontFamily = QuranArabicFonts.fontFamily(arabicFont),
-                            fontSize = arabicFontSize.sp,
-                            lineHeight = (arabicFontSize * 1.55f).sp,
-                            letterSpacing = 0.sp,
-                            textAlign = readerTextAlignment(textAlignment),
-                        )
-                    }
-                }
-            }
-            if (hadith.english.isNotBlank()) {
-                item {
-                    val hasSelectedTranslation = !translatedText.isNullOrBlank() && translatedText != hadith.english
-                    val language = if (hasSelectedTranslation || isTranslating) translationLanguage else "en"
-                    val isRtl = language == "ar" || language == "ur"
-                    val passage = translatedText.takeIf { hasSelectedTranslation } ?: hadith.english
-                    ReaderSection(
-                        title = "Translation (${SharedTranslationService.displayName(language)})",
-                        accent = MaterialTheme.colorScheme.primary,
-                        collapsible = true,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        showChevron = true,
-                    ) {
-                        if (isTranslating) {
+                if (hadith.explanation.isNotBlank()) {
+                    item {
+                        ReaderSection(
+                            title = "Explanation",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            collapsible = true,
+                            initiallyExpanded = false,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            showChevron = true,
+                        ) {
                             Text(
-                                "Translating…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Text(
-                                remember(passage) { normalizeHadithReaderParagraphs(passage) },
-                                modifier = Modifier.fillMaxWidth(),
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    lineHeight = 27.sp,
-                                    textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Content,
-                                ),
-                                textAlign = if (isRtl) TextAlign.End else TextAlign.Start,
+                                remember(hadith.explanation) { normalizeHadithReaderParagraphs(hadith.explanation) },
+                                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
                             )
                         }
-                    }
-                }
-            }
-            if (hadith.explanation.isNotBlank()) {
-                item {
-                    ReaderSection(
-                        title = "Explanation",
-                        accent = MaterialTheme.colorScheme.tertiary,
-                        collapsible = true,
-                        initiallyExpanded = false,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        showChevron = true,
-                    ) {
-                        Text(
-                            remember(hadith.explanation) { normalizeHadithReaderParagraphs(hadith.explanation) },
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 27.sp),
-                        )
                     }
                 }
             }
@@ -5751,7 +5805,7 @@ private fun TopicPageScaffold(
                 val expanded = maxWidth >= EXPANDED_WIDTH
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 900.dp)
+                        .widthIn(max = if (LocalNativeDesktopNavigation.current) desktopListWidth else 900.dp)
                         .fillMaxSize()
                         .align(Alignment.TopCenter)
                         .safeDrawingPadding(),
@@ -6229,14 +6283,21 @@ internal fun SharedDetailScaffold(
 ) {
     AdaptiveSurface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val desktop = LocalNativeDesktopNavigation.current
+            val pageWidth = when {
+                !desktop -> maxContentWidth
+                maxContentWidth >= 900.dp -> desktopListWidth
+                else -> desktopFormWidth
+            }
             Column(
                 modifier = Modifier
-                    .widthIn(max = maxContentWidth)
+                    .widthIn(max = pageWidth)
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
                     .imePadding()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = if (desktop) desktopGutter else 16.dp)
+                    .padding(top = if (desktop) 12.dp else 0.dp),
             ) {
                 ScreenHeader(title, onBack)
                 Spacer(Modifier.height(12.dp))
@@ -6277,7 +6338,7 @@ private fun TopLevelScaffold(
                 val desktop = LocalNativeDesktopNavigation.current
                 val useSideRail = LocalShowBottomNavigation.current &&
                     maxWidth >= 600.dp && maxHeight >= 600.dp && maxWidth > maxHeight
-                val gutter = if (desktop && maxWidth >= 720.dp) 24.dp else 16.dp
+                val gutter = if (desktop) dashboardLayout(maxWidth.value, LocalDensity.current.fontScale).gutter.dp else 16.dp
                 val start = if (useSideRail) 80.dp else gutter
                 val contentWidth = (maxWidth - start - gutter) / LocalDensity.current.fontScale.coerceAtLeast(1f)
                 val expanded = if (desktop) contentWidth >= 680.dp else maxWidth >= EXPANDED_WIDTH
@@ -6296,12 +6357,12 @@ private fun TopLevelScaffold(
                         // Match the home column's breathing room above the header so
                         // the pulled sync strip holds the search bar at the same
                         // clearance on every tab page.
-                        .padding(top = 8.dp),
+                        .padding(top = if (desktop) 12.dp else 8.dp),
                 ) {
-                    // The SAME top bar as the home screen on every page — Android's
-                    // AppTopSearchBar: avatar + search pill with voice + settings.
+                    // Keep the page title and actions aligned with the home header.
                     if (searchController != null) {
                         SharedUnifiedHeaderRow(
+                            title = title,
                             searchController = searchController,
                             onOpenSettings = onOpenSettings,
                             onOpenProfile = onOpenProfile,
@@ -6315,7 +6376,7 @@ private fun TopLevelScaffold(
                             state = effectiveGridState,
                             modifier = modifier,
                             verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (desktop) 16.dp else 12.dp),
                             contentPadding = PaddingValues(
                                 top = 12.dp,
                                 bottom = if (desktop || useSideRail) 24.dp else 88.dp,
@@ -6454,6 +6515,7 @@ internal fun QuranPlaybackSyncBar(
 @OptIn(ExperimentalAdaptiveApi::class)
 @Composable
 private fun SharedUnifiedHeaderRow(
+    title: String,
     searchController: SharedSearchController,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -6472,7 +6534,14 @@ private fun SharedUnifiedHeaderRow(
             showBackground = false,
             onClick = onOpenProfile,
         )
-        AdaptiveWidget(
+        if (LocalNativeDesktopNavigation.current) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconTapTarget(icon = NiaIcons.Search, contentDescription = "Search",
+                tint = MaterialTheme.colorScheme.onSurface, onClick = searchController::open)
+            IconTapTarget(icon = Icons.Filled.Mic, contentDescription = "Voice search",
+                tint = MaterialTheme.colorScheme.onSurface, onClick = searchController::openVoice)
+        } else AdaptiveWidget(
             material = {
                 Surface(
                     onClick = { searchController.open() },

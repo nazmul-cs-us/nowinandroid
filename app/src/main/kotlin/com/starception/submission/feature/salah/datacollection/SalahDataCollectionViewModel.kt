@@ -77,6 +77,10 @@ data class SalahDataCollectionUiState(
     val isSarmRecording: Boolean = false,
     val sarmSecondsRemaining: Int = 0,
     val selectedSarmEventLabel: SarmEventLabel = SarmEventLabel.ST,
+    val sarmSignal: SarmSignal = SarmSignal(),
+    val sarmClips: List<SarmClip> = emptyList(),
+    val sarmEvaluation: SarmEvaluation? = null,
+    val sarmBusy: Boolean = false,
     val sarmCaptureMessage: String? = null,
     val sessionId: String = "",
     val currentPosture: SalahPosture = SalahPosture.QIYAM,
@@ -326,7 +330,6 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         private const val SARM_COUNTDOWN_SECONDS = 3
         private const val SARM_CAPTURE_SECONDS = 12
         private const val SARM_CAPTURE_TAIL_MS = 500L
-        private const val SARM_MIN_WINDOWS = 120
     }
 
     private val collectionService = SalahDataCollectionService(application)
@@ -400,6 +403,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     val deployedModel: StateFlow<DeployedModelInfo?> = _deployedModel.asStateFlow()
 
     private var countdownJob: Job? = null
+    private val sarmLab by lazy { SarmLab(collectionService.getSarmEventDataDirectory()) }
     private var sarmCaptureJob: Job? = null
     private var guidedJob: Job? = null
     private var refreshJob: Job? = null
@@ -436,13 +440,29 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     fun assetDownloadManager(): AssetDownloadManager = getDownloadManager()
 
     init {
+        if (com.starception.submission.BuildConfig.DEBUG && com.starception.submission.BuildConfig.FLAVOR == "demo") {
+            _uiState.update { it.copy(sarmBusy = true) }
+            viewModelScope.launch(Dispatchers.IO) {
+                val report = runCatching {
+                    getApplication<Application>().assets.open("sarm_preview_report.json").bufferedReader().use {
+                        SarmEvaluation.parse(JSONObject(it.readText()))
+                    }
+                }.getOrNull()
+                val clips = sarmLab.clips()
+                _uiState.update { it.copy(sarmClips = clips, sarmEvaluation = report, sarmBusy = false) }
+            }
+        }
         loadDeployedModelReport()
         loadTwoRakahDuas()
         refreshSyntheticSessions()
         // Set up callbacks
         collectionService.onSampleRecorded = { sample ->
             _uiState.update { state ->
-                state.copy(lastSample = sample)
+                state.copy(
+                    lastSample = sample,
+                    sarmSignal = if (state.isSarmRecording && state.sessionId == sample.sessionId)
+                        state.sarmSignal.add(sample.timestamp) else state.sarmSignal,
+                )
             }
         }
         collectionService.onStatsUpdated = { counts, total ->
@@ -622,7 +642,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     /** Record one bounded SARM event clip into a separate, non-posture-training directory. */
     fun startSarmEventCapture() {
         val initial = _uiState.value
-        if (initial.isRecording || initial.isCountingDown || initial.isSarmCountingDown ||
+        if (initial.sarmBusy || initial.isRecording || initial.isCountingDown || initial.isSarmCountingDown ||
             initial.guidedState !in setOf(GuidedRecordingState.IDLE, GuidedRecordingState.COMPLETED, GuidedRecordingState.CANCELLED)
         ) return
 
@@ -632,7 +652,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
             try {
                 _uiState.update {
                     it.copy(isSarmCountingDown = true, sarmCountdownSeconds = SARM_COUNTDOWN_SECONDS,
-                        sarmCaptureMessage = null, totalSamples = 0, postureCounts = emptyMap(), lastSample = null)
+                        sarmSignal = SarmSignal(), sarmCaptureMessage = null, totalSamples = 0, postureCounts = emptyMap(), lastSample = null)
                 }
                 for (seconds in SARM_COUNTDOWN_SECONDS downTo 1) {
                     _uiState.update { it.copy(sarmCountdownSeconds = seconds) }
@@ -697,25 +717,47 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
         }
     }
 
+    fun reviewSarmClip(clip: SarmClip, status: SarmReview) {
+        val state = _uiState.value
+        if (state.sarmBusy || state.isRecording || state.isSarmCountingDown || clip !in state.sarmClips) return
+        _uiState.update { it.copy(sarmBusy = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = runCatching { sarmLab.review(clip, status) }.isSuccess
+            _uiState.update { current ->
+                current.copy(
+                    sarmBusy = false,
+                    sarmClips = current.sarmClips.map { if (saved && it.name == clip.name) it.copy(review = status) else it },
+                    sarmCaptureMessage = if (saved) null else "Could not save review. Try again.",
+                )
+            }
+        }
+    }
+
     private fun finishSarmEventCapture() {
         val file = collectionService.stopRecording(trimLastMs = 0)
         val sampleCount = collectionService.getSessionStats().second
-        val accepted = file != null && file.length() > 0L && sampleCount >= SARM_MIN_WINDOWS
-        if (!accepted) file?.delete()
         _uiState.update {
-            it.copy(
-                isSarmRecording = false,
-                isRecording = false,
-                currentPosture = SalahPosture.QIYAM,
-                totalSamples = sampleCount,
-                postureCounts = emptyMap(),
-                sarmSecondsRemaining = 0,
-                sarmCaptureMessage = if (accepted) {
-                    "Saved ${file!!.name}. Participant-selected label is pending independent review."
-                } else {
-                    "Capture was too short to make a 12-second window ($sampleCount windows); discarded. Please retake."
-                },
-            )
+            it.copy(isSarmRecording = false, isRecording = false, sarmBusy = true,
+                currentPosture = SalahPosture.QIYAM, totalSamples = sampleCount,
+                postureCounts = emptyMap(), sarmSecondsRemaining = 0,
+                sarmCaptureMessage = "Checking sensor data…")
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { sarmLab.read(requireNotNull(file)) }
+            val clip = result.getOrNull()
+            val message = when {
+                clip != null -> "Saved ${clip.label.title} for review."
+                result.exceptionOrNull() is IllegalArgumentException -> {
+                    val reason = result.exceptionOrNull()?.message
+                    if (file?.delete() == true) "$reason. Discarded. Please retake."
+                    else "Could not validate the recording. Please retake."
+                }
+                else -> "Could not read the sensor data. Please retake."
+            }
+            _uiState.update {
+                it.copy(sarmBusy = false, sarmCaptureMessage = message,
+                    sarmClips = if (clip == null) it.sarmClips else listOf(clip) + it.sarmClips)
+            }
         }
     }
 
@@ -841,6 +883,7 @@ class SalahDataCollectionViewModel(application: Application) : AndroidViewModel(
     }
 
     fun startGuidedRecording() {
+        if (_uiState.value.isRecording || _uiState.value.isSarmCountingDown) return
         // A fast double tap used to cancel the first coroutine and immediately
         // launch the whole welcome/countdown flow again. Only IDLE may start a
         // new guided session; completion/cancellation must be dismissed first.

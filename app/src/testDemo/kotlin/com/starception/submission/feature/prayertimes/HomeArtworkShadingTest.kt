@@ -4,7 +4,6 @@ import android.app.Application
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -21,8 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -93,11 +90,8 @@ class HomeArtworkShadingTest {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Box(Modifier.width(390.dp).height(820.dp)) {
                     if (showRawArtwork.value) {
-                        Image(
-                            painter = com.starception.submission.core.images.currentHomeArtworkPainter(0, false),
-                            contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.12f; scaleY = 1.12f },
-                        )
+                        // Match the production crop exactly so only the shading differs.
+                        HomeCoverArtworkImages(lowerPage = 0, swipeProgress = 0f, useNightArtwork = false)
                     } else {
                     val position = remember { mutableFloatStateOf(0f) }
                     HomeCoverArtworkBackdrop(position, useNightArtwork = false, isDarkTheme = true, isExpanded = false)

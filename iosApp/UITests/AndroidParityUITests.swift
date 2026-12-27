@@ -127,6 +127,12 @@ final class AndroidParityUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         let guide = app.buttons["appGuideNext"]
         if guide.waitForExistence(timeout: 2) { guide.tap() }
+        XCTAssertLessThan(artwork.frame.minX - rail.frame.maxX, 64)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Make time for ")).firstMatch.exists)
+        let dashboard = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        dashboard.name = "Desktop home"
+        dashboard.lifetime = .keepAlways
+        add(dashboard)
         artwork.swipeLeft()
         XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
     }
@@ -151,6 +157,10 @@ final class AndroidParityUITests: XCTestCase {
             expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: button)
             waitForExpectations(timeout: 10)
             XCTAssertEqual(home.frame.midX, leadingX, accuracy: 2)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Desktop tab \(tab)"
+            image.lifetime = .keepAlways
+            add(image)
             XCTAssertFalse(app.tabBars.firstMatch.isHittable)
             XCTAssertEqual(app.buttons.matching(identifier: "nowNudgeVoiceButton").count, tab == 7 ? 0 : 1)
         }
@@ -333,6 +343,92 @@ final class AndroidParityUITests: XCTestCase {
         expectation(for: hidden, evaluatedWith: nil)
         waitForExpectations(timeout: 10)
     }
+    func testDesktopSearchAndSettings() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--start-home", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
+        app.launch()
+        let window = app.windows.firstMatch.frame
+        guard window.width >= 1100 else { throw XCTSkip("Use a wide iPad simulator.") }
+        let guide = app.buttons["appGuideNext"]
+        if guide.waitForExistence(timeout: 4) { guide.tap() }
+        let search = app.buttons["desktopToolbarSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        search.tap()
+        let close = app.buttons["Close search"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let overlay = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        overlay.name = "Desktop search"
+        overlay.lifetime = .keepAlways
+        add(overlay)
+        close.tap()
+        let settings = app.buttons["desktopToolbarSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 15))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Desktop settings"
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    func testDesktopReadingPages() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for destination in ["fortress", "dua", "bukhari"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--start-\(destination)=1", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
+            app.launch()
+            let window = app.windows.firstMatch.frame
+            guard window.width >= 1100 else { throw XCTSkip("Use a wide iPad simulator.") }
+            let back = app.buttons["Back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertLessThan(back.frame.minX, window.minX + 100)
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "Desktop \(destination)"
+            image.lifetime = .keepAlways
+            add(image)
+            app.terminate()
+        }
+    }
+
+    func testDesktopSurahReader() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["--start-surah=27", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
+        app.launch()
+        let window = app.windows.firstMatch.frame
+        guard window.width >= 900 else { throw XCTSkip("Use a wide iPad simulator for the Mac reader.") }
+        let guide = app.buttons["appGuideNext"]
+        if guide.waitForExistence(timeout: 4) { guide.tap() }
+        // Native tab restoration may return to Home after a cold launch.
+        if app.descendants(matching: .any)["desktop-home"].firstMatch.exists {
+            let link = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Surah ")).firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 15))
+            link.tap()
+        }
+        let chapter = app.descendants(matching: .any)["desktop-surah-panel"].firstMatch
+        let verses = app.descendants(matching: .any)["desktop-surah-verses"].firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 20) && verses.exists, app.debugDescription)
+        XCTAssertLessThan(chapter.frame.maxX, verses.frame.minX)
+        XCTAssertGreaterThan(verses.frame.height, window.height * 0.75)
+        XCTAssertTrue(app.buttons["Play surah audio"].exists)
+        let reciter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Change reciter, selected:")).firstMatch
+        XCTAssertTrue(reciter.exists)
+        XCTAssertGreaterThan(reciter.frame.width, 180)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Desktop Surah"
+        image.lifetime = .keepAlways
+        add(image)
+        reciter.tap()
+        XCTAssertTrue(app.staticTexts["Choose reciter"].waitForExistence(timeout: 10))
+    }
+
     func testSurahReciterPickerHasScrollableFiltersAndSearch() {
         continueAfterFailure = false
         let app = XCUIApplication()

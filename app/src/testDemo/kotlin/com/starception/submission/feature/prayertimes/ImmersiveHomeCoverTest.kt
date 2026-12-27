@@ -74,7 +74,7 @@ class ImmersiveHomeCoverTest {
         assertEquals("Next · Dhuhr in 2h 10m", copy(0).detail)
         assertEquals("Hadith for Fajr", copy(1).title)
         assertEquals("Read Al-Kahf", copy(2).title)
-        assertEquals("Surah 18 · today's ayahs", copy(2).detail)
+        assertEquals("Surah 18", copy(2).detail)
         assertEquals("Live compass toward Makkah", copy(3).detail)
         assertEquals("AI SUGGESTED", copy(4).eyebrow)
         assertEquals("Quran, Hadith or dua for this moment", copy(4).detail)
@@ -269,7 +269,7 @@ class ImmersiveHomeCoverTest {
         val fixture = listOf(
             Triple("PRAYER NOW", "Next · Asr in 1h 41m", "Asr · 3:12 PM"),
             Triple("TODAY'S SALAH", "Read a narration for this prayer", "Prayer is light."),
-            Triple("TODAY'S READING", "Surah 18 · today's ayahs", "Resume at ayah 3"),
+            Triple("TODAY'S READING", "Surah 18", "Resume at ayah 3"),
             Triple("QIBLA DIRECTION", "Live compass toward Makkah", "Face west"),
             Triple("AI SUGGESTED", "Quran, Hadith or dua for this moment", "Mercy and forgiveness"),
         )

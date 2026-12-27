@@ -79,6 +79,10 @@ fun homeReflectionBodyHeight(position: Float, heights: Map<Int, Int>, pageCount:
     return from + (to - from) * eased
 }
 
+// Shift the clock, engravings, captions and dots together. Preserve caption
+// measured bounds stable for artwork clearance and the full page tap targets.
+val homeCoverTextDrop = 8.dp
+
 data class HomeSwipeCaption(val eyebrow: String, val title: String, val detail: String)
 
 /** Measure each row against every page so a wrapped title cannot move the other baselines. */
@@ -97,7 +101,7 @@ fun HomeSwipeCaptions(
     fun layer(page: Int) = Modifier.graphicsLayer { alpha = homeSwipeTextOpacity(pageOffset(page)) }
         .then(if (page != currentPage) Modifier.clearAndSetSemantics { } else Modifier)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             captions.forEachIndexed { page, caption ->
                 Text(caption.eyebrow, modifier = layer(page), color = secondaryInk, style = eyebrowStyle,

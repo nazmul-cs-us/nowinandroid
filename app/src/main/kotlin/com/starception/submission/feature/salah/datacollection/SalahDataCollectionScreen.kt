@@ -304,6 +304,11 @@ fun SalahDataCollectionScreen(
                              com.starception.submission.BuildConfig.FLAVOR == "demo"
                          ) item("sarm-event-capture") {
                              SarmEventCaptureCard(
+                                 clips = uiState.sarmClips,
+                                 signal = uiState.sarmSignal,
+                                 report = uiState.sarmEvaluation,
+                                 busy = uiState.sarmBusy || (captureActive && !uiState.isSarmRecording && !uiState.isSarmCountingDown),
+                                 onReview = viewModel::reviewSarmClip,
                                  selectedLabel = uiState.selectedSarmEventLabel,
                                  isCountingDown = uiState.isSarmCountingDown,
                                  countdownSeconds = uiState.sarmCountdownSeconds,

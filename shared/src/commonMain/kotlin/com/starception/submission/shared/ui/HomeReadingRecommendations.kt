@@ -70,11 +70,12 @@ internal fun HomeReadingRecommendations(
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
     showModelDownload: Boolean = false,
-    twoColumns: Boolean = false,
+    columns: Int = 1,
     modifier: Modifier = Modifier,
     onReadingExpandedChange: (Boolean) -> Unit = {},
     onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
+    val grid = columns > 1
     var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
     val visibleCards = remember(cards, dismissed) { cards.filterNot { it.target in dismissed } }
     val initialTargets = remember(day, page) { visibleCards.mapTo(mutableSetOf()) { it.target } }
@@ -87,8 +88,8 @@ internal fun HomeReadingRecommendations(
         onReadingExpandedChange(expandedReading != null || previewedReading != null)
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onReadingExpandedChange(false) } }
-    Column(modifier.fillMaxWidth().padding(top = if (twoColumns) 0.dp else 12.dp)) {
-        if (twoColumns) {
+    Column(modifier.fillMaxWidth().padding(top = if (grid) 0.dp else 12.dp)) {
+        if (grid) {
             Text("Further reading", modifier = Modifier.padding(bottom = 12.dp),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = ink)
         } else {
@@ -98,7 +99,7 @@ internal fun HomeReadingRecommendations(
         }
         if (showModelDownload) {
             val progress by DeenlyKnowledgeRuntime.downloadProgress.collectAsState()
-            if (twoColumns) {
+            if (grid) {
                 OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Row(
                         Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
@@ -129,7 +130,7 @@ internal fun HomeReadingRecommendations(
                 )
             }
         }
-        ReadingRows(twoColumns, visibleCards.size) { cell ->
+        ReadingRows(columns, visibleCards.size) { cell ->
         visibleCards.forEachIndexed { index, card ->
             key(day, page, card.target) {
                 val visibility = remember {
@@ -180,14 +181,20 @@ internal fun HomeReadingRecommendations(
                         excerpt = readingPreview.excerpt,
                         copyExcerpt = excerpt,
                         inlinePassage = inlinePassage,
-                        paragraphTextAlign = androidx.compose.ui.text.style.TextAlign.Justify,
+                        compactPreview = grid,
+                        headlineStyle = when {
+                            !grid -> MaterialTheme.typography.bodyLarge
+                            inlinePassage != null -> MaterialTheme.typography.bodyMedium
+                            else -> MaterialTheme.typography.titleMedium
+                        },
+                        paragraphTextAlign = if (grid) null else androidx.compose.ui.text.style.TextAlign.Justify,
                         previewContent = ReadingDetailContent(card.sourceText),
                         kind = when (kind) {
                             HomeReadingKind.Quran -> FurtherReadingKind.Quran
                             HomeReadingKind.Hadith -> FurtherReadingKind.Hadith
                             HomeReadingKind.Dua -> FurtherReadingKind.Dua
                         },
-                        modifier = Modifier.padding(bottom = if (twoColumns || index == visibleCards.lastIndex) 0.dp else 12.dp)
+                        modifier = Modifier.padding(bottom = if (grid || index == visibleCards.lastIndex) 0.dp else 12.dp)
                             .onGloballyPositioned { readingVisible = it.boundsInWindow().height > 0f },
                         first = index == 0,
                         last = index == visibleCards.lastIndex,
@@ -219,19 +226,19 @@ internal fun HomeReadingRecommendations(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadingRows(twoColumns: Boolean, count: Int, content: @Composable (Modifier) -> Unit) {
-    if (!twoColumns) {
+private fun ReadingRows(columns: Int, count: Int, content: @Composable (Modifier) -> Unit) {
+    if (columns == 1) {
         Column(Modifier.fillMaxWidth()) { content(Modifier) }
         return
     }
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        maxItemsInEachRow = 2,
+        maxItemsInEachRow = columns,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        content(Modifier.weight(1f).fillMaxRowHeight()
+        content(Modifier.weight(1f)
             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)))
-        if (count % 2 != 0) Spacer(Modifier.weight(1f))
+        repeat((columns - count % columns) % columns) { Spacer(Modifier.weight(1f)) }
     }
 }

@@ -384,8 +384,16 @@ fun PrayerTimesScreen(
         suggestionTopic = suggestedReading?.title?.takeIf { it.isNotBlank() && it != "Hadith" },
         readingTime = readingContext.timeOfDay,
     )
-    val coverNightArtwork = day.skyPhase == com.starception.submission.core.images.PrayerSkyPhase.Fajr ||
-        day.skyPhase == com.starception.submission.core.images.PrayerSkyPhase.Isha
+    val valleySky = remember(day.nowMinute, day.slots, today.month, latitude) {
+        fun seconds(name: String) = day.slots.firstOrNull { it.name == name }?.let {
+            it.hour * 3600 + it.minute * 60
+        }
+        com.starception.submission.feature.prayertimes.valleySky(
+            day.nowMinute * 60, seconds("Sunrise"), seconds("Dhuhr"), seconds("Asr"), seconds("Maghrib"),
+            season = com.starception.submission.feature.prayertimes.valleySeason(today.month.ordinal + 1, latitude),
+        )
+    }
+    val coverNightArtwork = valleySky.night
     val contentStore = remember { SharedContentStore() }
     val downloadStatus by com.starception.submission.shared.assets.ContentDownloadBus.state.collectAsState()
     val playback by com.starception.submission.shared.media.QuranPlaybackBus.state.collectAsState()
@@ -678,6 +686,7 @@ fun PrayerTimesScreen(
                     }
                 }
                 val homeCoverHeightPx = remember { mutableIntStateOf(0) }
+                val coverCaptionHeightPx = remember { mutableIntStateOf(0) }
                 val backdropTopInWindow = remember { mutableFloatStateOf(0f) }
                 val feedTopInWindow = remember { mutableFloatStateOf(Float.NaN) }
                 val feedViewportHeight = remember { mutableIntStateOf(0) }
@@ -690,6 +699,7 @@ fun PrayerTimesScreen(
                     NativeBarAppearance(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
+                val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
                 val preferredCoverHeight = if (maxWidth >= 1000.dp)
@@ -802,6 +812,8 @@ fun PrayerTimesScreen(
                     // cover scrolls out of view.
                     if (usesArtworkHome) {
                         HomeCoverArtworkBackdrop(
+                            panorama = haramPanorama,
+                            valleySky = valleySky,
                             position = coverScrollPosition,
                             skyScene = coverSkyScene,
                             useNightArtwork = coverNightArtwork,
@@ -809,6 +821,11 @@ fun PrayerTimesScreen(
                             isExpanded = isPagerRevealed,
                             scrollOffsetPx = homePortraitScroll.value,
                             coverHeightPx = homeCoverHeightPx.intValue,
+                            captionHeightPx = coverCaptionHeightPx.intValue,
+                            // The fixed backdrop begins above the safe area and the overlay header.
+                            // Use the stationary viewport, not the scrolling pager, as the origin.
+                            coverTopPx = (feedTopInWindow.floatValue - backdropTopInWindow.floatValue)
+                                .takeIf { it.isFinite() && it > 0f } ?: 0f,
                             modifier = Modifier.matchParentSize(),
                         )
                         // Paint outside the feed's clipped scrolling viewport
@@ -960,6 +977,10 @@ fun PrayerTimesScreen(
                                           loadDashboardReadings(more = false)
                                       }
                                       DesktopHome(
+                                          valleySky = valleySky,
+                                          prayerClock = { modifier ->
+                                              HomePrayerClock(day.slots, prayerTimeZone, modifier)
+                                          },
                                           page = coverPage,
                                           onPageChange = { coverPage = it },
                                           skyInformation = coverSkyInformation.copy(
@@ -976,7 +997,6 @@ fun PrayerTimesScreen(
                                           readingSurah = coverReadingSurah.nameEnglish,
                                           readingSurahNumber = coverReadingSurah.number,
                                           profileLabel = homeAccountGreetingLabel(familyAccount(), contentStore.profile().displayName),
-                                          useNightArtwork = coverNightArtwork,
                                           onOpenSearch = { searchController?.open() ?: onOpenSearch() },
                                           onOpenSettings = onOpenSettings,
                                           onOpenProfile = { showProfileSheet = true },
@@ -1006,10 +1026,10 @@ fun PrayerTimesScreen(
                                               Surface(
                                                   onClick = ::openReflection,
                                                   modifier = Modifier.fillMaxWidth().testTag("desktop-home-reflection"),
-                                                  color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                  shape = RoundedCornerShape(20.dp),
+                                                  color = MaterialTheme.colorScheme.surfaceContainer,
+                                                  shape = RoundedCornerShape(16.dp),
                                               ) {
-                                                  Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                  Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                                       HomeReflectionContent(
                                                           page = coverPage,
                                                           evidence = homeReflectionEvidence[coverPage],
@@ -1020,9 +1040,9 @@ fun PrayerTimesScreen(
                                                   }
                                               }
                                           },
-                                          readings = { sideBySide, isScrolling ->
+                                          readings = { columns, isScrolling ->
                                               HomeReadingRecommendations(
-                                                  twoColumns = sideBySide,
+                                                  columns = columns,
                                                   isScrolling = isScrolling,
                                                   onReadingExpandedChange = { inlineReadingOpen = it },
                                                   day = today,
@@ -1159,6 +1179,11 @@ fun PrayerTimesScreen(
                                               .clipToBounds(),
                                       ) {
                                           ImmersiveHomeCover(
+                                              panorama = haramPanorama,
+                                              onCaptionHeight = { coverCaptionHeightPx.intValue = it },
+                                              prayerClock = { modifier ->
+                                              HomePrayerClock(day.slots, prayerTimeZone, modifier)
+                                          },
                                               selectedPage = coverPage,
                                               isDarkTheme = homeIsDark,
                                               useNightArtwork = coverNightArtwork,
@@ -2231,9 +2256,9 @@ private fun PrayerScheduleSection(
                     fontWeight = FontWeight.SemiBold,
                     color = if (onDarkFeed) Color.White else MaterialTheme.colorScheme.onBackground,
                 )
-                Text(
+                if (!dashboard) Text(
                     text = "Today's schedule",
-                    style = if (dashboard) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (onDarkFeed) Color.White.copy(alpha = .7f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -2362,7 +2387,9 @@ private fun PrayerScheduleSection(
     }
     val scheduleBody: @Composable () -> Unit = {
 
-        val prayerRows = day.dashboardSlots().chunked(columns.coerceIn(1, 3))
+        // A desktop schedule always shows the full day in a stable order.
+        val slots = if (dashboard) day.slots else day.dashboardSlots()
+        val prayerRows = slots.chunked(columns.coerceIn(1, 3))
         // The first four prayers always stay visible; the rest sit behind the
         // Show All control, regardless of how many cards each row holds.
         val alwaysVisibleRows = collapsedRows.coerceAtLeast(1).coerceAtMost(prayerRows.size)
@@ -2384,7 +2411,7 @@ private fun PrayerScheduleSection(
                 onMinimumCardHeightChange = onMinimumCardHeightChange,
             )
         }
-        AnimatedVisibility(
+        if (prayerRows.size > alwaysVisibleRows) AnimatedVisibility(
             visible = showAllPrayers,
             enter = expandVertically(
                 animationSpec = tween(durationMillis = 840, easing = FastOutSlowInEasing),
@@ -2477,10 +2504,10 @@ private fun PrayerScheduleSection(
     }
 }
 
-private val SharedPrayerSlot.scheduleTime: String
+internal val SharedPrayerSlot.scheduleTime: String
     get() = "${(hour % 12).takeUnless { it == 0 } ?: 12}:${minute.toString().padStart(2, '0')}"
 
-private val SharedPrayerSlot.schedulePeriod: String
+internal val SharedPrayerSlot.schedulePeriod: String
     get() = if (hour < 12) "AM" else "PM"
 
 @Composable
@@ -2553,7 +2580,10 @@ private fun PrayerCard(
     modifier: Modifier = Modifier,
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val accentColor = if (isDarkTheme) {
+    val desktopControls = LocalNativeDesktopNavigation.current
+    val accentColor = if (desktopControls) {
+        if (slot.isNext) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    } else if (isDarkTheme) {
         when {
             slot.isCurrent -> MaterialTheme.colorScheme.tertiary
             slot.isNext -> MaterialTheme.colorScheme.primary
@@ -2567,7 +2597,9 @@ private fun PrayerCard(
             else -> PrayerReferenceSlate
         }
     }
-    val container = if (isDarkTheme) {
+    val container = if (desktopControls) {
+        if (slot.isNext) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    } else if (isDarkTheme) {
         when {
             slot.isCurrent -> lerp(
                 MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2588,7 +2620,11 @@ private fun PrayerCard(
             else -> PrayerReferenceCard
         }
     }
-    val titleColor = if (isDarkTheme) MaterialTheme.colorScheme.onSurface else PrayerReferenceInk
+    val titleColor = when {
+        desktopControls -> accentColor
+        isDarkTheme -> MaterialTheme.colorScheme.onSurface
+        else -> PrayerReferenceInk
+    }
     val supportingColor = if (isDarkTheme) {
         MaterialTheme.colorScheme.onSurfaceVariant
     } else {
@@ -2612,8 +2648,7 @@ private fun PrayerCard(
         targetValue = restingOffset + dragOffset,
         label = "${slot.name}SwipeOffset",
     )
-    val desktopControls = LocalNativeDesktopNavigation.current
-    val cardShape = RoundedCornerShape(if (compact) 20.dp else 28.dp)
+    val cardShape = RoundedCornerShape(if (desktopControls) 16.dp else if (compact) 20.dp else 28.dp)
 
     Box(
         modifier = modifier
@@ -2743,7 +2778,10 @@ private fun PrayerCard(
                 ),
             shape = cardShape,
             color = container,
-            border = if (isDarkTheme) {
+            border = if (desktopControls) {
+                BorderStroke(1.dp, if (slot.isNext) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+            } else if (isDarkTheme) {
                 BorderStroke(
                     width = 1.dp,
                     color = when {
@@ -2761,7 +2799,7 @@ private fun PrayerCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        drawCircle(
+                        if (!desktopControls) drawCircle(
                             color = accentColor.copy(alpha = if (isDarkTheme) 0.13f else 0.065f),
                             radius = size.minDimension * 0.42f,
                             center = Offset(size.width * 0.96f, size.height * 0.98f),
@@ -2795,6 +2833,11 @@ private fun PrayerCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        if (desktopControls && slot.isNext && !isTuning) {
+                            Text("Next", style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold, color = accentColor)
+                            Spacer(Modifier.size(4.dp))
+                        }
                         if (slot.name != "Sunrise") {
                             Box(
                                 modifier = Modifier
@@ -2958,7 +3001,7 @@ private fun PrayerCard(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (!desktopControls || offsetMinutes != 0) {
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)

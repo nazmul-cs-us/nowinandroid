@@ -3100,6 +3100,7 @@ fun PrayerTimesScreen(
                     }
                 }
                 BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
+                val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
@@ -3420,9 +3421,9 @@ fun PrayerTimesScreen(
                         attempted += candidate.sourceId
                     }
                 }
-                val prayerArtworkNight = prayerTimes?.let {
-                    currentTime.isBefore(it.sunrise) || !currentTime.isBefore(it.maghrib)
-                } ?: (currentTime.hour < 6 || currentTime.hour >= 18)
+                var dayEffect by rememberSaveable { mutableStateOf(false) }
+                val valleySky = prayerValleySky(currentTime, prayerTimes).withDayEffect(dayEffect)
+                val prayerArtworkNight = valleySky.night
                 val coverReadingDate = LocalDate.parse(nudgeDay)
                 val currentHomeWeather by rememberCurrentWeatherLoadState(prayerTimes?.location)
                 val homeDateLabel = coverReadingDate.format(
@@ -3531,6 +3532,8 @@ fun PrayerTimesScreen(
                  )) {
                 if (!outerIsLandscape) {
                     HomeCoverArtworkBackdrop(
+                        panorama = haramPanorama,
+                        valleySky = valleySky,
                         position = coverScrollPosition,
                         skyScene = coverSkyScene,
                         useNightArtwork = prayerArtworkNight,
@@ -4327,6 +4330,19 @@ fun PrayerTimesScreen(
                                                     ?: "What will help you focus in your next prayer?"
                                                 val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
+                                                    panorama = haramPanorama,
+                                                    skyDisc = valleySky,
+                                                    skyScrollOffset = { portraitScrollState.value },
+                                                    onToggleDayEffect = {
+                                                        dayEffect = !dayEffect
+                                                        android.widget.Toast.makeText(
+                                                            screenContext,
+                                                            if (dayEffect) "Day effect on" else "Automatic sky restored",
+                                                            android.widget.Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    },
+                                                    valleyTimes = prayerTimes,
+                                                    valleyOffsets = storedOffsets,
                                                     selectedPage = coverPage,
                                                     isDarkTheme = darkHome,
                                                     useNightArtwork = prayerArtworkNight,

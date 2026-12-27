@@ -1372,22 +1372,47 @@ private struct MorePrayerTabsView: View {
     let hideNativeTabBar: Bool
     let fullScreenDestinations: [Int: Bool]
 
+    private func destination(_ title: String, symbol: String, index: Int) -> some View {
+        NavigationLink(value: index) {
+            if usesRail {
+                HStack(spacing: 12) {
+                    Label(title, systemImage: symbol).font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .navigationMorphSource(index, in: detailMotion, reduceMotion: reduceMotion)
+            } else {
+                Label(title, systemImage: symbol)
+                    .navigationMorphSource(index, in: detailMotion, reduceMotion: reduceMotion)
+            }
+        }
+    }
+
+    @ViewBuilder private var destinations: some View {
+        if FamilyRollout.shared.showForYou() {
+            destination("For you", symbol: "shippingbox", index: 1)
+        }
+        destination("Course", symbol: "play.rectangle", index: 3)
+        destination("Interests", symbol: "square.grid.2x2", index: 4)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if FamilyRollout.shared.showForYou() {
-                    NavigationLink(value: 1) {
-                        Label("For you", systemImage: "shippingbox")
-                            .navigationMorphSource(1, in: detailMotion, reduceMotion: reduceMotion)
+            Group {
+                if usesRail {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 16)],
+                                  alignment: .leading, spacing: 16) {
+                            destinations
+                        }
+                        .buttonStyle(.plain)
+                        .padding(24)
                     }
-                }
-                NavigationLink(value: 3) {
-                    Label("Course", systemImage: "play.rectangle")
-                        .navigationMorphSource(3, in: detailMotion, reduceMotion: reduceMotion)
-                }
-                NavigationLink(value: 4) {
-                    Label("Interests", systemImage: "square.grid.2x2")
-                        .navigationMorphSource(4, in: detailMotion, reduceMotion: reduceMotion)
+                } else {
+                    List { destinations }
                 }
             }
             .navigationTitle("More")
@@ -1404,7 +1429,7 @@ private struct MorePrayerTabsView: View {
                     .ignoresSafeArea(.container, edges: isFullScreen ? .vertical : hideNativeTabBar ? .bottom : [])
                     .toolbar(hideNativeTabBar ? .hidden : .automatic, for: .tabBar)
                     // Detail screens inside Compose supply their own Back button.
-                    .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
+                    .toolbar(isFullScreen || usesRail ? .hidden : .visible, for: .navigationBar)
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationMorph(from: index, in: detailMotion, reduceMotion: reduceMotion)
                 if index == 4 {

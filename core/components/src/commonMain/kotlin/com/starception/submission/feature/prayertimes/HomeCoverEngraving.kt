@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -87,7 +88,9 @@ data class HomeCoverSkyInformation(
             if (resume != null) HomeCoverSkyDetail(
                 "Resume at ayah $resume",
                 if (reached != null) "$reached of $total ayahs reached" else name,
-            ) else readingInsight
+            ) else readingInsight ?: surahArabicName?.takeIf(String::isNotBlank)?.let { arabic ->
+                HomeCoverSkyDetail(arabic, revelationType?.takeIf(String::isNotBlank))
+            }
         }
         3 -> (qiblaBearing?.takeIf(Double::isFinite)?.let { bearing ->
             val heading = qiblaHeading?.takeIf(Double::isFinite)
@@ -126,14 +129,41 @@ fun HomeCoverSkyEngravings(
     pageOffset: (Int) -> Float,
     opacity: (Float) -> Float,
     swipeDirection: Float,
+    valleyNight: Boolean? = null,
+    panorama: HaramPanorama? = null,
 ) {
-    val informationTop = (coverHeight * .24f).coerceIn(68.dp, 152.dp)
+    val informationTop = homeCoverTextDrop + if (valleyNight != null) coverHeight * .31f
+        else (coverHeight * .24f).coerceIn(68.dp, 152.dp)
     val maxBottomFromTextTop = coverHeight * .64f - informationTop
     Box(Modifier.fillMaxSize()) {
         repeat(5) { page ->
             information.detailFor(page)?.let { detail ->
                 Box(Modifier.fillMaxSize().homeCoverForeground(scene, page).padding(top = informationTop)) {
-                    HomeForegroundEngraving(
+                    if (valleyNight != null) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter).widthIn(max = 420.dp).fillMaxWidth()
+                                .height(coverHeight * .18f).padding(horizontal = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            HomeCoverEngraving(
+                                detail = detail,
+                                modifier = Modifier.fillMaxWidth()
+                                    .graphicsLayer {
+                                        translationX = -pageOffset(page) * 16.dp.toPx() * swipeDirection
+                                        if (page == 3 && panorama != null) {
+                                            // Keep the heading above the marker, then fade it out
+                                            // before the overhead view brings the skyline into it.
+                                            val tilt = panorama.tilt
+                                            translationY = -coverHeight.toPx() * .22f * tilt.coerceAtMost(.46f)
+                                            alpha = ((.65f - tilt) / .19f).coerceIn(0f, 1f) *
+                                                ((1.4f - panorama.zoom) / .4f).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                    .then(if (page != currentPage) Modifier.clearAndSetSemantics { } else Modifier),
+                                drawOpacity = { opacity(pageOffset(page) * 2f) },
+                            )
+                        }
+                    } else HomeForegroundEngraving(
                         detail = detail,
                         scene = scene,
                         page = page,

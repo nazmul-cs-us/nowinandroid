@@ -112,6 +112,7 @@ fun FurtherReadingListItem(
     loadPreviewContent: (suspend () -> ReadingDetailContent?)? = null,
     onPreviewVisibleChange: (Boolean) -> Unit = {},
     paragraphTextAlign: TextAlign? = null,
+    compactPreview: Boolean = false,
 ) {
     val density = LocalDensity.current
     val revealWidth = if (onDelete != null) 152.dp else 100.dp
@@ -299,13 +300,16 @@ fun FurtherReadingListItem(
                     }
                 },
         ) {
-            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)) {
+            val inset = if (compactPreview) 16.dp else 10.dp
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = inset, bottom = inset)) {
                 Row(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(source, Modifier.weight(1f), style = captionStyle, color = colors.onSurfaceVariant,
+                    Text(source, Modifier.weight(1f), style = captionStyle,
+                        color = if (compactPreview) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!details.isNullOrBlank()) Text(details, style = captionStyle,
                         color = colors.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (compactPreview) androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -314,7 +318,12 @@ fun FurtherReadingListItem(
                             textAlign = paragraphTextAlign.takeIf { inlinePassage != null },
                             style = headlineStyle,
                             color = ink,
-                            maxLines = if (inlinePassage == null) 3 else 7,
+                            maxLines = when {
+                                compactPreview && inlinePassage != null -> 3
+                                compactPreview -> 1
+                                inlinePassage == null -> 3
+                                else -> 7
+                            },
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (inlinePassage == null && !excerpt.isNullOrBlank()) AnimatedContent(
@@ -324,7 +333,7 @@ fun FurtherReadingListItem(
                             label = "furtherReadingExcerpt",
                         ) { text ->
                             Text(arabicContentText(text.orEmpty()), modifier = if (paragraphTextAlign != null) Modifier.fillMaxWidth() else Modifier, textAlign = paragraphTextAlign,
-                                style = bodyStyle, color = colors.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                                style = bodyStyle, color = colors.onSurfaceVariant, maxLines = if (compactPreview) 2 else 6, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(
@@ -336,7 +345,7 @@ fun FurtherReadingListItem(
                         ReadingMenuToggle(if (currentOffset < 0f) reveal else 0f, colors.onSurfaceVariant)
                     }
                 }
-                Row(
+                if (!compactPreview || !translationStatus.isNullOrBlank()) Row(
                     Modifier.fillMaxWidth().padding(top = 3.dp, end = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

@@ -129,8 +129,10 @@ class ChapterParser(HTMLParser):
         if re.search(r"[؀-ۿ]", text):
             self.pending_arabic.append(text)
             return
-        # New dua marker: "N." at the start of a (non-Arabic) chunk.
+        # Some entries use a colon in the transliteration or translation.
         m = re.match(r"\s*(\d{1,3})\.\s*(.*)$", text, re.S)
+        if not m and self.face in ("algerian", "book antiqua") and self.pending_arabic:
+            m = re.match(r"\s*(\d{1,3}):\s+(.*)$", text, re.S)
         if m:
             self._flush()
             self.cur = {"arabic": "".join(self.pending_arabic),
@@ -143,6 +145,12 @@ class ChapterParser(HTMLParser):
         if self.face == "algerian":    # transliteration
             self.ref_mode = False
             if self.cur:
+                # An unnumbered second passage continues the same invocation.
+                if self.pending_arabic:
+                    self.cur["arabic"] = collapse(self.cur["arabic"]) + " " + collapse("".join(self.pending_arabic))
+                    self.pending_arabic = []
+                    self.cur["transliteration"] += " "
+                    self.cur["translation"] += " "
                 self.cur["transliteration"] += text
             return
         if self.face == "book antiqua":  # translation
@@ -209,6 +217,9 @@ def main():
             print(f"  ! chapter {num} fetch failed: {e}")
             all_chapters.append((num, titles.get(num, f"Chapter {num}"), None, []))
             continue
+        if num == 13:
+            # The source labels the English paragraph as a second transliteration.
+            raw = raw.replace('face="algerian">I seek refuge', 'face="book antiqua">I seek refuge')
         p = ChapterParser()
         p.feed(raw)
         p.close()

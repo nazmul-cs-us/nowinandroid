@@ -20,11 +20,19 @@ final class FamilyAppearance: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
     private var observers: [NSObjectProtocol] = []
     private var cached: [Bool: FamilyColors] = [:]
+    private var refreshPending = false
     private init() {
         for name in [UserDefaults.didChangeNotification, Notification.Name("familyThemeSettingsChanged")] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.cached.removeAll()
-                self?.objectWillChange.send()
+                guard let self else { return }
+                self.cached.removeAll()
+                // Defaults can change during onAppear. Publish once after SwiftUI's update.
+                guard !self.refreshPending else { return }
+                self.refreshPending = true
+                DispatchQueue.main.async {
+                    self.refreshPending = false
+                    self.objectWillChange.send()
+                }
             })
         }
     }

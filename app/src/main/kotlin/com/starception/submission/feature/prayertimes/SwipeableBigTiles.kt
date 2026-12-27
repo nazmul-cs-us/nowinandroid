@@ -2194,8 +2194,21 @@ internal fun SwipeableBigTiles(
                         }
                         else -> null
                     }
+                    val landscapeArtwork: (@Composable () -> Unit)? = if (isLandscape) {
+                        { PrayerValley(prayerValleySky(currentTime, prayerTimes), isFocused, logicalPage.toFloat()) }
+                    } else null
                     when (logicalPage) {
-                        0 -> PrayerPosterInsightCard(
+                        0 -> if (isLandscape) {
+                            val sky = prayerValleySky(currentTime, prayerTimes)
+                            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                                .clickable(onClickLabel = "Open prayer compass", onClick = onCompassClick)) {
+                                PrayerValley(sky, isFocused, 0f)
+                                ValleyClock(prayerTimes, timeOffsets, isFocused,
+                                    Modifier.align(Alignment.TopCenter).fillMaxHeight(.52f).padding(top = 12.dp))
+                                Text("Prayer now", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+                            }
+                        } else PrayerPosterInsightCard(
                             useHomeArtwork = useHomeArtwork,
                             isNight = prayerTimes?.let { times ->
                                 currentTime.isBefore(times.sunrise) ||
@@ -2287,9 +2300,10 @@ internal fun SwipeableBigTiles(
                                     "$prayersRemaining remain · $nextUnmarkedPrayer is next"
                                 else -> "$prayersRemaining prayers remain today"
                             },
-                            backgroundPainterRes = if (useHomeArtwork) homeCoverArtwork(1, false)
+                            backgroundLayer = landscapeArtwork,
+                            backgroundPainterRes = if (isLandscape) null else if (useHomeArtwork) homeCoverArtwork(1, false)
                                 else ImageRes.drawable.insight_prayer_background,
-                            backgroundBitmap = if (useHomeArtwork) com.starception.submission.core.images.currentHomeArtworkBitmap(1) else null,
+                            backgroundBitmap = if (useHomeArtwork && !isLandscape) com.starception.submission.core.images.currentHomeArtworkBitmap(1) else null,
                             foregroundPainterRes = if (useHomeArtwork) null
                                 else ImageRes.drawable.insight_prayer_foreground,
                             foregroundBaseScale = 0.84f,
@@ -2411,9 +2425,10 @@ internal fun SwipeableBigTiles(
                             } else {
                                 "Surah ${dailySurah.number} · ${dailySurah.revelationType}"
                             },
-                            backgroundPainterRes = if (useHomeArtwork) homeCoverArtwork(2, false)
+                            backgroundLayer = landscapeArtwork,
+                            backgroundPainterRes = if (isLandscape) null else if (useHomeArtwork) homeCoverArtwork(2, false)
                                 else ImageRes.drawable.insight_quran_background,
-                            backgroundBitmap = if (useHomeArtwork) com.starception.submission.core.images.currentHomeArtworkBitmap(2) else null,
+                            backgroundBitmap = if (useHomeArtwork && !isLandscape) com.starception.submission.core.images.currentHomeArtworkBitmap(2) else null,
                             foregroundPainterRes = if (useHomeArtwork) null
                                 else ImageRes.drawable.insight_quran_foreground_v2,
                             // Let more of the reading scene breathe around the Quran.
@@ -2512,9 +2527,10 @@ internal fun SwipeableBigTiles(
                             } else {
                                 "Open the live compass and 3D globe"
                             },
-                            backgroundPainterRes = if (useHomeArtwork) homeCoverArtwork(3, false)
+                            backgroundLayer = landscapeArtwork,
+                            backgroundPainterRes = if (isLandscape) null else if (useHomeArtwork) homeCoverArtwork(3, false)
                                 else ImageRes.drawable.home_cover_qibla_red_sea,
-                            backgroundBitmap = if (useHomeArtwork) com.starception.submission.core.images.currentHomeArtworkBitmap(3) else null,
+                            backgroundBitmap = if (useHomeArtwork && !isLandscape) com.starception.submission.core.images.currentHomeArtworkBitmap(3) else null,
                             // The compact scene uses the antique compass as its
                             // subject. Expanded mode supplies a live direction
                             // instrument, so retaining both creates two competing
@@ -2607,9 +2623,10 @@ internal fun SwipeableBigTiles(
                             } else {
                                 "Tap to open the verified source"
                             },
-                            backgroundPainterRes = if (useHomeArtwork) homeCoverArtwork(4, false)
+                            backgroundLayer = landscapeArtwork,
+                            backgroundPainterRes = if (isLandscape) null else if (useHomeArtwork) homeCoverArtwork(4, false)
                                 else ImageRes.drawable.insight_suggestion,
-                            backgroundBitmap = if (useHomeArtwork) com.starception.submission.core.images.currentHomeArtworkBitmap(4) else null,
+                            backgroundBitmap = if (useHomeArtwork && !isLandscape) com.starception.submission.core.images.currentHomeArtworkBitmap(4) else null,
                             backgroundBaseScale = if (useHomeArtwork) 1f else 1.28f,
                             backgroundHorizontalBias = if (useHomeArtwork) 0f else 0.13f,
                             skyTintTop = livePrayerSkyPalette.top,

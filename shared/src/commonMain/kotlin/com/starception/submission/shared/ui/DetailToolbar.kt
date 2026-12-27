@@ -122,6 +122,7 @@ internal fun DetailToolbar(
                 inlineActions = visibleInline,
                 sheetActions = sheetActions + collapsedActions,
                 compactReciter = hasTafsir && maxWidth < 420.dp,
+                wideReciter = hasTafsir && maxWidth >= 720.dp,
                 contentColor = contentColor,
                 toolbarTitle = toolbarTitle,
                 includeStatusBarInset = includeStatusBarInset,
@@ -316,6 +317,7 @@ private fun MaterialDetailToolbar(
 private fun CupertinoDetailToolbar(
     onBack: () -> Unit,
     compactReciter: Boolean = false,
+    wideReciter: Boolean = false,
     inlineActions: List<DetailAction>,
     sheetActions: List<DetailAction>,
     contentColor: Color,
@@ -390,7 +392,17 @@ private fun CupertinoDetailToolbar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         inlineActions.forEach { action ->
-                            IconButton(
+                            if (wideReciter && action.id == "reciter") {
+                                androidx.compose.material3.TextButton(
+                                    onClick = action.onClick,
+                                    modifier = Modifier.width(236.dp).height(52.dp)
+                                        .semantics { contentDescription = action.label },
+                                ) {
+                                    Text(action.trailingText.orEmpty(), maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            } else IconButton(
                                 onClick = action.onClick,
                                 modifier = (if (action.id == "reciter") Modifier.width(if (compactReciter) 64.dp else 112.dp).height(52.dp)
                                     else Modifier.size(52.dp))

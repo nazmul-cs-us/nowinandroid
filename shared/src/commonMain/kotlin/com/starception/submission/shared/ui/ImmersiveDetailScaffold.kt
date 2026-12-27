@@ -22,6 +22,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +39,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
@@ -116,7 +125,21 @@ internal fun ImmersiveDetailScaffold(
         }
     }
     AdaptiveSurface(modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val desktop = LocalNativeDesktopNavigation.current
+            if (desktop && !collapsibleHeader && pinnedTopBar == null &&
+                hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).widthIn(max = desktopReaderWidth).fillMaxSize()
+                        .safeDrawingPadding().padding(horizontal = desktopGutter, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(desktopPaneGap),
+                ) {
+                    Column(Modifier.fillMaxWidth(.38f).verticalScroll(rememberScrollState())
+                        .clip(RoundedCornerShape(16.dp))) { header() }
+                    Column(Modifier.weight(1f).fillMaxSize(), content = content)
+                }
+                return@BoxWithConstraints
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = maxContentWidth)
@@ -133,6 +156,7 @@ internal fun ImmersiveDetailScaffold(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(if (desktop) Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .4f) else Modifier)
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             headerHeightPx = placeable.height.toFloat()
@@ -168,7 +192,11 @@ internal fun ImmersiveDetailScaffold(
             // Android's AlbumPlayerTopBar stays on screen after the header
             // collapses; hosts draw it here so the back button and the
             // floating title always have a resting place.
-            pinnedTopBar?.invoke()
+            if (desktop && pinnedTopBar != null) {
+                Box(Modifier.align(Alignment.TopCenter).widthIn(max = maxContentWidth).fillMaxWidth()) {
+                    pinnedTopBar()
+                }
+            } else pinnedTopBar?.invoke()
         }
     }
 }

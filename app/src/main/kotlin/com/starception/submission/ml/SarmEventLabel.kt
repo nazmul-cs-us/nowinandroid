@@ -37,4 +37,9 @@ enum class SarmEventLabel(
         title = "Standing → Prostration",
         instruction = "Start standing; perform one smooth standing-to-prostration movement during the capture.",
     ),
+    BACKGROUND(
+        code = "BACKGROUND",
+        title = "Everyday activity",
+        instruction = "Walk, sit or move normally without praying. Vary the activity between takes.",
+    ),
 }
