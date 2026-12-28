@@ -8,10 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -233,7 +230,7 @@ internal fun ImmersiveHomeCover(
     qiblaCoordinates: Pair<Double, Double>? = null,
     skyDisc: ValleySky? = null,
     skyScrollOffset: () -> Int = { 0 },
-    onToggleDayEffect: () -> Unit = {},
+    onToggleSky: () -> Unit = {},
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -307,26 +304,11 @@ internal fun ImmersiveHomeCover(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .offset(y = homeCoverTextDrop)
                 .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
-        val discX = maxWidth * ((skyDisc?.x ?: .5f) - .5f)
-        val discY = skyDisc?.let { maxHeight * it.y }
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-                if (discY != null) {
-                    // The sky stays fixed behind the scrollable cover. Keep the gesture
-                    // inside the pager so drags starting on the disc still change pages.
-                    Box(
-                        Modifier.align(Alignment.TopCenter)
-                            .absoluteOffset {
-                                IntOffset(discX.roundToPx(), discY.roundToPx() - 24.dp.roundToPx() + skyScrollOffset())
-                            }
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onClick = { onOpen(currentCover) },
-                                onDoubleClick = onToggleDayEffect,
-                            ),
-                    )
-                }
+                if (skyDisc != null) SkyDiscToggle(
+                    skyDisc, Modifier.matchParentSize(), onToggleSky, { onOpen(currentCover) }, skyScrollOffset,
+                )
             }
         }
         if (currentCover == 3 && panorama != null) HaramDragArea(panorama)

@@ -3421,8 +3421,9 @@ fun PrayerTimesScreen(
                         attempted += candidate.sourceId
                     }
                 }
-                var dayEffect by rememberSaveable { mutableStateOf(false) }
-                val valleySky = prayerValleySky(currentTime, prayerTimes).withDayEffect(dayEffect)
+                val automaticSky = prayerValleySky(currentTime, prayerTimes)
+                var previewSky by rememberSaveable(automaticSky.night) { mutableStateOf(false) }
+                val valleySky = automaticSky.withSkyPreview(previewSky)
                 val prayerArtworkNight = valleySky.night
                 val coverReadingDate = LocalDate.parse(nudgeDay)
                 val currentHomeWeather by rememberCurrentWeatherLoadState(prayerTimes?.location)
@@ -4331,13 +4332,17 @@ fun PrayerTimesScreen(
                                                 val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
                                                     panorama = haramPanorama,
-                                                    skyDisc = valleySky,
+                                                    skyDisc = valleySky.takeUnless { insightTileExpanded },
                                                     skyScrollOffset = { portraitScrollState.value },
-                                                    onToggleDayEffect = {
-                                                        dayEffect = !dayEffect
+                                                    onToggleSky = {
+                                                        previewSky = !previewSky
                                                         android.widget.Toast.makeText(
                                                             screenContext,
-                                                            if (dayEffect) "Day effect on" else "Automatic sky restored",
+                                                            when {
+                                                                !previewSky -> "Automatic sky restored"
+                                                                automaticSky.night -> "Daylight preview"
+                                                                else -> "Night preview"
+                                                            },
                                                             android.widget.Toast.LENGTH_SHORT,
                                                         ).show()
                                                     },

@@ -20,9 +20,6 @@ internal fun prayerValleySky(time: LocalTime, times: DayPrayerTimes?) = valleySk
     season = valleySeason(times?.date?.monthValue ?: LocalDateTime.now().monthValue, times?.location?.latitude ?: 0.0),
 )
 
-internal fun ValleySky.withDayEffect(enabled: Boolean): ValleySky =
-    if (enabled) copy(night = false, daylight = 1f, warmth = 0f) else this
-
 @Composable
 internal fun ValleyClock(
     times: DayPrayerTimes?,

@@ -64,3 +64,7 @@ fun valleySky(
     val warmth = if (night) 1f - twilight else abs(2f * progress - 1f)
     return ValleySky(night, progress, light, warmth, season)
 }
+
+/** Preview the opposite lighting without moving the disc or changing prayer times. */
+fun ValleySky.withSkyPreview(enabled: Boolean): ValleySky =
+    if (!enabled) this else copy(night = !night, daylight = if (night) 1f else 0f, warmth = 0f)

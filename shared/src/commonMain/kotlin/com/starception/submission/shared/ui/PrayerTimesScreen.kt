@@ -16,6 +16,7 @@
 
 package com.starception.submission.shared.ui
 
+import com.starception.submission.feature.prayertimes.withSkyPreview
 import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
 import com.starception.submission.feature.prayertimes.HomeCoverSkyInformation
@@ -384,7 +385,7 @@ fun PrayerTimesScreen(
         suggestionTopic = suggestedReading?.title?.takeIf { it.isNotBlank() && it != "Hadith" },
         readingTime = readingContext.timeOfDay,
     )
-    val valleySky = remember(day.nowMinute, day.slots, today.month, latitude) {
+    val automaticSky = remember(day.nowMinute, day.slots, today.month, latitude) {
         fun seconds(name: String) = day.slots.firstOrNull { it.name == name }?.let {
             it.hour * 3600 + it.minute * 60
         }
@@ -393,6 +394,8 @@ fun PrayerTimesScreen(
             season = com.starception.submission.feature.prayertimes.valleySeason(today.month.ordinal + 1, latitude),
         )
     }
+    var previewSky by rememberSaveable(automaticSky.night) { mutableStateOf(false) }
+    val valleySky = automaticSky.withSkyPreview(previewSky)
     val coverNightArtwork = valleySky.night
     val contentStore = remember { SharedContentStore() }
     val downloadStatus by com.starception.submission.shared.assets.ContentDownloadBus.state.collectAsState()
@@ -977,6 +980,7 @@ fun PrayerTimesScreen(
                                           loadDashboardReadings(more = false)
                                       }
                                       DesktopHome(
+                                          onToggleSky = { previewSky = !previewSky },
                                           valleySky = valleySky,
                                           prayerClock = { modifier ->
                                               HomePrayerClock(day.slots, prayerTimeZone, modifier, dashboard = true)
@@ -1185,6 +1189,9 @@ fun PrayerTimesScreen(
                                               .clipToBounds(),
                                       ) {
                                           ImmersiveHomeCover(
+                                              skyDisc = valleySky,
+                                              skyScrollOffset = { homePortraitScroll.value },
+                                              onToggleSky = { previewSky = !previewSky },
                                               panorama = haramPanorama,
                                               onCaptionHeight = { coverCaptionHeightPx.intValue = it },
                                               prayerClock = { modifier ->

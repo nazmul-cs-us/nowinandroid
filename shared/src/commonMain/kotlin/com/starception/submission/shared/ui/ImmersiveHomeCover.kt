@@ -3,6 +3,7 @@ package com.starception.submission.shared.ui
 import com.starception.submission.core.designsystem.theme.homeFeedPalette
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
+import com.starception.submission.feature.prayertimes.SkyDiscToggle
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -216,6 +217,9 @@ internal fun HomeCoverArtworkBackdrop(
 /** A quiet first-screen composition; tapping continues into the corresponding real reader. */
 @Composable
 internal fun ImmersiveHomeCover(
+    skyDisc: ValleySky,
+    skyScrollOffset: () -> Int,
+    onToggleSky: () -> Unit,
     prayerClock: @Composable (Modifier) -> Unit,
     onCaptionHeight: (Int) -> Unit,
     selectedPage: Int,
@@ -296,7 +300,9 @@ internal fun ImmersiveHomeCover(
                 .offset(y = homeCoverTextDrop)
                 .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize()) {
+                SkyDiscToggle(skyDisc, Modifier.matchParentSize(), onToggleSky, { onOpen(currentCover) }, skyScrollOffset)
+            }
         }
         if (currentCover == 3 && panorama != null) HaramDragArea(panorama)
         Row(

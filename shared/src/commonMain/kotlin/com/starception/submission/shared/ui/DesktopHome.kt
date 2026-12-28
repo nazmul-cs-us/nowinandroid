@@ -3,6 +3,7 @@ package com.starception.submission.shared.ui
 import androidx.compose.animation.core.tween
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
+import com.starception.submission.feature.prayertimes.SkyDiscToggle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -61,6 +62,7 @@ internal fun DesktopHome(
     readingSurah: String,
     readingSurahNumber: Int,
     valleySky: ValleySky,
+    onToggleSky: () -> Unit,
     profileLabel: String,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -124,6 +126,7 @@ internal fun DesktopHome(
                             0f to Color(0x990B1B2E), .30f to Color.Transparent,
                             .60f to Color.Transparent, 1f to Color(0x99061420),
                         )))
+                        SkyDiscToggle(valleySky, Modifier.matchParentSize(), onToggleSky, { onOpenInsight(index) })
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = heroHeight)
                                 .padding(start = gutter, end = gutter, top = headingTop, bottom = 88.dp),

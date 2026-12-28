@@ -242,6 +242,29 @@ class PrayerValleyTest {
         assertTrue(sky(4).night && !sky(5).night)
     }
 
+    @Test fun longPressOnSunAndMoonSwitchesSkyWithoutOpeningTile() {
+        val day = valleySky(10 * 3600)
+        val preview = mutableStateOf(false)
+        var toggles = 0
+        var opens = 0
+        compose.setContent {
+            Box(Modifier.fillMaxWidth().height(500.dp)) {
+                SkyDiscToggle(day.withSkyPreview(preview.value), Modifier.matchParentSize(),
+                    onToggle = { toggles++; preview.value = !preview.value }, onOpen = { opens++ })
+            }
+        }
+        val disc = Offset(393f * day.x, 500f * day.y)
+        compose.onRoot().performTouchInput { longClick(disc) }
+        compose.onNodeWithContentDescription("Moon").assertIsDisplayed()
+        compose.onRoot().performTouchInput { longClick(disc) }
+        compose.onNodeWithContentDescription("Sun").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, toggles)
+            assertEquals(0, opens)
+            assertEquals(day, day.withSkyPreview(preview.value))
+        }
+    }
+
     @Test fun doubleTapOnMoonTogglesDaylightWithoutOpeningTile() {
         val moon = valleySky(22 * 3600)
         val enabled = mutableStateOf(false)
@@ -250,12 +273,12 @@ class PrayerValleyTest {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
                 org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
             }
-            val sky = moon.withDayEffect(enabled.value)
+            val sky = moon.withSkyPreview(enabled.value)
             Box(Modifier.fillMaxWidth().height(500.dp)) {
                 ImmersiveHomeCover(
                     0, true, sky.night, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
                     skyDisc = sky,
-                    onToggleDayEffect = { enabled.value = !enabled.value },
+                    onToggleSky = { enabled.value = !enabled.value },
                     onSelectionChanged = {},
                     onOpen = { opened = it },
                 )
@@ -265,7 +288,7 @@ class PrayerValleyTest {
         compose.onRoot().performTouchInput { doubleClick(disc) }
         compose.runOnIdle {
             assertTrue(enabled.value)
-            assertTrue(!moon.withDayEffect(enabled.value).night)
+            assertTrue(!moon.withSkyPreview(enabled.value).night)
             assertEquals(-1, opened)
         }
         compose.onRoot().performTouchInput { swipe(disc, disc.copy(x = 0f), 200) }
@@ -273,7 +296,7 @@ class PrayerValleyTest {
         compose.onRoot().performTouchInput { doubleClick(disc) }
         compose.runOnIdle {
             assertTrue(!enabled.value)
-            assertEquals(moon, moon.withDayEffect(enabled.value))
+            assertEquals(moon, moon.withSkyPreview(enabled.value))
             assertEquals(-1, opened)
         }
     }
@@ -286,7 +309,7 @@ class PrayerValleyTest {
         assertTrue(at(19).x < at(23).x && at(23).x < at(0).x)
         assertEquals(.5f, at(0).x)
         assertTrue(at(0).x < at(4).x)
-        assertEquals(at(23).x, at(23).withDayEffect(true).x)
+        assertEquals(at(23).x, at(23).withSkyPreview(true).x)
     }
 
     @Test fun sunAndMoonClearTheHeadingAllDay() {
