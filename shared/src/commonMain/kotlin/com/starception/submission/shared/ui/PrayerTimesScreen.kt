@@ -703,7 +703,7 @@ fun PrayerTimesScreen(
                     NativeBarAppearance(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
-                val catState = remember { com.starception.submission.feature.prayertimes.ValleyCatState() }
+                val catState = rememberValleyCatState()
                 val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }

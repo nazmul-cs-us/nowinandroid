@@ -16,6 +16,7 @@
 
 package com.starception.submission.download
 
+import com.starception.submission.feature.prayertimes.CatPettingAsset
 import com.starception.submission.feature.quran.QuranSetupContent
 
 import android.content.Context
@@ -507,6 +508,7 @@ class AssetDownloadViewModel @Inject constructor(
             "model_asr" -> "Speech Recognition"
             "model_whisper" -> "Whisper STT Engine"
             "model_kws" -> "Keyword Detection"
+            CatPettingAsset.CATEGORY -> CatPettingAsset.NAME
             "model_now_nudge" -> "Now Nudge Question Model"
             "model_now_nudge_knowledge" -> "Now Nudge Knowledge Model"
             "model_hadith_categorizer" -> "Hadith Book Generator Model"
@@ -531,7 +533,7 @@ class AssetDownloadViewModel @Inject constructor(
             category.startsWith("quran_audio_") || category == "bukhari_audio_bn" -> "Audio Recitations"
             category.startsWith("model_tts_") -> "Text-to-Speech"
             category == "model_now_nudge" || category == "model_now_nudge_knowledge" ||
-                category == "model_hadith_categorizer" -> "On-device AI"
+                category == "model_hadith_categorizer" || category == CatPettingAsset.CATEGORY -> "On-device AI"
             category.startsWith("model_") -> "Voice Recognition"
             category == "json_data" || category == "news" || category == "other" -> "App Data"
             else -> "Other"
@@ -592,6 +594,7 @@ class AssetDownloadViewModel @Inject constructor(
             "model_asr" -> "On-device speech-to-text engine"
             "model_whisper" -> "Accurate English voice transcription"
             "model_kws" -> "Wake word and voice command detection"
+            CatPettingAsset.CATEGORY -> CatPettingAsset.DESCRIPTION
             "model_now_nudge" -> "Creates source-grounded questions locally without sending content off-device"
             "model_now_nudge_knowledge" -> "Answers your questions from the downloaded Quran and Hadith, entirely on-device"
             "model_hadith_categorizer" -> "Generates the book/chapter structure of a hadith collection entirely on-device"

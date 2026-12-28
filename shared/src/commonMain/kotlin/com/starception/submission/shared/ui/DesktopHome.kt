@@ -4,7 +4,6 @@ import androidx.compose.animation.core.tween
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
 import com.starception.submission.feature.prayertimes.SkyDiscToggle
-import com.starception.submission.feature.prayertimes.ValleyCatState
 import com.starception.submission.feature.prayertimes.PetValleyCat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -121,7 +120,7 @@ internal fun DesktopHome(
                     val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
                     val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
                     Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).clickable { onOpenInsight(index) }) {
-                        val cat = if (index == 4) remember { ValleyCatState() } else null
+                        val cat = if (index == 4) rememberValleyCatState() else null
                         Box(Modifier.matchParentSize()) {
                             PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true, catState = cat)
                         }

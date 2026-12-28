@@ -16,6 +16,7 @@
 
 package com.starception.submission.download
 
+import com.starception.submission.feature.prayertimes.CatPettingAsset
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -128,6 +129,7 @@ class AssetDownloadWorker @AssistedInject constructor(
         "model_asr" -> "Speech Recognition"
         "model_whisper" -> "Whisper"
         "model_kws" -> "Keyword Detection"
+        CatPettingAsset.CATEGORY -> CatPettingAsset.NAME
         "model_now_nudge" -> "Now Nudge Question Model"
         "model_now_nudge_knowledge" -> "Now Nudge Knowledge Model"
         else -> category

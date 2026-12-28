@@ -16,6 +16,7 @@
 
 package com.starception.submission.shared.ui
 
+import com.starception.submission.feature.prayertimes.CatPettingAsset
 import kotlinx.coroutines.flow.collect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -675,6 +676,21 @@ private fun createPrayerTimesViewController(
         var recognitionJob by remember { mutableStateOf<Job?>(null) }
         var automaticTravelDuaRequests by remember { mutableStateOf(0) }
         var contentStorageState by remember { mutableStateOf(ContentStorageState()) }
+        var pettingModel by remember { mutableStateOf<String?>(null) }
+        val pettingDownload = contentStorageState.categories.firstOrNull { it.categoryKey == CatPettingAsset.CATEGORY }
+        LaunchedEffect(pettingDownload?.isDownloaded, pettingDownload?.isDownloading) {
+            pettingModel = withContext(Dispatchers.Default) {
+                val platform = com.starception.submission.core.assets.AssetPlatform
+                val key = CatPettingAsset.KEY
+                val path = platform.cachedPath(key) ?: return@withContext null
+                if (platform.fileSize(path) !in 1L..CatPettingAsset.MAX_BYTES.toLong()) return@withContext null
+                val entry = iosCloudAssets.getCachedManifest()?.assets?.get(key)
+                if (entry != null && !entry.sha256.equals(platform.fileSha256(path), ignoreCase = true)) {
+                    return@withContext null
+                }
+                platform.cachedText(key)
+            }
+        }
         var contentDownloadJobs by remember {
             mutableStateOf<Map<String, Job>>(emptyMap())
         }
@@ -1094,6 +1110,7 @@ private fun createPrayerTimesViewController(
                     desktopGlassRenderer(nativeDesktopNavigation)
                 },
                 LocalContentDownloadState provides contentStorageState,
+                LocalCatPettingModel provides pettingModel,
                 LocalContentDownloadActions provides ContentStorageActions(
                     onRefresh = { refreshContentStorage() },
                     onDownloadCategory = ::downloadContentCategory,

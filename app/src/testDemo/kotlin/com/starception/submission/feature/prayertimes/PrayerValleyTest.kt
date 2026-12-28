@@ -73,10 +73,22 @@ class PrayerValleyTest {
         compose.mainClock.advanceTimeBy(400)
         catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Content"))
         assertTrue(!after.sameAs(snapshot()))
+        catButton.performTouchInput {
+            down(center)
+            moveBy(Offset(10f, 0f), 120)
+            moveBy(Offset(-20f, 0f), 120)
+            moveBy(Offset(20f, 0f), 120)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Playful"))
+        val playful = snapshot()
+        assertTrue(!after.sameAs(playful))
         assertEquals(-1, opened)
         assertTrue(!before.sameAs(after))
         val file = File("build/outputs/valley/pet.png")
         file.parentFile.mkdirs()
+        File(file.parentFile, "playful-cat.png").outputStream().use { playful.compress(Bitmap.CompressFormat.PNG, 100, it) }
         file.outputStream().use { after.compress(Bitmap.CompressFormat.PNG, 100, it) }
         compose.mainClock.advanceTimeBy(3100)
         catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Exploring"))

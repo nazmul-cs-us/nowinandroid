@@ -1166,14 +1166,17 @@ fun PrayerTimesScreen(
     }
 
     val nudgeDay = LocalDate.now().toString()
-    val nowNudgeKnowledgeProvider = remember(screenContext.applicationContext) {
+    val homeAssets = remember(screenContext.applicationContext) {
         val entryPoint = EntryPointAccessors.fromApplication(
             screenContext.applicationContext,
             com.starception.submission.voice.SherpaOnnxTtsEntryPoint::class.java,
         )
+        entryPoint.assetRepository()
+    }
+    val nowNudgeKnowledgeProvider = remember(screenContext.applicationContext) {
         NowNudgeKnowledgeProvider.create(
             context = screenContext.applicationContext,
-            assetRepository = entryPoint.assetRepository(),
+            assetRepository = homeAssets,
             duaRepository = EntryPointAccessors.fromApplication(
                 screenContext.applicationContext,
                 PrayerTimeCalculatorEntryPoint::class.java,
@@ -3100,7 +3103,11 @@ fun PrayerTimesScreen(
                     }
                 }
                 BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
-                val catState = remember { com.starception.submission.feature.prayertimes.ValleyCatState() }
+                val catState = remember { ValleyCatState() }
+                LaunchedEffect(catState, homeAssets) {
+                    homeAssets.downloadedText(CatPettingAsset.KEY, CatPettingAsset.MAX_BYTES)
+                        .collect { catState.updatePettingModel(it) }
+                }
                 val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }

@@ -38,4 +38,63 @@ class CatPettingModelTest {
         assertEquals(Action.PASS, Gesture(0).move(-9f, 0f, 25))
         assertEquals(Action.PASS, Gesture(0).move(40f, 0f, 200))
     }
+
+    @Test fun exportedNetworkMatchesTrainingRuntime() {
+        assertEquals(.000019502f, PettingNetwork.bundled.playfulScore(50f, 1f, 15f), .000001f)
+        assertEquals(.9999234f, PettingNetwork.bundled.playfulScore(150f, 6f, 18f), .000001f)
+    }
+
+    @Test fun downloadedWeightsApplyToNewTouchesAndDeletionRestoresOfflineModel() {
+        val cat = ValleyCatState()
+        val started = Gesture(0, cat.network)
+        val zeros = List(31) { 0f }
+        cat.updatePettingModel("""{"cat_petting_v1":$zeros}""")
+        val next = Gesture(0, cat.network)
+        for (gesture in listOf(started, next)) {
+            gesture.move(10f, 0f, 120)
+            gesture.move(-10f, 0f, 240)
+            gesture.move(10f, 0f, 360)
+        }
+        assertTrue(started.playfulScore > .9f)
+        assertEquals(.5f, next.playfulScore)
+        cat.updatePettingModel(null)
+        assertEquals(PettingNetwork.bundled, cat.network)
+    }
+
+    @Test fun invalidDownloadsFallBackToBundledWeights() {
+        val cat = ValleyCatState()
+        for (payload in listOf(
+            "", "broken", """{"cat_petting_v1":[1]}""",
+            BUNDLED_PETTING_MODEL.replace("_v1", "_v2"),
+            BUNDLED_PETTING_MODEL.replaceFirst("[", "[1e90,"),
+            BUNDLED_PETTING_MODEL.replaceFirst(Regex("""\[.*?,"""), "[999,"),
+            BUNDLED_PETTING_MODEL + " ".repeat(CatPettingAsset.MAX_BYTES),
+        )) {
+            cat.updatePettingModel(BUNDLED_PETTING_MODEL)
+            assertTrue(cat.network !== PettingNetwork.bundled)
+            cat.updatePettingModel(payload)
+            assertEquals(PettingNetwork.bundled, cat.network)
+        }
+    }
+
+    @Test fun modelRespondsToTempoAndForgetsOlderMovements() {
+        val gesture = Gesture(0)
+        var time = 0L
+        var x = 10f
+        fun stroke(delay: Long) {
+            time += delay
+            assertEquals(Action.STROKE, gesture.move(x, 0f, time))
+            x = -x
+        }
+        repeat(2) { stroke(120) }
+        assertEquals(0f, gesture.playfulScore)
+        stroke(120)
+        assertTrue(gesture.playfulScore > .9f)
+        val cat = CatPettingModel()
+        assertEquals(Mood.PLAYFUL, cat.pet(Touch.STROKE, time, .3f, gesture.playfulScore).mood)
+        repeat(5) { stroke(480) }
+        assertTrue(gesture.playfulScore < .2f)
+        assertEquals(Mood.RELAXED, cat.pet(Touch.STROKE, time, .3f, gesture.playfulScore).mood)
+        assertEquals(0f, Gesture(time).playfulScore)
+    }
 }

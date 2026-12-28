@@ -78,6 +78,7 @@ CATEGORY_RULES = [
     ("kws/", "model_kws"),
     ("whisper/", "model_whisper"),
     ("models/now_nudge/", "model_now_nudge"),
+    ("models/cat_petting/", "model_cat_petting"),
     ("models/", "model_whisper"),
     ("tts/kokoro", "model_tts_kokoro"),
     ("tts/vits-mms-ben/", "model_tts_mms_bengali"),
@@ -111,7 +112,7 @@ def get_cdn_key(asset_rel_path: str) -> str:
         return rel
 
     # JSON files
-    if rel.endswith(".json") and not rel.startswith("tts/"):
+    if rel.endswith(".json") and not rel.startswith(("tts/", "models/cat_petting/")):
         return f"json/{os.path.basename(rel)}"
 
     # ML models

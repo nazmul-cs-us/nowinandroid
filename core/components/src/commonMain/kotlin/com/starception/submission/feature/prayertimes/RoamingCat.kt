@@ -54,10 +54,19 @@ class ValleyCatState {
     internal val phase = mutableFloatStateOf(0f)
     internal val trip = mutableStateOf(CatTrip())
     internal val behavior = CatPettingModel()
+    internal var network = PettingNetwork.bundled
+        private set
+
+    /** Each touch keeps the network it started with, even if a download finishes mid-stroke. */
+    fun updatePettingModel(payload: String?) {
+        network = PettingNetwork.parse(payload) ?: PettingNetwork.bundled
+    }
+
     internal var touching by mutableStateOf(false)
     internal var affection by mutableFloatStateOf(0f)
     internal var lean by mutableFloatStateOf(0f)
     internal var comfort by mutableFloatStateOf(0f)
+    internal var playfulness by mutableFloatStateOf(0f)
     internal var purrTime by mutableFloatStateOf(0f)
 
     internal fun advance(seconds: Float) {
@@ -79,8 +88,8 @@ fun PetValleyCat(state: ValleyCatState, modifier: Modifier, scrollOffset: () -> 
     var generation by remember(state) { mutableIntStateOf(0) }
     var startX by remember(state) { mutableFloatStateOf(0f) }
 
-    fun respond(touch: CatPettingModel.Touch, x: Float) {
-        response = state.behavior.pet(touch, clock.elapsedNow().inWholeMilliseconds, x)
+    fun respond(touch: CatPettingModel.Touch, x: Float, playfulScore: Float = 0f) {
+        response = state.behavior.pet(touch, clock.elapsedNow().inWholeMilliseconds, x, playfulScore)
         generation++
     }
 
@@ -101,12 +110,17 @@ fun PetValleyCat(state: ValleyCatState, modifier: Modifier, scrollOffset: () -> 
     val amount = animateFloatAsState(if (response != null) 1f else 0f, tween(240), label = "Pet cat")
     val tilt = animateFloatAsState(response?.lean ?: 0f, tween(160), label = "Nuzzle")
     val comfort = animateFloatAsState(response?.comfort ?: 0f, tween(240), label = "Cat comfort")
+    val playfulness = animateFloatAsState(response?.playfulness ?: 0f, tween(180), label = "Playful rub")
+    LaunchedEffect(state) {
+        snapshotFlow { playfulness.value }.collect { state.playfulness = it }
+    }
     DisposableEffect(state) {
         onDispose {
             state.touching = false
             state.affection = 0f
             state.lean = 0f
             state.comfort = 0f
+            state.playfulness = 0f
         }
     }
     LaunchedEffect(state) {
@@ -140,7 +154,7 @@ fun PetValleyCat(state: ValleyCatState, modifier: Modifier, scrollOffset: () -> 
                 .pointerInput(state) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        val gesture = CatPettingModel.Gesture(down.uptimeMillis)
+                        val gesture = CatPettingModel.Gesture(down.uptimeMillis, state.network)
                         val before = generation
                         val halfWidth = size.width / 2f
                         startX = (down.position.x - halfWidth) / halfWidth
@@ -161,7 +175,11 @@ fun PetValleyCat(state: ValleyCatState, modifier: Modifier, scrollOffset: () -> 
                                     CatPettingModel.Gesture.Action.PASS -> break
                                     CatPettingModel.Gesture.Action.WAIT -> continue
                                     CatPettingModel.Gesture.Action.STROKE -> {
-                                        respond(CatPettingModel.Touch.STROKE, (change.position.x - halfWidth) / halfWidth)
+                                        respond(
+                                            CatPettingModel.Touch.STROKE,
+                                            (change.position.x - halfWidth) / halfWidth,
+                                            gesture.playfulScore,
+                                        )
                                     }
                                     CatPettingModel.Gesture.Action.TRACK -> Unit
                                 }
@@ -243,7 +261,9 @@ internal fun Modifier.roamingCat(state: ValleyCatState, coverHeightPx: Int, nigh
         val pond = time < 20f
         val (x, y, slope, direction, distance, facing, pause, duration, perch) = catPose(span, state.trip.value, time)
         val pet = state.affection
-        val relaxed = ease((state.comfort - .16f) / .56f)
+        // Slow strokes settle the cat. A quick rub perks it up to follow the hand.
+        val playful = state.playfulness * pet
+        val relaxed = ease((state.comfort - .16f) / .56f) * (1f - playful)
         val purr = sin(state.purrTime * PI.toFloat() * 2f) * relaxed
         val rest = ease(min(pause, duration - pause) / .8f)
         val drink = if (pond) rest else 0f
@@ -255,11 +275,11 @@ internal fun Modifier.roamingCat(state: ValleyCatState, coverHeightPx: Int, nigh
                 scale(unit * direction, unit, Offset.Zero) {
                     // Settle onto the haunches and turn toward the hand as comfort builds.
                     val settled = sit + (1f - sit) * relaxed * pet
-                    val lean = state.lean * direction
+                    val lean = state.lean * direction * (1f + playful)
                     val look = facing * (1f - .6f * relaxed * pet)
                     with(cat) {
                         walk(distance, drink * (1f - pet), pause, settled, look, reach * (1f - pet),
-                            time, pet, lean, purr)
+                            time, pet, lean, purr, playful, state.purrTime)
                     }
                 }
             }
@@ -340,9 +360,14 @@ private class RoamingCat(night: Boolean) {
         }
     }
 
-    fun DrawScope.walk(distance: Float, drink: Float, pause: Float, sit: Float, facing: Float, reach: Float, time: Float, pet: Float, lean: Float, purr: Float) {
+    fun DrawScope.walk(
+        distance: Float, drink: Float, pause: Float, sit: Float, facing: Float, reach: Float, time: Float,
+        pet: Float, lean: Float, purr: Float, playful: Float, petTime: Float,
+    ) {
+        val flick = playful * sin(petTime * 4f * PI.toFloat())
+        val closed = pet * (1f - playful)
         if (pet > 0f) {
-            translate(5f * facing, -23f - 8f * pet - 1.4f * purr) {
+            translate(5f * facing, -23f - 8f * pet - 1.4f * purr - 2f * flick) {
                 drawPath(heart, Color(0xFFFF8394), alpha = pet)
             }
         }
@@ -363,7 +388,7 @@ private class RoamingCat(night: Boolean) {
         leg(-hip, step + .5f, shade, bob, drink, sit, strideWeight)
         leg(hip, step + .75f, shade, bob, drink, sit, strideWeight)
         translate(top = bob) {
-            swishTail(time + pet * .6f + purr * .16f, facing, drink, sit, reach)
+            swishTail(time + pet * .6f + purr * .16f + flick * .65f, facing, drink, sit, reach)
             rotate(14f * drink - 53f * sit, Offset(0f, -9f)) {
                 scale(.52f + .48f * facing, 1f, Offset.Zero) { drawPath(body, coat) }
                 drawCircle(ginger, 3.6f, Offset(-5.6f * facing, -9f))
@@ -377,14 +402,14 @@ private class RoamingCat(night: Boolean) {
                         }
                         drawCircle(ginger, 2f, Offset(8.5f, -13.6f), alpha = facing)
                         val eye = Offset(10.6f + .7f * facing, -13f)
-                        drawCircle(dark, .65f, eye, alpha = 1f - pet)
-                        if (pet > 0f) {
-                            drawLine(dark, eye - Offset(.8f, 0f), eye + Offset(.8f, 0f), .5f, StrokeCap.Round, alpha = pet)
+                        drawCircle(dark, .65f, eye, alpha = 1f - closed)
+                        if (closed > 0f) {
+                            drawLine(dark, eye - Offset(.8f, 0f), eye + Offset(.8f, 0f), .5f, StrokeCap.Round, alpha = closed)
                         }
                         val farEye = Offset(7.4f, -13f)
-                        drawCircle(dark, .65f, farEye, alpha = (1f - facing) * (1f - pet))
-                        if (pet > 0f && facing < 1f) drawLine(dark, farEye - Offset(.8f, 0f),
-                            farEye + Offset(.8f, 0f), .5f, StrokeCap.Round, alpha = pet * (1f - facing))
+                        drawCircle(dark, .65f, farEye, alpha = (1f - facing) * (1f - closed))
+                        if (closed > 0f && facing < 1f) drawLine(dark, farEye - Offset(.8f, 0f),
+                            farEye + Offset(.8f, 0f), .5f, StrokeCap.Round, alpha = closed * (1f - facing))
                         drawCircle(dark, .48f, Offset(9f + 4.7f * facing, -11.6f - .4f * facing))
                     }
                 }

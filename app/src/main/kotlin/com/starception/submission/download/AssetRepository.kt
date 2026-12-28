@@ -16,6 +16,11 @@
 
 package com.starception.submission.download
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import java.io.IOException
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -87,6 +92,20 @@ class AssetRepository @Inject constructor(
      */
     fun getDownloadState(cdnKey: String): Flow<AssetDownloadManager.DownloadState> =
         downloadManager.getDownloadState(cdnKey)
+
+    /** Observe an optional small text asset without initiating a download or reading on the UI thread. */
+    fun downloadedText(cdnKey: String, maxBytes: Int): Flow<String?> = flow {
+        getDownloadState(cdnKey).collect { emit(it) }
+    }.map { state ->
+        if (state != AssetDownloadManager.DownloadState.Completed) return@map null
+        val file = downloadManager.getAssetFile(cdnKey) ?: return@map null
+        if (file.length() !in 1L..maxBytes.toLong() || !downloadManager.isChecksumValid(cdnKey)) return@map null
+        try {
+            file.readText()
+        } catch (_: IOException) {
+            null // A simultaneous removal can race the read.
+        }
+    }.flowOn(Dispatchers.IO)
 
     /**
      * Map from the CDN key back to the original bundled asset path.

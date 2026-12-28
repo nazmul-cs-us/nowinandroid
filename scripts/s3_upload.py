@@ -45,11 +45,9 @@ def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def upload_file(cdn_key, local_path, content_type="application/octet-stream"):
-    """Upload a file to R2 using AWS Signature V4."""
-    with open(local_path, "rb") as f:
-        body = f.read()
-
+def signed_request(cdn_key, body=None, content_type="application/octet-stream", *, if_match=None, create=False):
+    """Sign an R2 read or write. Conditional writes protect the live asset catalog."""
+    method = "GET" if body is None else "PUT"
     now = datetime.now(timezone.utc)
     amz_date = now.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = now.strftime("%Y%m%d")
@@ -57,7 +55,7 @@ def upload_file(cdn_key, local_path, content_type="application/octet-stream"):
     host = f"{ACCOUNT_ID}.r2.cloudflarestorage.com"
     canonical_uri = "/" + "/".join(urllib.parse.quote(seg, safe="") for seg in f"{BUCKET_NAME}/{cdn_key}".split("/"))
 
-    payload_hash = sha256_hex(body)
+    payload_hash = sha256_hex(body or b"")
 
     canonical_headers = (
         f"content-type:{content_type}\n"
@@ -68,7 +66,7 @@ def upload_file(cdn_key, local_path, content_type="application/octet-stream"):
     signed_headers = "content-type;host;x-amz-content-sha256;x-amz-date"
 
     canonical_request = (
-        f"PUT\n"
+        f"{method}\n"
         f"{canonical_uri}\n"
         f"\n"
         f"{canonical_headers}\n"
@@ -102,7 +100,17 @@ def upload_file(cdn_key, local_path, content_type="application/octet-stream"):
         "Authorization": authorization,
     }
 
-    req = urllib.request.Request(url, data=body, headers=headers, method="PUT")
+    if if_match:
+        headers["If-Match"] = if_match
+    if create:
+        headers["If-None-Match"] = "*"
+    return urllib.request.Request(url, data=body, headers=headers, method=method)
+
+
+def upload_file(cdn_key, local_path, content_type="application/octet-stream"):
+    """Upload a single file to R2 using AWS Signature V4."""
+    with open(local_path, "rb") as f:
+        req = signed_request(cdn_key, f.read(), content_type)
     try:
         response = urllib.request.urlopen(req, timeout=600)
         return response.status == 200
