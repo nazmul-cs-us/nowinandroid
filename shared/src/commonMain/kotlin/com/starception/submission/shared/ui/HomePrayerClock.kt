@@ -36,6 +36,7 @@ internal fun HomePrayerClock(
     slots: List<SharedPrayerSlot>,
     zone: TimeZone,
     modifier: Modifier,
+    dashboard: Boolean = false,
 ) {
     val instant by produceState(Clock.System.now()) {
         while (true) {
@@ -44,5 +45,5 @@ internal fun HomePrayerClock(
         }
     }
     val reading = valleyReading(slots, instant, zone)
-    ValleyClockFace(reading.text, reading.subtitle, modifier)
+    ValleyClockFace(reading.text, reading.subtitle, modifier, dashboard)
 }

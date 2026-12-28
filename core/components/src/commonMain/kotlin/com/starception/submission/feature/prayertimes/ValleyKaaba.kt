@@ -11,6 +11,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.translate
 import com.starception.submission.core.images.resources.Res
 import com.starception.submission.core.images.resources.valley_kaaba
@@ -185,77 +188,188 @@ private class CourtyardView(orbit: Float, pitch: Float) {
         scope.drawLine(Color(0xFFE8A341), lip, project(Offset(63f, 0f), roof - 3f), 2f)
     }
 
-    // Project the semicircular marble enclosure in the same coordinate system
-    // as the Kaaba so it foreshortens and passes behind the building.
+    // Render the inner lining, outer marble and coping separately. At eye
+    // level the near wall hides the lining, while a lifted camera sees the rim.
     private fun drawHijr(scope: DrawScope, sky: ValleySky, near: Boolean) = with(scope) {
         val stone = lerp(Color(0xFFB5C5DE), Color(0xFFFFF5E6), sky.daylight)
-        val trim = lerp(Color(0xFF536483), Color(0xFFA79579), sky.daylight)
-        // Split the two sides at the camera plane through the Kaaba, so the
-        // building can occlude individual lamps as the viewer turns.
-        fun visible(point: Offset) = (point.x * eye.x + point.y * eye.y >= 0f) == near
+        val trim = lerp(Color(0xFF354359), Color(0xFF72685B), sky.daylight)
+        fun depth(point: Offset) = point.x * eye.x + point.y * eye.y
+        fun visible(point: Offset) = (depth(point) >= 0f) == near
         val wall = Path()
-        for (i in 0 until hijrRim.lastIndex) {
-            val a = hijrRim[i]
-            val b = hijrRim[i + 1]
-            if (!visible((a + b) * .5f)) continue
+        fun panel(a: Offset, b: Offset, c: Offset, d: Offset, color: Color) {
+            wall.rewind()
+            wall.moveTo(a.x, a.y)
+            wall.lineTo(b.x, b.y)
+            wall.lineTo(c.x, c.y)
+            wall.lineTo(d.x, d.y)
+            wall.close()
+            drawPath(wall, color)
+        }
+        for (i in listOf(0, hijrRim.lastIndex)) {
+            if (!visible(hijrRim[i])) continue
+            val a = innerRim[i]
+            val b = outerRim[i]
+            if ((if (i == 0) eye.y else -eye.y) * distance * forward > 41f) {
+                panel(project(a), project(b), project(b, 9f), project(a, 9f), lerp(stone, trim, .31f))
+            }
+        }
+        val bays = (0 until hijrRim.lastIndex).filter { visible(hijrRim[it] + hijrRim[it + 1]) }
+            .sortedBy { depth(hijrRim[it] + hijrRim[it + 1]) }
+        for (i in bays) {
+            val radial = (hijrRim[i] + hijrRim[i + 1]) * .5f - hijrCenter
+            val outside = depth(radial) * distance * forward >
+                radial.x * hijrCenter.x + 41f * 41f
+            val rim = if (outside) outerRim else innerRim
+            val a = rim[i]
+            val b = rim[i + 1]
+            val light = (radial.x * .6f + radial.y * .8f) / 41f
+            val marble = lerp(stone, trim, if (outside) .16f - light * .14f else .53f + light * .16f)
             val top = project(a, 9f)
             val end = project(b, 9f)
-            val base = project(a)
-            val foot = project(b)
-            wall.rewind()
-            wall.moveTo(base.x, base.y)
-            wall.lineTo(foot.x, foot.y)
-            wall.lineTo(end.x, end.y)
-            wall.lineTo(top.x, top.y)
-            wall.close()
-            drawPath(wall, stone)
-            drawLine(trim, base, foot, 1.2f, StrokeCap.Round)
-            drawLine(trim, project(a, 5f), project(b, 5f), .6f, StrokeCap.Round)
-            if (i % 3 == 1) drawCircle(trim, 1f, project(a, 5f))
-            drawLine(trim, top, end, 1.6f + 4f * up, StrokeCap.Round)
-            drawLine(stone, top, end, .8f + 3.6f * up, StrokeCap.Round)
+            panel(project(a), project(b), end, top, marble)
+            drawLine(if (i % 4 == 0) lerp(marble, trim, .32f) else marble, project(a), top, .26f)
+            drawLine(trim, project(a, 1f), project(b, 1f), 1.1f, StrokeCap.Round)
+            if (outside) {
+                drawLine(trim, project(a, 5f), project(b, 5f), .21f, StrokeCap.Round)
+                if (i % 4 == 2) {
+                    val center = project((a + b) * .5f, 5f)
+                    val radius = min(.79f, abs(end.x - top.x) * .38f)
+                    if (radius > .2f) {
+                        val origin = center - Offset(radius, .79f)
+                        val size = Size(2f * radius, 1.58f)
+                        drawOval(marble, origin, size)
+                        drawOval(trim, origin, size, style = Stroke(.2f))
+                    }
+                }
+            }
+            val inner = project(innerRim[i], 9f)
+            val outer = project(outerRim[i], 9f)
+            val coping = lerp(stone, Color.White, .18f + .12f * light)
+            panel(inner, outer, project(outerRim[i + 1], 9f), project(innerRim[i + 1], 9f), coping)
+            drawLine(if (i % 4 == 0) lerp(coping, trim, .22f) else coping, inner, outer, .3f)
+            drawLine(trim, top, end, .38f, StrokeCap.Round)
         }
-        // These three lanterns belong to the Hijr, separate from the tawaf sign.
-        for (i in 4..28 step 12) {
-            val point = hijrRim[i]
-            if (!visible(point)) continue
-            val base = project(point, 9f)
-            val bottom = project(point, 14f)
-            val cap = project(point, 20f)
-            val gold = Color(0xFFB48A42)
-            val glass = lerp(Color(0xFF49FF94), Color(0xFF00AB58), sky.daylight)
-            drawLine(gold, base, cap, 1.2f)
-            drawCircle(gold, 1.65f, base)
-            drawLine(Color(0xFF69522D), bottom, cap, 4.8f, StrokeCap.Round)
-            drawLine(glass, bottom, cap, 3.6f, StrokeCap.Round)
-            drawLine(Color(0xFFCEFFD1), bottom, cap, 1f, StrokeCap.Round)
-            drawCircle(gold, 1.8f, project(point, 21f))
-            drawCircle(Color(0xFFF5D990), .85f, project(point, 22f))
+        // The three fixed lanterns are independent of the tawaf start sign.
+        for (point in lanterns.sortedBy { depth(it) }) {
+            if (visible(point)) drawLantern(this, point)
         }
+    }
+
+    private fun drawLantern(scope: DrawScope, point: Offset) = with(scope) {
+        val base = project(point, 9f)
+        val tip = project(point, 27f)
+        val width = distance / (distance - (point.x * eye.x + point.y * eye.y) * forward + 16f * up)
+        val height = (base.y - tip.y) / 18f
+        drawOval(Color(0x53251F17), base - Offset(2.2f, .65f) * width, Size(4.4f * width, 1.3f * width))
+        if (height > .03f) {
+            val axis = Matrix().apply {
+                this[0, 0] = width
+                this[1, 0] = (base.x - tip.x) / 18f
+                this[1, 1] = height
+                this[3, 0] = base.x
+                this[3, 1] = base.y
+            }
+            withTransform({ transform(axis) }) { lanternBody() }
+        }
+        if (up > .25f) {
+            drawOval(brass, project(point, 23f) - Offset(1.8f, 1.8f * up) * width,
+                Size(3.6f * width, 3.6f * width * up))
+            drawCircle(Color(0xFFFFDC82), .5f * width, project(point, 24f))
+        }
+    }
+
+    private fun DrawScope.lanternBody() {
+        drawPath(lanternFrame, brass)
+        drawRect(lanternGlass, Offset(-1.51f, -13.7f), Size(3.02f, 5.4f))
+        for (side in listOf(-1f, 1f)) {
+            val x = side * .76f
+            drawLine(Color(0x983A5423), Offset(x, -13.7f), Offset(x, -8.3f), .18f)
+        }
+        for (y in listOf(-14.2f, -7.9f, -1.1f)) {
+            drawLine(Color(0xFFEFCC78), Offset(-1.5f, y), Offset(1.5f, y), .2f)
+        }
+        drawCircle(Color(0xFFEBCA7A), .37f, Offset(0f, -15.9f))
     }
 
     private fun drawStation(scope: DrawScope) = with(scope) {
         val base = project(station)
-        val top = project(station, 13f)
+        val roof = project(station, 16f)
         val factor = distance / (distance - (station.x * eye.x + station.y * eye.y) * forward + 25f * up)
-        val height = ((base.y - top.y) / 13f).coerceAtLeast(0f)
-        translate(base.x, base.y) {
-            scale(factor, height.coerceAtLeast(.01f), Offset.Zero) {
-                drawOval(Color(0x43332312), Offset(-7f, -1f), Size(14f, 2.5f))
-                drawCircle(Color(0xFFD7A549), 4.6f, Offset(0f, -13f))
-                drawRect(Color(0xFF8D612C), Offset(-5f, -13f), Size(10f, 13f))
-                for (i in -1..1) {
-                    val x = 3f * i
-                    drawLine(Color(0xFFFFDB80), Offset(x, -12f), Offset(x, -2f), 1.1f)
-                    drawLine(Color(0xFF443936), Offset(x + 1.3f, -10f), Offset(x + 1.3f, -4f), 1f)
+        val shadowHeight = (1.2f + up * 4.8f) * factor
+        drawOval(Color(0x45332312), base - Offset(6.6f * factor, shadowHeight),
+            Size(13.2f * factor, 2f * shadowHeight))
+
+        // The octagonal panels turn with the courtyard. Project the corners
+        // individually so the cap also has a footprint in the overhead view.
+        val corners = stationOctagon.map { station + it }
+        val eaves = corners.map { project(it, 16f) }
+        val foot = corners.map { project(it) }
+        val path = Path()
+        val order = corners.indices.sortedBy { i ->
+            val mid = corners[i] + corners[(i + 1) % 8]
+            mid.x * eye.x + mid.y * eye.y
+        }
+        for (i in order) {
+            val j = (i + 1) % 8
+            val a = foot[i]
+            val b = foot[j]
+            val across = (b - a) / 4f
+            val vertical = (eaves[i] - a) / 16f
+            if (across.x * vertical.y - across.y * vertical.x >= 0f) continue
+            val panel = Matrix().apply {
+                this[0, 0] = across.x
+                this[0, 1] = across.y
+                this[1, 0] = vertical.x
+                this[1, 1] = vertical.y
+                this[3, 0] = a.x
+                this[3, 1] = a.y
+            }
+            withTransform({ transform(panel) }) {
+                drawRect(Color(0xFF251C1A), Offset(-.08f, 0f), Size(4.16f, 16f))
+                drawRect(Color(0xFF976526), Offset(0f, 0f), Size(4f, 6f))
+                drawPath(stationGrille, Color(0xFFE6B55E), style = Stroke(.155f))
+                drawPath(stationStuds, Color(0xFFFFE9BC))
+                drawPath(stationMesh, Color(0xFF4F351B), style = Stroke(.12f))
+                drawLine(Color(0xFFEDBB65), Offset(0f, 0f), Offset(0f, 16f), .36f)
+                for (y in stationBands) {
+                    drawLine(Color(0xFF5A3514), Offset(0f, y), Offset(4f, y), .65f)
+                    drawLine(Color(0xFFFFDA8B), Offset(0f, y), Offset(4f, y), .32f)
                 }
-                for (y in listOf(-13f, -2f)) drawLine(Color(0xFFF7C76A), Offset(-5.5f, y), Offset(5.5f, y), 1.6f)
+                drawCircle(Color(0xFFEDBA5A), .51f, Offset(2f, 10.7f))
+                drawCircle(Color(0xFF402E17), .30f, Offset(2f, 10.7f))
+                val shadow = ((a.x + b.x) * .5f - base.x) / (6f * factor)
+                drawRect(Color.Black.copy(alpha = (.17f + .19f * shadow).coerceIn(0f, .4f)),
+                    Offset.Zero, Size(4f, 16f))
             }
         }
-        if (up > 0f) {
-            drawCircle(Color(0xFF926531), 5.6f * up, top)
-            drawCircle(Color(0xFFD7A549), 4.6f * up, top)
-            drawCircle(Color(0xFFFFE2A1), 2f * up, top - Offset(up, up))
+        val cap = project(station, 18f)
+        for (i in order) {
+            val a = eaves[i]
+            val b = eaves[(i + 1) % 8]
+            path.rewind()
+            path.moveTo(a.x, a.y)
+            path.lineTo(b.x, b.y)
+            path.lineTo(cap.x, cap.y)
+            path.close()
+            val shade = ((a.x + b.x - 2f * roof.x) / (22f * factor) + .5f).coerceIn(0f, 1f)
+            drawPath(path, lerp(Color(0xFFF4CD7E), Color(0xFF754619), shade))
+            drawLine(Color(0xFF75521F), a, cap, .18f)
+            for (rib in 1..5) {
+                val start = a + (b - a) * (rib / 6f)
+                drawLine(Color(0x80462C0F), start, cap, .1f)
+            }
+        }
+        translate(cap.x, cap.y) {
+            scale(factor, factor, Offset.Zero) {
+                if (up > 0f) drawOval(brass, Offset(-1.56f, -1.56f * up), Size(3.12f, 3.12f * up))
+                if (forward > .04f) scale(1f, forward, Offset.Zero) {
+                    drawPath(stationDome, brass)
+                    drawLine(Color(0xFFFFD382), Offset(-1.55f, 0f), Offset(1.55f, 0f), .32f)
+                    drawLine(Color(0xFFAB792A), Offset(0f, -3f), Offset(0f, -4.1f), .4f)
+                    drawArc(Color(0xFFDEA949), -46f, 272f, false,
+                        Offset(-.62f, -5.2f), Size(1.24f, 1.24f), style = Stroke(.32f))
+                }
+            }
         }
     }
 
@@ -274,11 +388,71 @@ private class CourtyardView(orbit: Float, pitch: Float) {
     }
 
     private companion object {
-        val hijrRim = List(33) { i ->
-            val angle = i * PI.toFloat() / 32f
-            Offset(58f + 41f * sin(angle), 41f * cos(angle))
+        val hijrCenter = Offset(58f, 0f)
+        fun rim(radius: Float) = List(49) { i ->
+            val angle = i * PI.toFloat() / 48f
+            hijrCenter + Offset(radius * sin(angle), radius * cos(angle))
         }
+        val hijrRim = rim(41f)
+        val innerRim = rim(37.8f)
+        val outerRim = rim(44.2f)
+        val lanterns = listOf(hijrRim[6], hijrRim[24], hijrRim[42])
+        val brass = Brush.horizontalGradient(
+            listOf(Color(0xFF352713), Color(0xFFAB803C), Color(0xFFF5D68B), Color(0xFF73501D), Color(0xFF302417)),
+            -1.9f, 1.9f,
+        )
+        val lanternGlass = Brush.horizontalGradient(
+            listOf(Color(0xFF008A47), Color(0xFF52F55D), Color(0xFFB1FF7C), Color(0xFF35DE49), Color(0xFF00824C)),
+            -1.51f, 1.51f,
+        )
+        val lanternFrame = PathParser().parsePathString(
+            "M-1.9 0 V-.65 L-.64 -1.65 L-.26 -2 V-6.3 L-1.9 -7.8 V-14.4 L-.52 -15.5 " +
+                "L0 -18 L.52 -15.5 L1.9 -14.4 V-7.8 L.26 -6.3 V-2 L.64 -1.65 L1.9 -.65 V0Z",
+        ).toPath()
         val station = Offset(24f, 94f)
+        val stationOctagon = List(8) { i ->
+            val angle = (i - .5f) * PI.toFloat() / 4f
+            Offset(5.35f * sin(angle), 5.35f * cos(angle))
+        }
+        val stationBands = floatArrayOf(.45f, 1.4f, 5f, 5.8f, 15.74f)
+        val stationDome = PathParser().parsePathString(
+            "M-1.4 0 V-1.8 C-1.4 -4 1.4 -4 1.4 -1.8 V0 Z",
+        ).toPath()
+        val stationGrille = Path().apply {
+            for (row in 0..6) for (column in 0..2) {
+                val x = .8f + 1.2f * column
+                val y = 7.1f + 1.2f * row
+                moveTo(x, y - .62f)
+                lineTo(x + .51f, y - .3f)
+                lineTo(x + .51f, y + .3f)
+                lineTo(x, y + .62f)
+                lineTo(x - .51f, y + .3f)
+                lineTo(x - .51f, y - .3f)
+                close()
+            }
+        }
+        val stationStuds = Path().apply {
+            for (row in 0..6) for (col in 0..3) {
+                val x = .2f + 1.2f * col
+                val y = 7.1f + 1.2f * row
+                moveTo(x, y - .21f)
+                lineTo(x + .14f, y)
+                lineTo(x, y + .21f)
+                lineTo(x - .14f, y)
+                close()
+            }
+        }
+        val stationMesh = Path().apply {
+            for (row in 0..3) for (column in 0..4) {
+                val x = .4f + .8f * column
+                val y = 2f + .8f * row
+                moveTo(x, y - .4f)
+                lineTo(x + .4f, y)
+                lineTo(x, y + .4f)
+                lineTo(x - .4f, y)
+                close()
+            }
+        }
         val normals = listOf(Offset(0f, 1f), Offset(1f, 0f), Offset(0f, -1f), Offset(-1f, 0f))
         val frameUV = listOf(
             Offset(243f, 510f), Offset(264f, 528f), Offset(264f, 566f),

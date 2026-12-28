@@ -10,7 +10,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -74,7 +76,7 @@ internal fun DesktopHome(
     location: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(screenCanvasBrush()).testTag("desktop-home")) {
-        val layout = dashboardLayout(maxWidth.value, LocalDensity.current.fontScale)
+        val layout = dashboardLayout(maxWidth.value, LocalDensity.current.fontScale, maxHeight.value)
         val scrollState = rememberScrollState()
         val pager = rememberPagerState(initialPage = page) { 5 }
         val latestPageChange by rememberUpdatedState(onPageChange)
@@ -98,160 +100,133 @@ internal fun DesktopHome(
                 }
             }.filterNotNull().collect { latestLoadMore() }
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = layout.gutter.dp).padding(top = 12.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onOpenProfile) {
-                    Icon(Icons.Rounded.AccountCircle, profileLabel, Modifier.size(32.dp))
-                }
-                Text("Home", Modifier.weight(1f).padding(start = 12.dp),
-                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                val toolbarColors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledIconButton(
-                        colors = toolbarColors,
-                        onClick = onOpenSearch,
-                        modifier = Modifier.testTag("desktopToolbarSearch"),
-                    ) { Icon(Icons.Rounded.Search, "Search") }
-                    FilledIconButton(
-                        colors = toolbarColors,
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("desktopToolbarSettings"),
-                    ) { Icon(Icons.Rounded.Settings, "Settings") }
-                }
-            }
-            val insights: @Composable () -> Unit = {
-                Column {
-                    DesktopHomeInsights(
-                        pager, prayerClock, scrollState.value < loadDistance + with(LocalDensity.current) { layout.artworkHeight.dp.roundToPx() },
-                        skyInformation, currentPrayer, nextPrayer, countdown, prayerAlert, salahStatus,
-                        readingSurah, readingSurahNumber, valleySky, layout.artworkHeight.dp, onOpenInsight, onOpenQibla,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    location()
-                }
-            }
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(scrollState).padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (layout.sideBySide) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column(Modifier.weight(1f)) { insights() }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            schedule(layout.prayerColumns, layout.prayerRowHeight.dp)
-                            if (layout.prayerColumns == 3) {
-                                Box(Modifier.heightIn(min = 148.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-                                    propagateMinConstraints = true) { reflection() }
+        val gutter = layout.gutter.dp
+        val heroHeight = layout.artworkHeight.dp
+        // Reserve the full daily arc so the heading stays still as the disc moves.
+        val headingTop = heroHeight * .30f + 12.dp
+        val density = LocalDensity.current
+        val visible by remember(heroHeight, layout.sideBySide, scrollState, density) {
+            val height = with(density) { heroHeight.roundToPx() }
+            derivedStateOf { layout.sideBySide || scrollState.value < height }
+        }
+        val artwork: @Composable () -> Unit = {
+            Box(Modifier.fillMaxWidth()) {
+                HorizontalPager(
+                    pager, modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight).testTag("desktop-home-canvas"),
+                ) { index ->
+                    val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
+                    val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
+                    Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).clickable { onOpenInsight(index) }) {
+                        Box(Modifier.matchParentSize()) {
+                            PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true)
+                        }
+                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                            0f to Color(0x990B1B2E), .30f to Color.Transparent,
+                            .60f to Color.Transparent, 1f to Color(0x99061420),
+                        )))
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = heroHeight)
+                                .padding(start = gutter, end = gutter, top = headingTop, bottom = 88.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (index == 0) prayerClock(Modifier.fillMaxWidth())
+                            else HomeCoverEngraving(
+                                skyInformation.detailFor(index) ?: HomeCoverSkyDetail(copy.eyebrow),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                            )
+                            if (index != 0 || alert != null) {
+                                Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (index != 0) Text(copy.eyebrow, style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White.copy(alpha = .83f))
+                                    Text(alert?.let { "Go to Mosque for ${it.prayerName}" } ?: copy.title,
+                                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    if (alert != null) {
+                                        Text("${alert.countdownMinutes}m left", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                        LinearProgressIndicator(progress = { alert.fillProgress },
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                            color = Color.White, trackColor = Color.White.copy(alpha = .24f))
+                                    }
+                                    if (index != 0) Text(copy.detail, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                    if (index == 1) salahStatus()
+                                }
                             }
                         }
                     }
-                } else {
-                    insights()
-                    schedule(layout.prayerColumns, layout.prayerRowHeight.dp)
                 }
-                if (layout.prayerColumns != 3) reflection()
+                Row(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenProfile) {
+                        Icon(Icons.Rounded.AccountCircle, profileLabel, Modifier.size(34.dp), tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                        Text(if (profileLabel == "Sign In" || profileLabel.isBlank()) "Salam" else "Salam, $profileLabel",
+                            modifier = Modifier.clickable(onClick = onOpenProfile), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = Color.White,
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        location()
+                    }
+                    val controls = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color(0x420B1726), contentColor = Color.White,
+                    )
+                    FilledIconButton(onClick = onOpenQibla, colors = controls) { Icon(Icons.Rounded.Explore, "Open Qibla") }
+                    FilledIconButton(onClick = onOpenSearch, colors = controls, modifier = Modifier.testTag("desktopToolbarSearch")) {
+                        Icon(Icons.Rounded.Search, "Search")
+                    }
+                    FilledIconButton(onClick = onOpenSettings, colors = controls, modifier = Modifier.testTag("desktopToolbarSettings")) {
+                        Icon(Icons.Rounded.Settings, "Settings")
+                    }
+                }
+                DesktopInsightTabs(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+            }
+        }
+        val feed: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth().padding(gutter), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                schedule(layout.prayerColumns, layout.prayerRowHeight.dp)
+                reflection()
                 readings(layout.readingColumns) { scrollState.isScrollInProgress || pager.isScrollInProgress }
+            }
+        }
+        if (layout.sideBySide) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(layout.artworkWidth.dp).fillMaxHeight()) { artwork() }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = desktopFeedLimit.dp).fillMaxSize().verticalScroll(scrollState)) {
+                        feed()
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
+                artwork()
+                feed()
             }
         }
     }
 }
 
 @Composable
-private fun DesktopHomeInsights(
-    pager: PagerState,
-    prayerClock: @Composable (Modifier) -> Unit,
-    visible: Boolean,
-    skyInformation: HomeCoverSkyInformation,
-    currentPrayer: String,
-    nextPrayer: String,
-    countdown: String,
-    prayerAlert: PrayerAlertState,
-    salahStatus: @Composable () -> Unit,
-    readingSurah: String,
-    readingSurahNumber: Int,
-    valleySky: ValleySky,
-    heroHeight: Dp,
-    onOpenInsight: (Int) -> Unit,
-    onOpenQibla: () -> Unit,
-) {
+private fun DesktopInsightTabs(pager: PagerState, modifier: Modifier) {
     val scope = rememberCoroutineScope()
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Insights", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Row {
-            repeat(pager.pageCount) { index ->
+    val labels = listOf("Prayer now", "Salah", "Reading", "Qibla", "Suggested")
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val compact = maxWidth < 476.dp * LocalDensity.current.fontScale
+        Row(Modifier.background(Color(0x73081420), CircleShape).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            labels.forEachIndexed { index, label ->
                 val active = index == pager.currentPage
-                IconButton(
+                TextButton(
                     onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = tween(380)) } },
-                    modifier = Modifier.size(32.dp).semantics {
-                        contentDescription = "Show insight ${index + 1} of 5"
-                        selected = active
-                    },
+                    modifier = Modifier.heightIn(min = 40.dp).widthIn(min = if (compact) 40.dp else 82.dp)
+                        .semantics { contentDescription = "Show insight ${index + 1} of 5"; selected = active },
+                    contentPadding = PaddingValues(horizontal = if (compact) 6.dp else 10.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (active) Color.White else Color.Transparent,
+                        contentColor = if (active) Color(0xFF142D33) else Color.White,
+                    ),
                 ) {
-                    Box(Modifier.size(if (active) 20.dp else 8.dp, 8.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = if (active) 1f else .3f), CircleShape))
+                    if (compact && !active) Box(Modifier.size(6.dp).background(Color.White.copy(alpha = .75f), CircleShape))
+                    else Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
                 }
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    HorizontalPager(pager, modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight).testTag("desktop-home-canvas")) { index ->
-        val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
-        val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
-        Surface(onClick = { onOpenInsight(index) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
-                Box(Modifier.matchParentSize()) {
-                    PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat())
-                }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = heroHeight).padding(20.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val detail = if (index == 0) null else skyInformation.detailFor(index)
-                    if (index == 0) {
-                        prayerClock(Modifier.fillMaxWidth().padding(top = heroHeight * .31f - 20.dp).height(heroHeight * .18f))
-                    } else {
-                        HomeCoverEngraving(
-                            detail ?: HomeCoverSkyDetail(copy.eyebrow),
-                            modifier = Modifier.fillMaxWidth().padding(top = heroHeight * .31f - 20.dp).padding(horizontal = 32.dp),
-                        )
-                    }
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (detail != null) Text(copy.eyebrow, style = MaterialTheme.typography.labelLarge, color = Color.White)
-                        if (index != 0 || alert != null) {
-                            Text(alert?.let { "Go to Mosque for ${it.prayerName}" } ?: copy.title,
-                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        }
-                        if (alert != null) {
-                            Text("${alert.countdownMinutes}m left", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                            LinearProgressIndicator(
-                                progress = { alert.fillProgress },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = .24f),
-                            )
-                        }
-                        if (index != 0) Text(copy.detail, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .9f))
-                        if (index == 1) salahStatus()
-                    }
-                }
-                FilledIconButton(
-                    onClick = onOpenQibla,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = .78f), contentColor = Color.White),
-                ) { Icon(Icons.Rounded.Explore, "Open Qibla") }
             }
         }
     }

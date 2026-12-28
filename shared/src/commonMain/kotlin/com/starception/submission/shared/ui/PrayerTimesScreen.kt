@@ -979,7 +979,7 @@ fun PrayerTimesScreen(
                                       DesktopHome(
                                           valleySky = valleySky,
                                           prayerClock = { modifier ->
-                                              HomePrayerClock(day.slots, prayerTimeZone, modifier)
+                                              HomePrayerClock(day.slots, prayerTimeZone, modifier, dashboard = true)
                                           },
                                           page = coverPage,
                                           onPageChange = { coverPage = it },
@@ -1026,7 +1026,7 @@ fun PrayerTimesScreen(
                                               Surface(
                                                   onClick = ::openReflection,
                                                   modifier = Modifier.fillMaxWidth().testTag("desktop-home-reflection"),
-                                                  color = MaterialTheme.colorScheme.surfaceContainer,
+                                                  color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .48f),
                                                   shape = RoundedCornerShape(16.dp),
                                               ) {
                                                   Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1042,7 +1042,7 @@ fun PrayerTimesScreen(
                                           },
                                           readings = { columns, isScrolling ->
                                               HomeReadingRecommendations(
-                                                  columns = columns,
+                                                  desktopColumns = columns,
                                                   isScrolling = isScrolling,
                                                   onReadingExpandedChange = { inlineReadingOpen = it },
                                                   day = today,
@@ -1055,10 +1055,16 @@ fun PrayerTimesScreen(
                                               )
                                           },
                                           location = {
-                                              LocationWeatherRow(placeName = placeName,
-                                                  temperatureCelsius = day.temperatureCelsius, conditionLabel = day.conditionLabel,
-                                                  isLocating = isLocating, compact = false, onRefresh = onRefresh,
-                                                  modifier = Modifier.testTag("home-location-weather"))
+                                              val locationLine = listOfNotNull(
+                                                  if (isLocating) "Locating…" else placeName.takeIf { it.isNotBlank() },
+                                                  day.temperatureCelsius?.let { "${it.toInt()}°C" },
+                                                  day.conditionLabel.takeIf { it.isNotBlank() },
+                                              ).joinToString("  ·  ")
+                                              Text(locationLine.ifBlank { "Set location" },
+                                                  modifier = Modifier.testTag("home-location-weather").clickable(onClick = onRefresh)
+                                                      .padding(vertical = 4.dp),
+                                                  color = Color.White.copy(alpha = .92f), maxLines = 1,
+                                                  overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                           },
                                       )
                                   } else MaterialTheme(colorScheme = feedScheme, typography = homeTypography(MaterialTheme.typography)) {

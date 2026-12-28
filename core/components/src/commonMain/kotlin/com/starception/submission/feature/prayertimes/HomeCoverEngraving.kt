@@ -259,6 +259,7 @@ fun HomeCoverEngraving(
     onLastLineWidth: ((Float) -> Unit)? = null,
     onHeadlineWidth: ((Float) -> Unit)? = null,
     onSupportingWidth: ((Float) -> Unit)? = null,
+    prominent: Boolean = false,
     drawOpacity: () -> Float = { 1f },
 ) {
     val fontFamily = HomeHeaderTypography.detail.fontFamily
@@ -270,11 +271,12 @@ fun HomeCoverEngraving(
     ) {
         EngravedLine(
             detail.headline,
-            TextStyle(fontFamily = fontFamily, fontSize = 23.sp, lineHeight = 27.sp,
+            TextStyle(fontFamily = fontFamily, fontSize = if (prominent) 44.sp else 23.sp, lineHeight = if (prominent) 50.sp else 27.sp,
                 fontWeight = FontWeight.Bold, textAlign = textAlign, letterSpacing = (-.3).sp,
                 lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
             maxLines = detail.headlineMaxLines?.coerceIn(1, 2) ?: if (supporting == null) 2 else 1,
             minFontSize = 16.sp,
+            prominent = prominent,
             drawOpacity = drawOpacity,
             onLastLineWidth = onLastLineWidth.takeIf { supporting == null },
             onWidestLine = onHeadlineWidth,
@@ -282,10 +284,11 @@ fun HomeCoverEngraving(
         if (supporting != null) {
             EngravedLine(
                 supporting,
-                TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 18.sp,
+                TextStyle(fontFamily = fontFamily, fontSize = if (prominent) 18.sp else 14.sp, lineHeight = if (prominent) 24.sp else 18.sp,
                     fontWeight = FontWeight.Medium, textAlign = textAlign, letterSpacing = .35.sp),
                 maxLines = 1,
                 minFontSize = 13.sp,
+                prominent = prominent,
                 drawOpacity = drawOpacity,
                 onLastLineWidth = onLastLineWidth,
                 onWidestLine = onSupportingWidth,
@@ -300,6 +303,7 @@ private fun EngravedLine(
     style: TextStyle,
     maxLines: Int,
     minFontSize: TextUnit,
+    prominent: Boolean,
     drawOpacity: () -> Float,
     onLastLineWidth: ((Float) -> Unit)?,
     onWidestLine: ((Float) -> Unit)?,
@@ -336,7 +340,7 @@ private fun EngravedLine(
                 CanvasDrawScope().draw(this, layoutDirection, Canvas(relief), size) {
                     // Let the actual sky show through the recess. The upper shadow
                     // defines it on bright skies and the lower lip catches light on dark skies.
-                    val depth = .34f
+                    val depth = if (prominent) .52f else .34f
                     drawText(glyphs, color = Color.Black, alpha = depth)
                     drawInnerRim(glyphs, light, Color.Black, .08f)
                     drawInnerRim(glyphs, light * .75f, Color.Black, .12f)

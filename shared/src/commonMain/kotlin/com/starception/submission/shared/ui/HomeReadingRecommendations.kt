@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import com.starception.submission.shared.content.SharedContentStore
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.starception.submission.feature.prayertimes.FurtherReadingKind
 import com.starception.submission.feature.prayertimes.FurtherReadingListItem
 import com.starception.submission.feature.prayertimes.ReadingDetailContent
@@ -70,12 +71,17 @@ internal fun HomeReadingRecommendations(
     page: Int = 0,
     isScrolling: () -> Boolean = { false },
     showModelDownload: Boolean = false,
-    columns: Int = 1,
+    desktopColumns: Int? = null,
     modifier: Modifier = Modifier,
     onReadingExpandedChange: (Boolean) -> Unit = {},
     onOpen: (DeenlyKnowledgeCard) -> Unit,
 ) {
+    val desktop = desktopColumns != null
+    val columns = desktopColumns ?: 1
     val grid = columns > 1
+    val passageStyle = if (desktop) MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 18.sp, lineHeight = 26.sp,
+    ) else MaterialTheme.typography.bodyMedium
     var dismissed by remember(day) { mutableStateOf(HomePageReflections.dismissedReadings(day)) }
     val visibleCards = remember(cards, dismissed) { cards.filterNot { it.target in dismissed } }
     val initialTargets = remember(day, page) { visibleCards.mapTo(mutableSetOf()) { it.target } }
@@ -176,17 +182,21 @@ internal fun HomeReadingRecommendations(
                         },
                         title = readingPreview.title,
                         source = source,
-                        details = hadithRecord?.let { "Record #$it" } ?: reference,
+                        details = hadithRecord?.let { "Record #$it" } ?: if (grid) {
+                            reference?.removePrefix("$source · ")
+                        } else reference,
                         translationStatus = "English".takeIf { passage?.languageCode == "en" && quranLanguage != "en" },
                         excerpt = readingPreview.excerpt,
                         copyExcerpt = excerpt,
                         inlinePassage = inlinePassage,
                         compactPreview = grid,
                         headlineStyle = when {
-                            !grid -> MaterialTheme.typography.bodyLarge
-                            inlinePassage != null -> MaterialTheme.typography.bodyMedium
-                            else -> MaterialTheme.typography.titleMedium
+                            !desktop -> MaterialTheme.typography.bodyLarge
+                            inlinePassage != null -> passageStyle
+                            else -> MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, lineHeight = 28.sp)
                         },
+                        captionStyle = if (desktop) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall,
+                        bodyStyle = passageStyle,
                         paragraphTextAlign = if (grid) null else androidx.compose.ui.text.style.TextAlign.Justify,
                         previewContent = ReadingDetailContent(card.sourceText),
                         kind = when (kind) {
@@ -234,7 +244,7 @@ private fun ReadingRows(columns: Int, count: Int, content: @Composable (Modifier
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         maxItemsInEachRow = columns,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         content(Modifier.weight(1f)

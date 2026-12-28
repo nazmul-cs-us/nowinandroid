@@ -47,6 +47,7 @@ final class FamilyAppearance: ObservableObject {
 struct FamilyColors {
     private let raw: FamilyThemePalette
     init(dark: Bool) { raw = FamilyThemePalette(dark: dark) }
+    var desktopDark: Bool { raw.desktopDark }
     var canvas: [Color] {
         raw.canvasCount == 3 ? [familyColor(raw.canvasTop), familyColor(raw.canvasMiddle), familyColor(raw.canvasBottom)] :
             [familyColor(raw.canvasTop), familyColor(raw.canvasMiddle), familyColor(raw.canvasLower), familyColor(raw.canvasBottom)]

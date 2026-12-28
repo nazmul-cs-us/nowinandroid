@@ -907,6 +907,10 @@ private struct NativePrayerTabShell: View {
     let isDesktop: Bool
     let windowSize: CGSize
 
+    @Environment(\.colorScheme) private var systemScheme
+    @ObservedObject private var railAppearance = FamilyAppearance.shared
+    private var railDark: Bool { railAppearance.palette(dark: systemScheme == .dark).desktopDark }
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var phoneSelection
@@ -962,10 +966,14 @@ private struct NativePrayerTabShell: View {
             .padding(.leading, showsRail ? railWidth : 0)
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
             .background {
-                if showsRail { RailBackground() }
+                if showsRail { RailBackground().environment(\.colorScheme, railDark ? .dark : .light) }
             }
             .overlay(alignment: .topLeading) {
-                if showsRail { navigationRail }
+                if showsRail {
+                    navigationRail
+                        .environment(\.colorScheme, railDark ? .dark : .light)
+                        .tint(railAppearance.palette(dark: railDark).accent)
+                }
             }
             if usesPhoneDock && showsNavigation && (selectedTab != 7 || !familyStore.signedIn) {
                 NowNudgeBotLayer(model: bot, showsVoice: showsVoice) { phoneNavigation }
@@ -1054,7 +1062,7 @@ private struct NativePrayerTabShell: View {
         return Button { selectContentTab(tab) } label: {
             navigationTabGlyph(symbol: symbol, tab: tab)
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                .foregroundStyle(selected ? railAppearance.palette(dark: railDark).accent : Color.primary)
                 .overlay(alignment: .topTrailing) {
                     if unread > 0 {
                         Circle().fill(.red).frame(width: 7, height: 7).offset(x: 4, y: -2)

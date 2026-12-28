@@ -479,6 +479,7 @@ fun PrayerTimesTabViewController(
     onSelectBottom = onSelectBottom,
 )
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun createPrayerTimesViewController(
     sherpaService: IosSherpaService?,
     nowPlayingService: IosNowPlayingService?,
@@ -489,7 +490,11 @@ private fun createPrayerTimesViewController(
     nativeBottomNavigationOverlay: Boolean = false,
     tabLayout: IosTabLayout? = null,
     onSelectBottom: ((Int) -> Unit)?,
-): UIViewController = ComposeUIViewController {
+): UIViewController = ComposeUIViewController({
+    // Let Compose submit the dashboard's Metal work off the UI thread
+    // when the UIKit interop hierarchy allows it.
+    if (startBottomIndex == 0 && tabLayout?.desktop == true) parallelRendering = true
+}) {
     LaunchedEffect(salahTfliteService) {
         com.starception.submission.shared.ml.IosSalahLifecycle.install(salahTfliteService?.let { service ->
             {
@@ -1678,6 +1683,11 @@ private fun readBundledSalahNormParams(): String? {
 /** Native Family screens consume the exact palette used by the shared app theme. */
 class FamilyThemePalette(dark: Boolean) {
     private val theme = UserAppearanceSettings().settings()
+    val desktopDark: Boolean = when (theme.darkThemeConfig) {
+        DarkThemeConfig.FOLLOW_SYSTEM -> dark
+        DarkThemeConfig.LIGHT -> false
+        DarkThemeConfig.DARK -> true
+    }
     private val colors = iosColorScheme(theme.brand, dark,
         theme.customColor, theme.customSecondaryColor, theme.customTertiaryColor)
     private val canvas = homeScreenCanvasColors(colors, dark)

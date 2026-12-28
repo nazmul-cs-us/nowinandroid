@@ -1,6 +1,7 @@
 package com.starception.submission.feature.prayertimes
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -207,10 +208,35 @@ private fun DrawScope.towerCrown(trim: Color, umber: Color) {
 }
 
 private val towerReflection = shape("M-22 -82 L-4 -100 H8 L-22 -70Z M-22 -64 L14 -100 H21 L-22 -57Z M-4 -39 L22 -65 V-55 L6 -39Z")
-private val wingReflection = shape("M28 -94 L51 -103 V-81 L28 -72Z")
-private val wingRoof = shape("M27 -99 L52 -109 L60 -102 V-98 L52 -105 L27 -95Z")
-private val wingFront = shape("M27 -99 L52 -109 L60 -102 V-39 H27Z")
-private val wingShadow = shape("M52 -109 L60 -102 V-39 H52Z")
+private val wingRoof = shape("M23 -111 L44 -117 L52 -113 V-109 L44 -113 L23 -107Z")
+private val wingFront = shape("M23 -111 L44 -117 L52 -113 V-30 H23Z")
+private val wingShadow = shape("M44 -116 L52 -112 V-30 H44Z")
+// Batch the repeated bays once, including the fixed night occupancy pattern.
+private val towerFloors = Path().apply {
+    for (row in 1..23) {
+        val y = -95f + row * 6f
+        addRect(Rect(-23.3f, y, 23.3f, y + .52f))
+    }
+}
+private val litTowerWindows = Path().apply {
+    for (bay in -4..4) for (row in 1..23) {
+        if ((bay * 19 + row * 7 + bay * row).mod(11) >= 3) continue
+        val x = bay * 5.3f - 1.4f
+        val y = -97.5f + row * 6f
+        addRect(Rect(x, y, x + 2.2f, y + 1.7f))
+    }
+}
+private val hotelFloors = Path().apply {
+    for (row in 0..15) {
+        val y = -104f + row * 4.4f
+        moveTo(23f, y)
+        lineTo(44f, y - 4f)
+        lineTo(52f, y - 2f)
+        moveTo(52f, y + 5f)
+        lineTo(78f, y + 5f)
+        lineTo(85f, y + 7f)
+    }
+}
 
 private fun DrawScope.sanctuaryMinaret(p: ValleyPalette) {
     val shaft = Brush.horizontalGradient(listOf(p.ivory, p.stone, lerp(p.stone, p.middle, .65f)), -5f, 5f)
@@ -340,172 +366,200 @@ private fun DrawScope.makkahSkyline(p: ValleyPalette, edge: Float, orbit: Float,
     val recess = lerp(glass, p.dark, .42f)
     translate(left = towerX, top = -18f) {
         for (side in -1..1 step 2) scale(side.toFloat(), 1f, Offset.Zero) {
-            // Recessed outer blocks, skybridges and the two pitched hotel wings.
-            block(60f, -89f, 37f, 54f, glass)
-            block(90f, -89f, 7f, 54f, recess)
-            for (i in 0..4) block(64f + 5.5f * i, -89f, 1.5f, 50f, facade)
-            block(60f, -93f, 38f, 6f, facade)
-            block(60f, -90f, 38f, 1.5f, enamel)
-            for (i in 0..3) block(20f, -87f + 10f * i, 10f, 1.6f, recess)
+            // Recessed hotels behind the nearer, pitched wings.
+            block(47f, -101f, 38f, 72f, glass)
+            block(78f, -101f, 7f, 72f, recess)
+            block(47f, -106f, 39f, 6f, facade)
+            block(47f, -103f, 39f, 1.3f, enamel)
+            for (i in 0..3) block(14f, -99f + 11f * i, 10f, 1.4f, recess)
             drawPath(wingFront, glass)
-            for (i in 0..4) {
-                val x = 28f + 5.5f * i
-                val y = -96f - (x - 28f) * .4f
-                block(x, y, 1.8f, -40f - y, facade)
-            }
-            drawPath(wingReflection, p.ivory.copy(alpha = .16f))
             drawPath(wingShadow, recess)
+            drawPath(hotelFloors, enamel.copy(alpha = .68f), style = Stroke(.55f))
+            for (i in 0..6) {
+                val x = 23f + i * 3.5f
+                block(x, -109f - i, 1.1f, 78f + i, facade)
+                block(52f + i * 4.3f, -100f, 1.25f, 70f, facade)
+            }
+            if (p.sky.night) {
+                // Stable window pattern as the viewer orbits the courtyard.
+                for (row in 0..12) {
+                    val bay = (row * 5 + side + row * row).mod(6)
+                    val y = -103f + row * 4.4f
+                    block(24.2f + bay * 3.5f, y - bay * .67f, 2f, 1.9f, trim.copy(alpha = .78f))
+                    block(53.5f + (5 - bay) * 4.3f, y + 5f, 2.5f, 2f, trim.copy(alpha = .54f))
+                }
+            }
             drawPath(wingRoof, enamel)
-            drawLine(facade, Offset(27f, -96f), Offset(52f, -106f), 1.8f)
-            drawLine(bronze, Offset(52f, -106f), Offset(60f, -99f), 1.6f)
-        }
-        val umber = p.tone(0xFF382F38, 0xFF60463B)
-        translate(top = -8f) { towerCrown(trim, umber) }
-        drawOval(gold, Offset(-19f, -174f), Size(38f, 29f))
-
-        fun DrawScope.shaft() {
-            block(-25f, -104f, 50f, 69f, enamel)
-            for (i in -4..4) translate(i * 5.3f, -95f) {
-                block(-2.1f, 2f, 4.2f, 58f, glass)
-                block(-1.8f, 2f, .7f, 58f, p.ivory.copy(alpha = .32f))
-                block(1.2f, 2f, .9f, 58f, recess)
-                for (row in 1..9) {
-                    block(-2.1f, row * 6f, 4.2f, .52f, enamel)
-                    if (p.sky.night && (i * 19 + row * 7 + i * row).mod(11) < 3) {
-                        block(-1.4f, row * 6f - 2.5f, 2.2f, 1.7f, trim.copy(alpha = .74f))
-                    }
-                }
-            }
-            drawPath(towerReflection, p.ivory.copy(alpha = .09f))
-            block(-25f, -104f, 50f, 12f, umber)
-            for (i in -4..4) translate(i * 5.3f, -95f) {
-                drawPath(towerArch, Color(0xFF181A23))
-                block(-2.5f, -8f, .65f, 10f, bronze)
-                block(-2.8f, -8f, 1.3f, 1f, trim)
-            }
-            for (y in listOf(-94f, -79f, -61f)) {
-                block(-25f, y, 50f, 2.1f, umber)
-                block(-25f, y, 50f, .55f, bronze)
+            drawLine(facade, Offset(23f, -108f), Offset(44f, -114f), 1.4f)
+            drawLine(bronze, Offset(44f, -114f), Offset(52f, -110f), 1.4f)
+            for (i in 0..3) {
+                val x = 23f + 7f * i
+                drawLine(facade, Offset(x, -111f - 2f * i), Offset(x, -113f - 2f * i), .8f)
             }
         }
-
-        fun DrawScope.clockWall() {
-            block(-25f, -154f, 50f, 51f, umber)
-            block(-25f, -114f, 50f, 2f, Color(0xFF231C20))
-            block(-25f, -106f, 50f, 2f, Color(0xFF231C20))
-            drawRect(clockMetal, Offset(-18f, -149f), Size(36f, 35.5f))
-            for (y in listOf(-113f, -105f)) block(-25f, y, 50f, .55f, trim)
-            for (side in -1..1 step 2) scale(side.toFloat(), 1f, Offset.Zero) {
-                for (rib in 0..3) block(19f + 1.15f * rib, -146f, .42f, 29f, bronze)
-                for (y in listOf(-145.4f, -117.6f)) rotate(45f, Offset(14.4f, y)) {
-                    block(12.6f, y - 1.8f, 3.6f, 3.6f, umber)
-                    block(13.4f, y - 1f, 2f, 2f, trim)
-                }
-            }
-            drawPath(clockRoof, towerStone)
-            drawPath(clockRoof, bronze, style = Stroke(.85f))
-            scale(.01f, .01f, Offset.Zero) {
-                drawPath(clockName, Color(0xFF261E1D))
-                drawPath(clockBand, Color(0xFFFFF2CC))
-            }
-            val center = clockCenter
-            val ink = p.tone(0xFFFFF7DF, 0xFF19252A)
-            drawCircle(umber, 17.1f, center)
-            drawCircle(clockMetal, 16.6f, center)
-            drawPath(minuteTrack, umber, style = Stroke(.38f))
-            drawCircle(umber, 14.8f, center)
-            drawCircle(if (p.sky.night) nightDial else dayDial, 14.35f, center)
-            drawCircle(bronze, 9.1f, center, style = Stroke(.24f))
-            for (i in 0 until 12) {
-                val angle = i * PI.toFloat() / 6f
-                val axis = Offset(sin(angle), -cos(angle))
-                val tangent = Offset(-axis.y, axis.x) * .63f
-                for (side in -1..1 step 2) {
-                    val origin = center + tangent * side.toFloat()
-                    drawLine(ink, origin + axis * 10.6f, origin + axis * 14f, .82f)
-                }
-            }
-            // Clockwise from twelve. Include elapsed minutes in the short hand.
-            translate(center.x, center.y) {
-                rotate(towerMinute * .5f, Offset.Zero) { drawPath(hourBlade, ink) }
-                rotate(towerMinute % 60 * 6f, Offset.Zero) { drawPath(minuteBlade, ink) }
-                drawCircle(umber, 1.3f, Offset.Zero)
-                drawCircle(trim, .85f, Offset.Zero)
-            }
+        // Keep the crescent at the same altitude in the cached gallery strip.
+        scale(.72f, .72f, Offset(0f, -234f)) {
+            clockTower(p, towerX, towerMinute, glass, recess, enamel, trim, bronze)
         }
-
-        // Two adjacent sides of a square prism. Each wall's local x runs
-        // from -25 to +25. The near corner is shared at +25 and -25.
-        val yaw = PI.toFloat() / 4f - (towerX / 200f).coerceIn(-1f, 1f) * .43f
-        val c = cos(yaw)
-        val s = sin(yaw)
-        val horizon = -76f
-        val distance = 270f
-        val radius = 23f
-        val nearX = radius * (c - s)
-        val nearZ = radius * (c + s)
-
-        // Perspective divide by w = 1 - z / distance. Moving the eye
-        // below the dials makes their upper edges converge toward the skyline.
-        fun DrawScope.wall(left: Boolean) {
-            val dx = radius / 25f * if (left) c else s
-            val dz = radius / 25f * if (left) s else -c
-            val shared = if (left) 25f else -25f
-            val dw = -dz / distance
-            val w = 1f - nearZ / distance - shared * dw
-            val projection = Matrix().apply {
-                this[0, 0] = dx
-                this[0, 1] = horizon * dw
-                this[0, 3] = dw
-                this[3, 0] = nearX - shared * dx
-                this[3, 1] = horizon * (w - 1f)
-                this[3, 3] = w
-            }
-            withTransform({ transform(projection) }) {
-                shaft()
-                clockWall()
-                val incidence = if (left) c else s
-                val shade = Color(0xFF071125).copy(
-                    alpha = (1f - incidence) * .19f + if (left) .01f else .32f,
-                )
-                drawPath(clockRoof, shade)
-                block(-25f, -149f, 50f, 114f, shade)
-                block(-25f, -104f, 50f, 2.4f, Color(0x770A0810))
-                block(-25f, -104f, 50f, .5f, bronze)
-            }
-        }
-        // Back the shared edge so antialiasing between independently drawn
-        // walls cannot reveal a sliver of sky at high magnification.
-        val nearScale = distance / (distance - nearZ)
-        block(nearX * nearScale - .7f, -154f, 1.4f, 119f, umber)
-        wall(true)
-        wall(false)
-
-        fun DrawScope.turret(x: Float, z: Float, width: Float) {
-            val magnification = distance / (distance - z)
-            translate(x * magnification, horizon * (1f - magnification)) {
-                scale(magnification, magnification, Offset.Zero) {
-                    block(-width, -155f, width * 2f, 42f, umber)
-                    drawCircle(umber, width, Offset(0f, -155f))
-                    block(-.23f, -163f, .46f, 6f, bronze)
-                    drawCircle(trim, width * .78f, Offset(0f, -157.5f))
-                    block(-width, -155f, .4f, 42f, bronze)
-                    block(0f, -155f, width, 42f, Color(0x61081121))
-                    for (y in listOf(-151f, -116f)) rotate(45f, Offset(0f, y)) {
-                        block(-.8f, y - .8f, 1.6f, 1.6f, trim)
-                    }
-                }
-            }
-        }
-        turret(-nearZ, nearX, 1.35f)
-        turret(nearZ, -nearX, 1.35f)
-        turret(nearX, nearZ, 2.2f)
+        // A continuous gallery podium ties the separate towers to the gate.
+        block(-47f, -59f, 94f, 31f, facade)
+        block(-47f, -57f, 94f, 1.3f, bronze)
+        for (i in -11..11) block(i * 4f - 1.25f, -54f, 2.5f, 22f, recess)
+        for (i in 0..3) block(-47f, -49f + i * 5f, 94f, 1.3f, facade)
     }
+}
+
+private fun DrawScope.clockTower(
+    p: ValleyPalette, towerX: Float, towerMinute: Int, glass: Color, recess: Color,
+    enamel: Color, trim: Color, bronze: Color,
+) {
+    val umber = p.tone(0xFF382F38, 0xFF60463B)
+    translate(top = -8f) { towerCrown(trim, umber) }
+    drawOval(gold, Offset(-19f, -174f), Size(38f, 29f))
+
+    fun DrawScope.shaft() {
+        block(-25f, -104f, 50f, 150f, enamel)
+        for (i in -4..4) translate(i * 5.3f, -95f) {
+            block(-2.1f, 2f, 4.2f, 138f, glass)
+            block(-1.8f, 2f, .7f, 138f, p.ivory.copy(alpha = .32f))
+            block(1.2f, 2f, .9f, 138f, recess)
+        }
+        drawPath(towerFloors, enamel)
+        if (p.sky.night) drawPath(litTowerWindows, trim.copy(alpha = .74f))
+        drawPath(towerReflection, p.ivory.copy(alpha = .09f))
+        block(-25f, -104f, 50f, 12f, umber)
+        for (i in -4..4) translate(i * 5.3f, -95f) {
+            drawPath(towerArch, Color(0xFF181A23))
+            block(-2.5f, -8f, .65f, 10f, bronze)
+            block(-2.8f, -8f, 1.3f, 1f, trim)
+        }
+        for (y in listOf(-94f, -79f, -37f, 5f)) {
+            block(-25f, y, 50f, 2.1f, umber)
+            block(-25f, y, 50f, .55f, bronze)
+        }
+    }
+
+    fun DrawScope.clockWall() {
+        block(-25f, -154f, 50f, 51f, umber)
+        block(-25f, -114f, 50f, 2f, Color(0xFF231C20))
+        block(-25f, -106f, 50f, 2f, Color(0xFF231C20))
+        drawRect(clockMetal, Offset(-18f, -149f), Size(36f, 35.5f))
+        for (y in listOf(-113f, -105f)) block(-25f, y, 50f, .55f, trim)
+        for (side in -1..1 step 2) scale(side.toFloat(), 1f, Offset.Zero) {
+            for (rib in 0..3) block(19f + 1.15f * rib, -146f, .42f, 29f, bronze)
+            for (y in listOf(-145.4f, -117.6f)) rotate(45f, Offset(14.4f, y)) {
+                block(12.6f, y - 1.8f, 3.6f, 3.6f, umber)
+                block(13.4f, y - 1f, 2f, 2f, trim)
+            }
+        }
+        drawPath(clockRoof, towerStone)
+        drawPath(clockRoof, bronze, style = Stroke(.85f))
+        scale(.01f, .01f, Offset.Zero) {
+            drawPath(clockName, Color(0xFF261E1D))
+            drawPath(clockBand, Color(0xFFFFF2CC))
+        }
+        val center = clockCenter
+        val ink = p.tone(0xFFFFF7DF, 0xFF19252A)
+        drawCircle(umber, 17.1f, center)
+        drawCircle(clockMetal, 16.6f, center)
+        drawPath(minuteTrack, umber, style = Stroke(.38f))
+        drawCircle(umber, 14.8f, center)
+        drawCircle(if (p.sky.night) nightDial else dayDial, 14.35f, center)
+        drawCircle(bronze, 9.1f, center, style = Stroke(.24f))
+        for (i in 0 until 12) {
+            val angle = i * PI.toFloat() / 6f
+            val axis = Offset(sin(angle), -cos(angle))
+            val tangent = Offset(-axis.y, axis.x) * .63f
+            for (side in -1..1 step 2) {
+                val origin = center + tangent * side.toFloat()
+                drawLine(ink, origin + axis * 10.6f, origin + axis * 14f, .82f)
+            }
+        }
+        // Clockwise from twelve. Include elapsed minutes in the short hand.
+        translate(center.x, center.y) {
+            rotate(towerMinute * .5f, Offset.Zero) { drawPath(hourBlade, ink) }
+            rotate(towerMinute % 60 * 6f, Offset.Zero) { drawPath(minuteBlade, ink) }
+            drawCircle(umber, 1.3f, Offset.Zero)
+            drawCircle(trim, .85f, Offset.Zero)
+        }
+    }
+
+    // Two adjacent sides of a square prism. Each wall's local x runs
+    // from -25 to +25. The near corner is shared at +25 and -25.
+    val yaw = .53f - (towerX / 240f).coerceIn(-1f, 1f) * .32f
+    val c = cos(yaw)
+    val s = sin(yaw)
+    val horizon = -15f
+    val distance = 430f
+    val radius = 23f
+    val nearX = radius * (c - s)
+    val nearZ = radius * (c + s)
+
+    // Perspective divide by w = 1 - z / distance. Moving the eye
+    // below the dials makes their upper edges converge toward the skyline.
+    fun DrawScope.wall(left: Boolean) {
+        val dx = radius / 25f * if (left) c else s
+        val dz = radius / 25f * if (left) s else -c
+        val shared = if (left) 25f else -25f
+        val dw = -dz / distance
+        val w = 1f - nearZ / distance - shared * dw
+        val projection = Matrix().apply {
+            this[0, 0] = dx
+            this[0, 1] = horizon * dw
+            this[0, 3] = dw
+            this[3, 0] = nearX - shared * dx
+            this[3, 1] = horizon * (w - 1f)
+            this[3, 3] = w
+        }
+        withTransform({ transform(projection) }) {
+            shaft()
+            clockWall()
+            val incidence = if (left) c else s
+            val shade = Color(0xFF071125).copy(
+                alpha = (1f - incidence) * .19f + if (left) .01f else .32f,
+            )
+            drawPath(clockRoof, shade)
+            block(-25f, -149f, 50f, 195f, shade)
+            block(-25f, -104f, 50f, 2.4f, Color(0x770A0810))
+            block(-25f, -104f, 50f, .5f, bronze)
+        }
+    }
+    // Back the shared edge so antialiasing between independently drawn
+    // walls cannot reveal a sliver of sky at high magnification.
+    val nearScale = distance / (distance - nearZ)
+    block(nearX * nearScale - .7f, -154f, 1.4f, 200f, umber)
+    wall(true)
+    wall(false)
+
+    fun DrawScope.turret(x: Float, z: Float, width: Float) {
+        val magnification = distance / (distance - z)
+        translate(x * magnification, horizon * (1f - magnification)) {
+            scale(magnification, magnification, Offset.Zero) {
+                block(-width, -155f, width * 2f, 42f, umber)
+                drawCircle(umber, width, Offset(0f, -155f))
+                block(-.23f, -163f, .46f, 6f, bronze)
+                drawCircle(trim, width * .78f, Offset(0f, -157.5f))
+                block(-width, -155f, .4f, 42f, bronze)
+                block(0f, -155f, width, 42f, Color(0x61081121))
+                for (y in listOf(-151f, -116f)) rotate(45f, Offset(0f, y)) {
+                    block(-.8f, y - .8f, 1.6f, 1.6f, trim)
+                }
+            }
+        }
+    }
+    turret(-nearZ, nearX, 1.35f)
+    turret(nearZ, -nearX, 1.35f)
+    turret(nearX, nearZ, 2.2f)
 }
 
 internal fun galleryRise(lift: Float) = 156f * lift
 
 private fun DrawScope.sanctuary(p: ValleyPalette, width: Float, orbit: Float, towerMinute: Int, lift: Float) {
+    sanctuaryFloor(p, width, lift)
+    translate(top = -galleryRise(lift)) { galleries(p, width / 2, orbit, towerMinute) }
+}
+
+private fun DrawScope.sanctuaryFloor(p: ValleyPalette, width: Float, lift: Float) {
     val stone = p.tone(0xFF64718B, 0xFFE4DCCB)
     val marble = p.tone(0xFF9DAAC1, 0xFFFFF9EB)
     val edge = width / 2
@@ -520,10 +574,26 @@ private fun DrawScope.sanctuary(p: ValleyPalette, width: Float, orbit: Float, to
                 Size(radius * 2, rise * 2), style = Stroke(.68f))
         }
     }
-    translate(top = -galleryRise(lift)) { galleries(p, edge, orbit, towerMinute, stone, marble) }
+
 }
 
-private fun DrawScope.galleries(p: ValleyPalette, edge: Float, orbit: Float, towerMinute: Int, stone: Color, marble: Color) {
+internal fun DrawScope.drawStationaryMataf(sky: ValleySky, unit: Float) {
+    val span = size.width / unit
+    translate(size.width / 2f, size.height * valleyBaseline) {
+        scale(unit, unit, Offset.Zero) { sanctuaryFloor(ValleyPalette(sky), span, 0f) }
+    }
+}
+
+internal fun DrawScope.drawGalleryStrip(sky: ValleySky, unit: Float, towerMinute: Int) {
+    val edge = size.width / (2f * unit)
+    translate(size.width / 2f, 258f * unit) {
+        scale(unit, unit, Offset.Zero) { galleries(ValleyPalette(sky), edge, 0f, towerMinute) }
+    }
+}
+
+private fun DrawScope.galleries(p: ValleyPalette, edge: Float, orbit: Float, towerMinute: Int) {
+    val stone = p.tone(0xFF64718B, 0xFFE4DCCB)
+    val marble = p.tone(0xFF9DAAC1, 0xFFFFF9EB)
     val count = (edge / 12).toInt() + 2
     // Distant blocks move with the skyline and repeat only after a full turn.
     for (i in 0 until 48) {

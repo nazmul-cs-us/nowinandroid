@@ -300,16 +300,21 @@ fun FurtherReadingListItem(
                     }
                 },
         ) {
-            val inset = if (compactPreview) 16.dp else 10.dp
+            val inset = if (compactPreview) 20.dp else 10.dp
+            val sourceColor = when (kind) {
+                FurtherReadingKind.Quran -> colors.primary
+                FurtherReadingKind.Hadith -> colors.tertiary
+                FurtherReadingKind.Dua -> colors.secondary
+            }
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = inset, bottom = inset)) {
                 Row(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(source, Modifier.weight(1f), style = captionStyle,
-                        color = if (compactPreview) colors.primary else colors.onSurfaceVariant,
+                        color = if (compactPreview) sourceColor else colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!details.isNullOrBlank()) Text(details, style = captionStyle,
                         color = colors.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (compactPreview) androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                if (compactPreview) androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -319,7 +324,7 @@ fun FurtherReadingListItem(
                             style = headlineStyle,
                             color = ink,
                             maxLines = when {
-                                compactPreview && inlinePassage != null -> 3
+                                compactPreview && inlinePassage != null -> 4
                                 compactPreview -> 1
                                 inlinePassage == null -> 3
                                 else -> 7
@@ -333,7 +338,7 @@ fun FurtherReadingListItem(
                             label = "furtherReadingExcerpt",
                         ) { text ->
                             Text(arabicContentText(text.orEmpty()), modifier = if (paragraphTextAlign != null) Modifier.fillMaxWidth() else Modifier, textAlign = paragraphTextAlign,
-                                style = bodyStyle, color = colors.onSurfaceVariant, maxLines = if (compactPreview) 2 else 6, overflow = TextOverflow.Ellipsis)
+                                style = bodyStyle, color = colors.onSurfaceVariant, maxLines = if (compactPreview) 3 else 6, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -50,10 +51,11 @@ fun valleyDuration(seconds: Long): String {
 }
 
 @Composable
-fun ValleyClockFace(text: String, subtitle: String, modifier: Modifier = Modifier) {
+fun ValleyClockFace(text: String, subtitle: String, modifier: Modifier = Modifier, dashboard: Boolean = false) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         HomeCoverEngraving(
             detail = HomeCoverSkyDetail(text, subtitle, headlineMaxLines = 1),
+            prominent = dashboard,
         )
     }
 }
@@ -68,6 +70,7 @@ fun PrayerValley(
     coverTopPx: Float = 0f,
     captionHeightPx: Int = 0,
     panorama: HaramPanorama? = null,
+    cacheScenery: Boolean = false,
 ) {
     // Keep one playhead outside the pager. Pausing and recycling a page must
     // preserve its pose. Limit catch-up after a stall or app suspension.
@@ -133,7 +136,12 @@ fun PrayerValley(
                     val towerMinute = if (page == 3) {
                         towerMinutes.collectAsStateWithLifecycle(remember { localTowerMinute(Clock.System.now()) })
                     } else null
-                    Box(Modifier.matchParentSize().graphicsLayer().drawBehind {
+                    if (cacheScenery && towerMinute != null && panorama == null && coverHeightPx == 0) {
+                        val strip = remember(skyState, towerMinute, phase) {
+                            Modifier.cachedCourtyard(skyState, towerMinute, phase)
+                        }
+                        Box(Modifier.matchParentSize().graphicsLayer().then(strip))
+                    } else Box(Modifier.matchParentSize().graphicsLayer().drawBehind {
                         val h = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
                         drawValleyLandmark(
                             page, h, skyState,
@@ -199,6 +207,28 @@ fun PrayerValley(
                 }
             }
         })
+    }
+}
+
+// Only the desktop artwork has a fixed camera with a small automatic orbit.
+// Cache the expensive arcade and skyline at display resolution. The floor,
+// moving reflections, Kaaba mesh and lanterns retain their own projection.
+private fun Modifier.cachedCourtyard(sky: ValleySky, minute: State<Int>, phase: State<Float>) = drawWithCache {
+    val unit = min(size.width / 400f, size.height / 500f)
+    if (unit <= 0f) return@drawWithCache onDrawBehind { }
+    val travel = 1152f / 90f * unit
+    val margin = ceil(travel).toInt() + 2
+    val strip = ImageBitmap(size.width.roundToInt() + 2 * margin, ceil(300f * unit).toInt())
+    val stripSize = Size(strip.width.toFloat(), strip.height.toFloat())
+    CanvasDrawScope().draw(this, layoutDirection, Canvas(strip), stripSize) {
+        drawGalleryStrip(sky, unit, minute.value)
+    }
+    strip.prepareToDraw()
+    val y = size.height * valleyBaseline - 258f * unit
+    onDrawBehind {
+        drawStationaryMataf(sky, unit)
+        val x = sin(phase.value * 2f * PI.toFloat()) * travel - margin
+        drawImage(strip, Offset(x, y))
     }
 }
 
@@ -286,6 +316,15 @@ private fun ValleySkyBackdrop(
         val stars = List(124) { Offset(random.nextFloat() * w, random.nextFloat() * h * .55f) }
             .filter { it.y > h * .19f && (it.y < h * .29f || abs(it.x - w / 2) > w * .36f) }
         val orb = if (night) Color(0xFFCFE4FF) else Color(0xFFFFEAC6)
+        // One silhouette keeps the translucent cloud free of overlap seams.
+        val cloud = Path().apply {
+            moveTo(-.17f * w, 0f)
+            cubicTo(-.14f * w, -.007f * h, -.10f * w, -.004f * h, -.074f * w, -.009f * h)
+            cubicTo(-.035f * w, -.021f * h, .011f * w, -.018f * h, .043f * w, -.008f * h)
+            cubicTo(.09f * w, -.012f * h, .11f * w, -.002f * h, .17f * w, 0f)
+            cubicTo(.083f * w, .004f * h, -.095f * w, .007f * h, -.17f * w, 0f)
+            close()
+        }
         val radius = min(w, h) * .032f
         val disc = Brush.linearGradient(
             listOf(Color(0xFFFFFDF1), if (night) Color(0xFFC6DCFF) else Color(0xFFFFCA68)),
@@ -310,11 +349,10 @@ private fun ValleySkyBackdrop(
             if (desert > 0f) repeat(3) { i ->
                 val drift = ((t + .36f * i) % 1f * 1.6f - .3f) * w
                 val y = coverTopPx + h * (.16f + i * .064f)
-                repeat(5) { part ->
-                    val x = drift + (part - 2) * w * .048f
-                    val r = (.005f + .004f * (2 - abs(part - 2))) * h
-                    drawOval(orb.copy(alpha = desert * if (night) .055f else .17f),
-                        Offset(x - .08f * w, y - r), Size(.16f * w, r * 1.5f))
+                translate(drift, y) {
+                    scale(1f - .13f * i, 1f - .18f * i, Offset.Zero) {
+                        drawPath(cloud, orb.copy(alpha = desert * if (night) .06f else .18f))
+                    }
                 }
             }
             if (!night) drawValleyFlight(wings, w, h, coverTopPx, pan, t)
@@ -322,11 +360,13 @@ private fun ValleySkyBackdrop(
             val prayer = 1f - distance * distance * (3f - 2f * distance)
             // Keep Prayer Now grounded. Camera parallax follows the user's swipe.
             val sway = (1f - prayer) * sin(2f * PI.toFloat() * t) * min(w * .013f, 6.dp.toPx())
-            ridges.forEachIndexed { layer, (path, trees, fog) ->
+            // Fade out the valley behind the dunes, including the high outer ridges.
+            val valleyAlpha = 1f - desert
+            if (valleyAlpha > 0f) ridges.forEachIndexed { layer, (path, trees, fog) ->
                 translate(left = pan * (.35f + layer * .3f) + sway * (.21f + layer * .1975f)) {
-                    drawPath(path, colors[layer])
-                    if (layer >= 2) drawPath(trees, treeColors[layer])
-                    if (layer < ridges.lastIndex) drawPath(path, fog)
+                    drawPath(path, colors[layer], alpha = valleyAlpha)
+                    if (layer >= 2) drawPath(trees, treeColors[layer], alpha = valleyAlpha)
+                    if (layer < ridges.lastIndex) drawPath(path, fog, alpha = valleyAlpha)
                     if (prayer > 0f && layer in 0..2) {
                         drawValleyMist(vapor, layer, w, h, coverTopPx, t, prayer)
                     }

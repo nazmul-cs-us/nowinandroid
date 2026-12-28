@@ -35,55 +35,55 @@ class HomeWindowLayoutTest {
             assertEquals(layout.contentWidth, layout.headerWidth)
         }
     }
-    @Test fun dashboardUsesSpaceRemainingAfterTheNativeRail() {
-        val railWidth = 76f
-        for (window in listOf(600f, 680f, 744f)) {
-            val dashboard = dashboardLayout(window - railWidth, 1f)
-            assertFalse(dashboard.sideBySide)
-            assertEquals(2, dashboard.prayerColumns)
+    @Test fun dashboardReservesTheRailAndStacksReflectionWhenNarrow() {
+        for (window in listOf(600f, 680f, 744f, 768f, 820f, 1024f)) {
+            val layout = dashboardLayout(window - 76f, 1f)
+            assertFalse(layout.sideBySide)
+            assertEquals(if (window == 600f) 2 else 3, layout.prayerColumns)
         }
-        for (window in listOf(768f, 820f, 1024f)) {
-            val dashboard = dashboardLayout(window - railWidth, 1f)
-            assertTrue(dashboard.sideBySide)
-            assertEquals(2, dashboard.prayerColumns)
-            assertEquals(dashboard.artworkHeight + 58f, dashboard.prayerRowHeight * 3, 1f)
-        }
-    }
-
-    @Test fun wideDashboardFitsThreePrayersAndReflectionBesideArtwork() {
         for (width in listOf(1120f, 1290f, 1524f, 2400f)) {
             val layout = dashboardLayout(width, 1f)
             assertTrue(layout.sideBySide)
             assertEquals(3, layout.prayerColumns)
             assertTrue(layout.gutter <= 28f)
-            assertEquals(layout.artworkHeight + 16f + 58f, layout.prayerRowHeight * 2 + 8f + 16f + 148f)
         }
     }
 
-    @Test fun desktopReadingsUseAvailableWidthAndRespectTypeSize() {
-        val wide = dashboardLayout(1780f, 1f)
-        assertEquals(24f, wide.gutter)
-        assertEquals(3, wide.readingColumns)
-        assertEquals(2, dashboardLayout(1780f, 1.5f).readingColumns)
-        assertEquals(2, dashboardLayout(1200f, 1f).readingColumns)
+    @Test fun artworkStaysBesideFeedAndFitsTheViewport() {
+        for (height in listOf(550f, 1000f, 1600f)) {
+            val layout = dashboardLayout(1440f, 1f, height)
+            assertTrue(layout.sideBySide)
+            assertEquals(height, layout.artworkHeight)
+            assertEquals(648f, layout.artworkWidth)
+        }
+        assertFalse(dashboardLayout(1440f, 1f, 490f).sideBySide)
+        assertTrue(dashboardLayout(524f, 1f, 1200f).artworkHeight < 360f)
+        assertEquals(760f, dashboardLayout(2400f, 1f).artworkWidth)
+    }
+
+    @Test fun desktopReadingsUseTheFeedWidthAndRespectTypeSize() {
+        assertEquals(2, dashboardLayout(1780f, 1f).readingColumns)
+        assertEquals(1, dashboardLayout(1780f, 1.5f).readingColumns)
+        assertEquals(1, dashboardLayout(1200f, 1f).readingColumns)
         assertEquals(1, dashboardLayout(600f, 1f).readingColumns)
     }
 
     @Test fun dashboardReservesRoomForLargerTypeBeforeAddingColumns() {
-        assertFalse(dashboardLayout(900f, 1.5f).sideBySide)
-        assertTrue(dashboardLayout(1200f, 1.5f).sideBySide)
+        assertFalse(dashboardLayout(1200f, 1.5f).sideBySide)
+        assertTrue(dashboardLayout(1650f, 1.5f).sideBySide)
         assertEquals(1, dashboardLayout(524f, 2f).prayerColumns)
         for (scale in listOf(1f, 1.03f, 1.25f, 1.5f, 2f)) {
             var wasSplit = false
-            for (width in 524..1800) {
+            for (width in 524..2100) {
                 val layout = dashboardLayout(width.toFloat(), scale)
-                if (wasSplit) assertTrue(layout.sideBySide, "Growing the window must keep both panes")
+                if (wasSplit) assertTrue(layout.sideBySide)
                 wasSplit = layout.sideBySide
-                val content = width - layout.gutter * 2
-                val schedule = if (layout.sideBySide) (content - 16f) / 2 else content
+                val feed = if (layout.sideBySide) minOf(width - layout.artworkWidth, desktopFeedLimit) else width.toFloat()
+                val available = feed - layout.gutter * 2
                 assertTrue(layout.prayerRowHeight >= 96f * scale)
-                if (layout.prayerColumns == 3) assertTrue((schedule - 24f) / 3 >= 168f * scale)
-                if (layout.prayerColumns == 2) assertTrue((schedule - 12f) / 2 >= 156f * scale)
+                if (layout.prayerColumns == 3) assertTrue((available - 24f) / 3 >= 168f * scale)
+                if (layout.prayerColumns == 2) assertTrue((available - 12f) / 2 >= 156f * scale)
+                if (layout.readingColumns == 2) assertTrue((available - 16f) / 2 >= 320f * scale)
             }
         }
     }

@@ -99,7 +99,7 @@ final class AndroidParityUITests: XCTestCase {
         }
     }
 
-    func testDesktopHomePlacesPrayerTimesBesideInsights() throws {
+    func testDesktopHomeKeepsArtworkBesideSchedule() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -107,7 +107,7 @@ final class AndroidParityUITests: XCTestCase {
         app.launchArguments = ["--start-home", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
         app.launch()
         let window = app.windows.firstMatch.frame
-        guard window.width >= 800 else { throw XCTSkip("Use a wide iPad simulator for the Mac layout.") }
+        guard window.width >= 1160 else { throw XCTSkip("Use a wide iPad simulator for the Mac layout.") }
         let rail = app.descendants(matching: .any)["desktopNavigation"].firstMatch
         let skip = app.buttons["Skip for now"]
         if skip.waitForExistence(timeout: 5) { skip.tap() }
@@ -116,11 +116,13 @@ final class AndroidParityUITests: XCTestCase {
         let location = app.descendants(matching: .any)["home-location-weather"].firstMatch
         XCTAssertTrue(rail.waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(artwork.waitForExistence(timeout: 20) && schedule.exists && location.exists, app.debugDescription)
-        XCTAssertLessThan(rail.frame.maxX, artwork.frame.minX)
+        XCTAssertLessThanOrEqual(rail.frame.maxX, artwork.frame.minX + 1)
         XCTAssertLessThan(artwork.frame.maxX, schedule.frame.minX)
-        XCTAssertGreaterThan(location.frame.minY, artwork.frame.maxY)
-        XCTAssertEqual(location.frame.minX, artwork.frame.minX, accuracy: 2)
-        XCTAssertEqual(artwork.frame.width, schedule.frame.width, accuracy: 2)
+        XCTAssertGreaterThan(artwork.frame.height, window.height * 0.85)
+        XCTAssertLessThan(artwork.frame.width, window.width * 0.5)
+        XCTAssertTrue(artwork.frame.contains(location.frame))
+        XCTAssertGreaterThan(location.frame.minX, artwork.frame.minX)
+        XCTAssertGreaterThan(schedule.frame.width, window.width * 0.4)
         let voice = app.buttons["nowNudgeVoiceButton"].firstMatch
         XCTAssertTrue(voice.exists)
         XCTAssertLessThan(voice.frame.maxX, artwork.frame.minX)
@@ -135,6 +137,16 @@ final class AndroidParityUITests: XCTestCase {
         add(dashboard)
         artwork.swipeLeft()
         XCTAssertTrue(app.staticTexts["TODAY'S SALAH"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Show insight 4 of 5"].tap()
+        XCTAssertTrue(app.staticTexts["QIBLA DIRECTION"].waitForExistence(timeout: 10))
+        let courtyard = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        courtyard.name = "Desktop courtyard"
+        courtyard.lifetime = .keepAlways
+        add(courtyard)
+        let pinned = artwork.frame
+        schedule.swipeUp()
+        XCTAssertEqual(artwork.frame.minY, pinned.minY, accuracy: 2)
+
     }
 
     func testWideWindowKeepsOneLeadingRailAcrossTabs() throws {
@@ -145,7 +157,7 @@ final class AndroidParityUITests: XCTestCase {
         app.launchArguments = ["--start-home", "--desktop-navigation", "-deenly_guide_tips_enabled", "NO"]
         app.launch()
         let window = app.windows.firstMatch.frame
-        guard window.width >= 800, window.height >= 600 else { throw XCTSkip("Use a wide iPad or Mac.") }
+        guard window.width >= 1160, window.height >= 600 else { throw XCTSkip("Use a wide iPad or Mac.") }
         let home = app.buttons["desktopNavigationTab-0"]
         XCTAssertTrue(home.waitForExistence(timeout: 30), app.debugDescription)
         let leadingX = home.frame.midX
@@ -210,7 +222,7 @@ final class AndroidParityUITests: XCTestCase {
             guard min(window.width, window.height) >= 600 else { throw XCTSkip("Run on an iPad.") }
             let home = app.descendants(matching: .any)["desktop-home"].firstMatch
             XCTAssertTrue(home.waitForExistence(timeout: 30), app.debugDescription)
-            XCTAssertTrue(app.staticTexts["Insights"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["desktop-home-canvas"].exists)
             XCTAssertTrue(app.staticTexts["Prayer times"].exists)
             let image = XCTAttachment(screenshot: app.screenshot())
             image.name = orientation == .portrait ? "iPad Home portrait" : "iPad Home landscape"
