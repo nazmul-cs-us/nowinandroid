@@ -164,13 +164,13 @@ fun AyahScrollHint(guide: AyahScrollGuide, narrating: Boolean, modifier: Modifie
 }
 
 @Composable
-fun AyahNarrationGroup(ayah: Int, narrating: Boolean, studyMode: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun AyahNarrationGroup(ayah: Int, narrating: Boolean, studyMode: Boolean = false, maxWidth: Dp = 680.dp, content: @Composable ColumnScope.() -> Unit) {
     val group = Modifier.fillMaxWidth().testTag("tafsir-ayah-$ayah").semantics {
         stateDescription = if (narrating) "Narrating ayah $ayah" else "Ayah $ayah"
     }
     if (studyMode) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 680.dp).then(group).padding(vertical = 8.dp).background(
+            Column(Modifier.widthIn(max = maxWidth).then(group).padding(vertical = 8.dp).background(
                 if (narrating) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                 else androidx.compose.ui.graphics.Color.Transparent)) {
                 content()

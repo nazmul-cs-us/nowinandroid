@@ -16,6 +16,7 @@
 
 package com.starception.submission.ui
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import com.starception.submission.feature.prayertimes.HomeHeaderDetail
 import com.starception.submission.feature.prayertimes.HomeHeaderTypography
 import com.starception.submission.core.designsystem.animation.gentleEntrance
@@ -1262,11 +1263,14 @@ private fun renderSuggestions(
     val cappedFortressDuas = (
         rankedFortressDuas.map { it.item } + fortressDuaResults
         ).distinctBy { it.id }.take(8)
-    val cappedBukhariHadiths = bukhariHadithResults.take(8)
+    val namedBukhari = BukhariSearchReference.matchesQuery(trimmedQuery)
+    val cappedBukhariHadiths = if (namedBukhari) {
+        bukhariHadithResults.filter { BukhariSearchReference.verifies(it.id, it.textArabic) }
+    } else bukhariHadithResults.take(8)
     val ftsTopics = searchResults.topics.take(5)
     val ftsNews = searchResults.newsResources
         .filterNot { news ->
-            cappedBukhariHadiths.isNotEmpty() &&
+            (namedBukhari || cappedBukhariHadiths.isNotEmpty()) &&
                 news.url.startsWith("hadith-local://sahih_bukhari/")
         }
         .take(8)
@@ -1472,7 +1476,7 @@ private fun renderSuggestions(
     }
     if (!restrictToSurahs && cappedBukhariHadiths.isNotEmpty()) {
         sections.add(
-            RenderableSection(title = "Sahih Bukhari", score = SQL_BUKHARI_PRIOR) {
+            RenderableSection(title = "Sahih Bukhari", score = if (namedBukhari) 2.0 else SQL_BUKHARI_PRIOR) {
                 cappedBukhariHadiths.forEach { hadith ->
                     addBukhariHadithItem(
                         parent = container,
@@ -1880,7 +1884,9 @@ private fun addBukhariHadithItem(
         imageTintList = null
     }
     view.findViewById<TextView>(R.id.app_search_suggestion_title).apply {
-        text = buildString {
+        text = if (BukhariSearchReference.verifies(hadith.id, hadith.textArabic)) {
+            "${BukhariSearchReference.title} · 6306"
+        } else buildString {
             append("Local record ${hadith.id}")
             book?.let { append(" · ${it.nameEnglish}") }
         }

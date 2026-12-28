@@ -7,11 +7,11 @@ interface PrayerSensorGuideProviding { fun showGuide() }
 
 object PrayerSensorGuide {
     private var provider: PrayerSensorGuideProviding? = null
-    val title = "Prayer monitoring guide"
+    val title = "Live sensor experiment"
     val notice = "Experimental · iOS 26+. Locked-screen sensor capture has not been verified on a physical iPhone."
     val steps = listOf(
         PrayerSensorGuideStep("Start while the app is open",
-            "In prayer settings, find Background sensor experiment and tap Start sensor experiment. This is a separate, optional session. Close Training Lab first. On older iOS versions, use app-open monitoring instead."),
+            "In prayer settings, find Background sensor experiment and tap Start sensor experiment. This is a separate, optional session. Close Training Lab first. For estimates after locking, use Recover prayers after locking on supported iPhones instead."),
         PrayerSensorGuideStep("Check that samples are arriving",
             "Wait for the number of paired sensor windows analyzed to increase. A visible Live Activity alone does not mean sensors are working. If iOS refuses the request or motion input is unavailable, use app-open monitoring."),
         PrayerSensorGuideStep("Understand the limits",

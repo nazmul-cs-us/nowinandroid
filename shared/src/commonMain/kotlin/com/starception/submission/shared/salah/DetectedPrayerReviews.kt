@@ -9,6 +9,7 @@ import kotlin.time.Instant
 
 internal enum class PrayerDetectionSource(val label: String) {
     MOTION_PATTERN("Motion pattern"),
+    RECORDED_MOTION("Recovered motion estimate"),
     AI_MODEL("AI model"),
 }
 

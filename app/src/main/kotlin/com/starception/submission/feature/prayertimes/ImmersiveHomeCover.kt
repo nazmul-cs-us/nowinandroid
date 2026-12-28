@@ -170,6 +170,7 @@ internal fun HomeCoverArtworkBackdrop(
     valleySky: ValleySky? = null,
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
+    catState: ValleyCatState? = null,
 ) {
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
     val scrollPosition = position.value
@@ -185,7 +186,7 @@ internal fun HomeCoverArtworkBackdrop(
         val visible by remember(coverHeightPx, scrollOffsetPx) {
             derivedStateOf { coverHeightPx > 0 && scrollOffsetPx() < coverHeightPx }
         }
-        PrayerValley(valleySky, visible, scrollPosition, coverHeightPx, panorama = panorama)
+        PrayerValley(valleySky, visible, scrollPosition, coverHeightPx, panorama = panorama, catState = catState)
     } else {
         HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
     }
@@ -227,6 +228,7 @@ internal fun ImmersiveHomeCover(
     skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
+    catState: ValleyCatState? = null,
     qiblaCoordinates: Pair<Double, Double>? = null,
     skyDisc: ValleySky? = null,
     skyScrollOffset: () -> Int = { 0 },
@@ -304,8 +306,9 @@ internal fun ImmersiveHomeCover(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .offset(y = homeCoverTextDrop)
                 .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             Box(Modifier.fillMaxSize()) {
+                if (page % 5 == 4 && catState != null && skyDisc != null) PetValleyCat(catState, Modifier.matchParentSize(), skyScrollOffset)
                 if (skyDisc != null) SkyDiscToggle(
                     skyDisc, Modifier.matchParentSize(), onToggleSky, { onOpen(currentCover) }, skyScrollOffset,
                 )

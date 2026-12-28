@@ -27,6 +27,7 @@ internal fun Modifier.valleyMotion(
     coverHeightPx: Int,
     orbit: State<Float>,
     pitch: State<Float>,
+    fleet: LakeFleet,
 ) = drawWithCache {
     val height = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
     val unit = min(size.width / 400f, height / 500f)
@@ -71,9 +72,9 @@ internal fun Modifier.valleyMotion(
                                 Offset(x - half, y), Offset(x + half, y), 1f + depth, StrokeCap.Round)
                         }
                         if (boats != null) with(boats) {
-                            drawDhow(t, angle, span)
-                            drawLiner(t, angle, span)
-                            drawBoat(t, span, angle)
+                            drawDhow(fleet.dhow, angle, span)
+                            drawLiner(fleet.liner, t, angle, span)
+                            drawBoat(fleet.sailboat, span, angle)
                         }
                     }
                     3 -> {
@@ -180,16 +181,13 @@ private class LakeBoats(private val night: Boolean) {
         drawCircle(Color(0xFFFF7352), 1f, Offset(18f, -38f))
     }
 
-    fun DrawScope.drawLiner(phase: Float, angle: Float, span: Float) {
-        // Enter broadside behind the bank and turn into the distance.
-        val progress = (phase + .51f) % 1f
-        val remaining = 1f - progress
-        val x = -(span * .5f + 88f) * remaining * remaining * remaining
-        val depth = 1f - progress * progress * progress
+    fun DrawScope.drawLiner(ship: LakeFleet.Vessel, phase: Float, angle: Float, span: Float) {
+        val progress = ship.progress
+        val depth = ship.depth
         if (depth < .005f) return
         val roll = sin(angle * 5f)
-        translate(x, -83f + (31f + .4f * roll) * depth) {
-            scale(depth * (1.12f - .35f * progress * progress), depth * 1.12f, Offset.Zero) {
+        translate(ship.x(span), -83f + ship.waterline + .4f * roll * depth) {
+            scale(ship.direction * depth * (1.12f - .35f * progress * progress), depth * 1.12f, Offset.Zero) {
                 drawLinerDetails(phase, angle, roll)
             }
         }
@@ -241,19 +239,14 @@ private class LakeBoats(private val night: Boolean) {
         }
     }
 
-    fun DrawScope.drawDhow(phase: Float, angle: Float, span: Float) {
-        // Start beyond the left edge, behind the near bank. Turn gradually
-        // toward the vanishing point and fade only at the end of the voyage.
-        val progress = (((phase + .16f) % 1f) / .96f).coerceAtMost(1f)
-        val remaining = 1f - progress
-        val x = -(span * .5f + 32f) * remaining * remaining
-        val depth = 1f - progress * progress
-        val fade = (remaining / .27f).coerceAtMost(1f)
+    fun DrawScope.drawDhow(ship: LakeFleet.Vessel, angle: Float, span: Float) {
+        val depth = ship.depth
+        val fade = ((1f - ship.progress) / .27f).coerceAtMost(1f)
         if (fade <= 0f) return
         val opacity = fade * fade * (3f - 2f * fade)
         val roll = sin(angle * 6f + .7f)
-        translate(x, -83f + (13f + .4f * roll) * depth) {
-            scale(1.12f * depth, 1.12f * depth, Offset.Zero) {
+        translate(ship.x(span), -83f + ship.waterline + .4f * roll * depth) {
+            scale(ship.direction * 1.12f * depth, 1.12f * depth, Offset.Zero) {
                 drawDhowDetails(angle, roll, opacity)
             }
         }
@@ -286,15 +279,12 @@ private class LakeBoats(private val night: Boolean) {
         }
     }
 
-    fun DrawScope.drawBoat(phase: Float, span: Float, angle: Float) {
-        val progress = (phase + .31f) % 1f
-        val remaining = 1f - progress
-        val depth = 1f - progress * progress
+    fun DrawScope.drawBoat(ship: LakeFleet.Vessel, span: Float, angle: Float) {
+        val depth = ship.depth
         if (depth < .005f) return
         val bob = .7f * sin(angle * 10f) + .3f * sin(angle * 7f + .9f)
-        val x = (span * .5f + 32f) * remaining * remaining
-        translate(x, -83f + (55f + bob * .72f) * depth) {
-            scale(depth, depth, Offset.Zero) {
+        translate(ship.x(span), -83f + ship.waterline + bob * .72f * depth) {
+            scale(-ship.direction * depth, depth, Offset.Zero) {
                 for (i in 0..2) {
                     val start = 9f + i * 4f + bob
                     drawLine(canvas, Offset(start, i * 1.3f), Offset(29f + i * 6f, i * 2f),

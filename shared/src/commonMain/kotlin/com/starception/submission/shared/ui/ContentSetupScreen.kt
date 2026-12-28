@@ -92,7 +92,7 @@ fun ContentSetupScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .wrapContentWidth().widthIn(max = 840.dp).fillMaxWidth()
+                .wrapContentWidth().widthIn(max = readerLimit(840.dp)).fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

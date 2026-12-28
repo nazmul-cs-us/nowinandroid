@@ -16,6 +16,7 @@
 
 package com.starception.submission.shared.ui
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import com.starception.submission.feature.prayertimes.withSkyPreview
 import com.starception.submission.settings.components.GuideSection
 import com.starception.submission.settings.components.appGuideAnchor
@@ -702,6 +703,7 @@ fun PrayerTimesScreen(
                     NativeBarAppearance(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
+                val catState = remember { com.starception.submission.feature.prayertimes.ValleyCatState() }
                 val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
@@ -815,6 +817,7 @@ fun PrayerTimesScreen(
                     // cover scrolls out of view.
                     if (usesArtworkHome) {
                         HomeCoverArtworkBackdrop(
+                            catState = catState,
                             panorama = haramPanorama,
                             valleySky = valleySky,
                             position = coverScrollPosition,
@@ -1192,6 +1195,7 @@ fun PrayerTimesScreen(
                                               skyDisc = valleySky,
                                               skyScrollOffset = { homePortraitScroll.value },
                                               onToggleSky = { previewSky = !previewSky },
+                                              catState = catState,
                                               panorama = haramPanorama,
                                               onCaptionHeight = { coverCaptionHeightPx.intValue = it },
                                               prayerClock = { modifier ->
@@ -1748,6 +1752,8 @@ internal fun SearchSuggestionsOverlayContent(
     onRecordRecent: (String) -> Unit,
 ) {
     val trimmed = query.trim()
+    val namedBukhari = remember(trimmed) { BukhariSearchReference.matchesQuery(trimmed) }
+    var verifiedBukhari by remember(trimmed) { mutableStateOf(false) }
     val effectiveQuery = canonicalSearchQuery(trimmed)
     val expandedQueries = expandedSearchQueries(trimmed)
     val contentStore = remember { SharedContentStore() }
@@ -1788,12 +1794,25 @@ internal fun SearchSuggestionsOverlayContent(
             return@LaunchedEffect
         }
         isSearching = true
+        if (namedBukhari) {
+            verifiedBukhari = try {
+                com.starception.submission.shared.hadith.createSharedHadithRepository()
+                    .getHadith(BukhariSearchReference.localId)
+                    ?.let { BukhariSearchReference.verifies(it.id, it.arabic) } == true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
         news = runCatching {
             buildList {
                 addAll(newsRepository.searchNewsByType(expandedQueries, "Dua", 6))
                 addAll(newsRepository.searchNewsByType(expandedQueries, "Hadith", 8))
                 addAll(newsRepository.searchNewsByType(expandedQueries, "Surah", 4))
-            }.distinctBy(SharedNewsResource::id)
+            }.distinctBy(SharedNewsResource::id).filterNot {
+                namedBukhari && it.url.startsWith("hadith-local://sahih_bukhari/")
+            }
         }.getOrDefault(emptyList())
         runCatching {
             verses = createQuranVerseRepository().searchAyahs(effectiveQuery, 4)
@@ -1842,6 +1861,18 @@ internal fun SearchSuggestionsOverlayContent(
                 )
             }
         } else {
+            if (verifiedBukhari) {
+                SuggestionHeader("HADITH")
+                SuggestionRow(
+                    badge = "6306",
+                    title = BukhariSearchReference.title,
+                    subtitle = BukhariSearchReference.citation,
+                    onClick = {
+                        onRecordRecent(trimmed)
+                        onOpenBukhariHadith(BukhariSearchReference.localId)
+                    },
+                )
+            }
             if (catalog.isNotEmpty()) SuggestionHeader("SUGGESTED RESULTS")
             catalog.forEach { result ->
                 when (result) {
@@ -1907,14 +1938,15 @@ internal fun SearchSuggestionsOverlayContent(
                     )
                 }
             }
-            if (isSearching && catalog.isEmpty() && news.isEmpty() && verses.isEmpty()) {
+            val noResults = !verifiedBukhari && catalog.isEmpty() && news.isEmpty() && verses.isEmpty()
+            if (isSearching && noResults) {
                 Text(
                     "Searching…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
-            } else if (catalog.isEmpty() && news.isEmpty() && verses.isEmpty()) {
+            } else if (noResults) {
                 Text(
                     "No matches for \"$trimmed\"",
                     style = MaterialTheme.typography.bodyMedium,
@@ -2114,6 +2146,7 @@ private fun HomeProfileSheet(
     val store = remember { com.starception.submission.shared.content.SharedContentStore() }
     val profile = remember { store.profile() }
     androidx.compose.material3.ModalBottomSheet(
+        sheetMaxWidth = readerSheetWidth(),
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {

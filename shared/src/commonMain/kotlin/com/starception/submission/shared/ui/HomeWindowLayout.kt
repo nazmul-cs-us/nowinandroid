@@ -60,4 +60,4 @@ internal fun dashboardLayout(width: Float, fontScale: Float, windowHeight: Float
     return DashboardLayout(gutter, split, sceneWidth, height, columns, 110f * scale, readingColumns)
 }
 
-internal const val desktopFeedLimit = 920f
+internal const val desktopFeedLimit = 1200f

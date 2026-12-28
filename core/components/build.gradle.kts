@@ -35,6 +35,7 @@ android {
 
 kotlin {
     sourceSets {
+        commonTest.dependencies { implementation(libs.kotlin.test) }
         androidMain.dependencies { implementation(libs.androidx.activity.compose) }
         commonMain.dependencies {
             api(projects.core.theme)

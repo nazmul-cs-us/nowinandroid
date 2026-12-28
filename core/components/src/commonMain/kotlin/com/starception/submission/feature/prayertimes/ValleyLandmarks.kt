@@ -146,6 +146,10 @@ private val upperWindow = archPath(7.5f, 10f)
 private val galleryDome = shape("M-5.6 -16 Q-5.5 -19 0 -21.5 Q5.5 -19 5.6 -16Z")
 private val lowerArch = archPath(9f, 16f)
 private val lowerWindow = archPath(6f, 12f)
+private val minaretCrescent = shape(
+    "M-2.6 -135 C-7 -132 -4.5 -126 0 -126 C4.5 -126 7 -132 2.6 -135 " +
+        "C5.8 -131 2.8 -128 0 -128 C-2.8 -128 -5.8 -131 -2.6 -135Z",
+)
 private val minaretShaft = shape("M-4.3 -42 L-3 -103 H3 L4.3 -42Z")
 private val minaretBalcony = shape("M-7 0 H7 L4 5 H-4Z")
 private val minaretNeck = shape("M-3 -97 V-111 Q0 -118 3 -111 V-97Z")
@@ -239,19 +243,24 @@ private val hotelFloors = Path().apply {
 }
 
 private fun DrawScope.sanctuaryMinaret(p: ValleyPalette) {
-    val shaft = Brush.horizontalGradient(listOf(p.ivory, p.stone, lerp(p.stone, p.middle, .65f)), -5f, 5f)
+    val shade = lerp(p.stone, p.middle, .44f)
+    val metal = p.tone(0xFFFFDD99, 0xFFB57B31)
+    val shaft = Brush.horizontalGradient(listOf(p.ivory, p.stone, shade), -4f, 4f)
     drawPath(minaretShaft, shaft)
-    for (y in listOf(-70f, -95f)) translate(top = y) {
+    drawPath(minaretNeck, shaft)
+    // Keep the openings above the arcade even at the near end of its curve.
+    arch(0f, -84f, 2.5f, 9f, p.window)
+    arch(0f, -101f, 2.5f, 9f, p.window)
+    for (y in listOf(-81f, -98f)) translate(top = y) {
         drawPath(minaretBalcony, shaft)
         block(-7f, -2f, 14f, 2f, p.ivory)
-        block(-7f, 0f, 14f, 1f, p.gold)
-        arch(0f, -4f, 2.4f, 8f, p.window)
+        block(-7f, 0f, 14f, .8f, metal)
     }
-    drawPath(minaretNeck, shaft)
-    arch(0f, -99f, 2.5f, 10f, p.window)
-    block(-4f, -112f, 8f, 1.6f, p.gold)
-    drawPath(minaretCap, p.ivory)
-    block(-.6f, -129f, 1.2f, 9f, p.gold)
+    drawPath(minaretCap, shaft)
+    block(-4f, -112f, 8f, 1.6f, metal)
+    block(-.42f, -127f, .84f, 6f, metal)
+    drawCircle(metal, 1.2f, Offset(0f, -124f))
+    drawPath(minaretCrescent, metal)
 }
 
 private fun DrawScope.mosque(p: ValleyPalette, width: Float) {
@@ -356,7 +365,7 @@ internal fun arcadeShift(orbit: Float) = (orbit * 96f % 1f) * 12f
 
 private fun DrawScope.makkahSkyline(p: ValleyPalette, edge: Float, orbit: Float, towerMinute: Int) {
     val facade = p.tone(0xFF586881, 0xFFC5B7AB)
-    val glass = p.tone(0xFF253853, 0xFF79A4B5)
+    val glass = p.tone(0xFF253853, 0xFF779595)
     // One clock tower per revolution, set behind the gate and its minarets.
     val towerX = ((orbit + .605f).mod(1f) - .5f) * 1152f
     if (kotlin.math.abs(towerX) > edge + 110f) return
@@ -600,10 +609,11 @@ private fun DrawScope.galleries(p: ValleyPalette, edge: Float, orbit: Float, tow
         val x = ((orbit + i / 48f + .5f).mod(1f) - .5f) * 1152f
         if (kotlin.math.abs(x) > edge + 20f) continue
         val top = -76f - (i * 31 % 23)
-        val wall = lerp(stone, p.middle, .15f + (i % 4) * .09f)
-        block(x - 12f, top, 24.2f, 53f, wall)
-        block(x - 8f, top - 4f, 16f, 5f, wall)
-        for (j in 1..5) block(x - 10f, top + j * 4f, 20f, 1.4f, p.dark.copy(alpha = .3f))
+        // Quiet two-tone silhouettes behind the detailed sanctuary.
+        val wall = lerp(stone, p.middle, .16f + (i % 4) * .085f)
+        block(x - 12.2f, top, 24.4f, -40f - top, wall)
+        block(x + 4f, top, 8.2f, -40f - top, lerp(wall, p.dark, .16f))
+        block(x - 9f, top - 4f, 11f, 4f, wall)
     }
     makkahSkyline(p, edge, orbit, towerMinute)
     val sections = (edge / 288f).toInt() + 2

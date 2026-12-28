@@ -127,6 +127,7 @@ internal fun ImmersiveDetailScaffold(
     AdaptiveSurface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val desktop = LocalNativeDesktopNavigation.current
+            val pageWidth = readerLimit(maxContentWidth)
             if (desktop && !collapsibleHeader && pinnedTopBar == null &&
                 hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)) {
                 Row(
@@ -142,7 +143,7 @@ internal fun ImmersiveDetailScaffold(
             }
             Column(
                 modifier = Modifier
-                    .widthIn(max = maxContentWidth)
+                    .widthIn(max = pageWidth)
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .then(
@@ -193,7 +194,7 @@ internal fun ImmersiveDetailScaffold(
             // collapses; hosts draw it here so the back button and the
             // floating title always have a resting place.
             if (desktop && pinnedTopBar != null) {
-                Box(Modifier.align(Alignment.TopCenter).widthIn(max = maxContentWidth).fillMaxWidth()) {
+                Box(Modifier.align(Alignment.TopCenter).widthIn(max = pageWidth).fillMaxWidth()) {
                     pinnedTopBar()
                 }
             } else pinnedTopBar?.invoke()

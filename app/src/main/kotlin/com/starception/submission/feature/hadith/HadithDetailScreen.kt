@@ -16,6 +16,7 @@
 
 package com.starception.submission.feature.hadith
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import android.content.res.Configuration
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
@@ -1544,7 +1545,9 @@ private fun HadithContent(
         ?: if (databaseFile.contains("shamay", ignoreCase = true)) {
             com.starception.submission.core.model.data.ShamayelBooks.findByHadithId(hadithNumber)?.nameEnglish
         } else null
-    val readerTitle = readerBookName ?: readerCollectionName
+    val readerTitle = if (databaseFile == "sahih_bukhari.db" &&
+        BukhariSearchReference.verifies(hadith.id, hadith.textArabic)
+    ) BukhariSearchReference.citation else readerBookName ?: readerCollectionName
 
     Box(modifier = Modifier.fillMaxSize()) {
         // No status bar padding - immersive mode hides status bar

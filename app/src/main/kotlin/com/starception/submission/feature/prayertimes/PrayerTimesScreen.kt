@@ -3100,6 +3100,7 @@ fun PrayerTimesScreen(
                     }
                 }
                 BackHandler(enabled = exploreExpanded && !outerIsLandscape) { exploreExpanded = false }
+                val catState = remember { com.starception.submission.feature.prayertimes.ValleyCatState() }
                 val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
@@ -3533,6 +3534,7 @@ fun PrayerTimesScreen(
                  )) {
                 if (!outerIsLandscape) {
                     HomeCoverArtworkBackdrop(
+                        catState = catState,
                         panorama = haramPanorama,
                         valleySky = valleySky,
                         position = coverScrollPosition,
@@ -4331,6 +4333,7 @@ fun PrayerTimesScreen(
                                                     ?: "What will help you focus in your next prayer?"
                                                 val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
+                                                    catState = catState,
                                                     panorama = haramPanorama,
                                                     skyDisc = valleySky.takeUnless { insightTileExpanded },
                                                     skyScrollOffset = { portraitScrollState.value },

@@ -4,6 +4,8 @@ import com.starception.submission.core.designsystem.theme.homeFeedPalette
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
 import com.starception.submission.feature.prayertimes.SkyDiscToggle
+import com.starception.submission.feature.prayertimes.ValleyCatState
+import com.starception.submission.feature.prayertimes.PetValleyCat
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -170,6 +172,7 @@ internal fun HomeCoverArtworkBackdrop(
     modifier: Modifier = Modifier,
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
+    catState: ValleyCatState? = null,
 ) {
     BoxWithConstraints(modifier) {
     val sceneHeight = if (maxWidth >= 1000.dp && coverHeightPx > 0 && !isExpanded) {
@@ -188,7 +191,7 @@ internal fun HomeCoverArtworkBackdrop(
         if (!isExpanded) {
             PrayerValley(
                 valleySky, scrollOffsetPx < coverHeightPx, scrollPosition,
-                coverHeightPx, coverTopPx, captionHeightPx, panorama,
+                coverHeightPx, coverTopPx, captionHeightPx, panorama, catState = catState,
             )
         } else HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
     }
@@ -235,6 +238,7 @@ internal fun ImmersiveHomeCover(
     skyInformation: HomeCoverSkyInformation = HomeCoverSkyInformation(),
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
+    catState: ValleyCatState? = null,
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -299,8 +303,9 @@ internal fun ImmersiveHomeCover(
                 .onSizeChanged { onCaptionHeight(it.height) }
                 .offset(y = homeCoverTextDrop)
                 .padding(start = 32.dp, end = 32.dp, bottom = copyBottom))
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             Box(Modifier.fillMaxSize()) {
+                if (page % 5 == 4 && catState != null) PetValleyCat(catState, Modifier.matchParentSize(), skyScrollOffset)
                 SkyDiscToggle(skyDisc, Modifier.matchParentSize(), onToggleSky, { onOpen(currentCover) }, skyScrollOffset)
             }
         }

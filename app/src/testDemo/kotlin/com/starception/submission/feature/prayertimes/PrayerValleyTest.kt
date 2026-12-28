@@ -37,6 +37,86 @@ import java.time.LocalTime
 class PrayerValleyTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun pettingCatShowsHeartWithoutOpeningSuggestion() {
+        var opened = -1
+        lateinit var root: android.view.View
+        val cat = ValleyCatState()
+        val sky = valleySky(10 * 3600)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                root = LocalView.current
+                Box(Modifier.fillMaxWidth().height(500.dp)) {
+                    PrayerValley(sky, moving = false, pagePosition = 4f, catState = cat)
+                    ImmersiveHomeCover(4, false, false, "Asr", "", onSelectionChanged = {},
+                        skyDisc = sky, catState = cat, onOpen = { opened = it })
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun snapshot() = compose.runOnIdle { root.drawToBitmap() }
+        val before = snapshot()
+        compose.onNodeWithContentDescription("Pet the cat").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(450)
+        val after = snapshot()
+        val catButton = compose.onNodeWithContentDescription("Pet the cat")
+        catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Curious"))
+        catButton.performTouchInput {
+            down(center)
+            moveBy(Offset(10f, 0f), 130)
+            moveBy(Offset(-18f, 0f), 160)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Content"))
+        assertTrue(!after.sameAs(snapshot()))
+        assertEquals(-1, opened)
+        assertTrue(!before.sameAs(after))
+        val file = File("build/outputs/valley/pet.png")
+        file.parentFile.mkdirs()
+        file.outputStream().use { after.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        compose.mainClock.advanceTimeBy(3100)
+        catButton.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Exploring"))
+        compose.mainClock.autoAdvance = true
+        compose.onRoot().performTouchInput { click(Offset(90f, 230f)) }
+        compose.runOnIdle { assertEquals(4, opened) }
+    }
+
+    @Test fun holdingCatRelaxesItAndQuickSwipeStillPages() {
+        val cat = ValleyCatState()
+        var selected = 4
+        var opens = 0
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                Box(Modifier.fillMaxWidth().height(500.dp)) {
+                    ImmersiveHomeCover(4, false, false, "Asr", "", onSelectionChanged = { selected = it },
+                        skyDisc = valleySky(10 * 3600), catState = cat, onOpen = { opens++ })
+                }
+            }
+        }
+        compose.waitForIdle()
+        val button = compose.onNodeWithContentDescription("Pet the cat")
+        compose.mainClock.autoAdvance = false
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(550)
+        button.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Relaxed"))
+        button.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2500)
+        compose.mainClock.autoAdvance = true
+        button.performTouchInput { swipe(center, center - Offset(295f, 0f), durationMillis = 220) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(0, opens)
+            assertEquals(0, selected)
+        }
+    }
+
     @Test fun doubleTapCourtyardFindsTawafLightAndReturnsToDoor() {
         val camera = HaramPanorama()
         compose.setContent {
@@ -110,6 +190,52 @@ class PrayerValleyTest {
             assertTrue("Missing right tube at hour $h", tubes.any { it in 198..200 })
             assertTrue("Missing gap at hour $h", 196 !in tubes)
         }
+    }
+
+    @Test fun zoomedMinaretsKeepTheirCrescentsAboveTheBalconies() {
+        val camera = HaramPanorama()
+        lateinit var root: android.view.View
+        val sky = valleySky(10 * 3600)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                root = LocalView.current
+                Box(Modifier.fillMaxWidth().height(500.dp)) {
+                    PrayerValley(sky, moving = false, pagePosition = 3f, panorama = camera)
+                    ImmersiveHomeCover(3, false, false, "Asr", "", onSelectionChanged = {},
+                        skyDisc = sky, panorama = camera, onOpen = {})
+                }
+            }
+        }
+        compose.onRoot().performTouchInput {
+            down(0, Offset(263f, 241f))
+            down(1, Offset(313f, 241f))
+            updatePointerTo(0, Offset(213f, 241f))
+            updatePointerTo(1, Offset(363f, 241f))
+            move()
+            up(1)
+            up(0)
+        }
+        compose.waitForIdle()
+        assertEquals(3f, camera.zoom, .001f)
+        val image = compose.runOnIdle { root.drawToBitmap() }
+        val file = File("build/outputs/valley/minaret.png")
+        file.parentFile.mkdirs()
+        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // The gold finial has a sky opening between its two tips at 3x.
+        fun gold(x: Int, y: Int): Boolean {
+            val color = image.getPixel(x, y)
+            return android.graphics.Color.red(color) in 165..212 &&
+                android.graphics.Color.green(color) in 96..157 && android.graphics.Color.blue(color) < 92
+        }
+        assertTrue((165..220).any { y ->
+            (278..290).any { x ->
+                !gold(x, y) && (12..16).any { r -> gold(x - r, y) && gold(x + r, y) } &&
+                    (8..21).any { dy -> gold(x, y + dy) }
+            }
+        })
     }
 
     @Test fun pinchZoomsWithoutTurningOrPagingAndDoubleTapResets() {
@@ -298,6 +424,42 @@ class PrayerValleyTest {
             assertTrue(!enabled.value)
             assertEquals(moon, moon.withSkyPreview(enabled.value))
             assertEquals(-1, opened)
+        }
+    }
+
+    @Test fun manualSkyChangesRenderOnAllFiveTiles() {
+        val page = mutableFloatStateOf(0f)
+        val day = valleySky(10 * 3600)
+        val sky = mutableStateOf(day)
+        lateinit var root: android.view.View
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            root = LocalView.current
+            Box(Modifier.fillMaxWidth().height(500.dp)) {
+                PrayerValley(sky.value, moving = true, pagePosition = page.floatValue)
+            }
+        }
+        fun frame(delay: Long): Bitmap {
+            compose.mainClock.advanceTimeBy(delay)
+            return compose.runOnIdle { root.drawToBitmap() }
+        }
+        // Gesture handling has its own long-press and double-tap tests. Capture
+        // the animation at a consistent point after the same preview change.
+        repeat(5) { index ->
+            page.floatValue = index.toFloat()
+            sky.value = day
+            val before = frame(120)
+            sky.value = day.withSkyPreview(true)
+            val bitmap = frame(1500)
+            val file = File("build/outputs/valley/discovery-$index.png")
+            file.parentFile.mkdirs()
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val dayRed = android.graphics.Color.red(before.getPixel(10, 150))
+            val nightRed = android.graphics.Color.red(bitmap.getPixel(10, 150))
+            assertTrue("Tile $index should switch to night", nightRed < dayRed)
         }
     }
 

@@ -954,20 +954,38 @@ private struct FamilyCallView: View {
             }
         }
     }
+    // Use the actual presentation width, including Stage Manager and Split View.
+    private func callUsesColumns(_ size: CGSize) -> Bool {
+        if UIDevice.current.userInterfaceIdiom == .phone { return size.width > size.height }
+        return size.width >= (dynamicTypeSize.isAccessibilitySize ? 1024 : 840)
+    }
+
+    private func callShelfWidth(_ size: CGSize, phoneFraction: CGFloat) -> CGFloat {
+        if UIDevice.current.userInterfaceIdiom == .phone { return min(380, size.width * phoneFraction) }
+        return min(540, size.width * 0.42)
+    }
+
     private func outgoingVideoScene(_ call: FamilyCallInfo, size: CGSize) -> some View {
-        let wide = size.width > size.height
+        let wide = callUsesColumns(size)
         let forest = Color(red: 0.11, green: 0.22, blue: 0.20)
         return Group {
             if wide {
                 HStack(spacing: 12) {
-                    outgoingVideoCaller(call, compact: true)
-                    ScrollView { outgoingVideoControls }.frame(width: min(380, size.width * 0.48))
+                    outgoingVideoCaller(call, compact: size.height < 700)
+                    ScrollView { outgoingVideoControls }.frame(width: callShelfWidth(size, phoneFraction: 0.48))
+                }
+            } else if size.height < 520 || dynamicTypeSize.isAccessibilitySize {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        outgoingVideoCaller(call, compact: true).frame(height: max(300, size.height * 0.55))
+                        outgoingVideoControls
+                    }.frame(maxWidth: 960).frame(maxWidth: .infinity)
                 }
             } else {
                 VStack(spacing: 12) {
                     outgoingVideoCaller(call, compact: size.height < 700)
                     outgoingVideoControls.fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: 540).frame(maxWidth: .infinity)
+                }.frame(maxWidth: 960).frame(maxWidth: .infinity)
             }
         }.padding(12).background(colors.panel.ignoresSafeArea())
             .tint(forest).accessibilityIdentifier("family-outgoing-video")
@@ -1047,28 +1065,28 @@ private struct FamilyCallView: View {
     }
 
     private func voiceScene(_ call: FamilyCallInfo, size: CGSize) -> some View {
-        let wide = size.width > size.height
+        let wide = callUsesColumns(size)
         let compact = size.height < 650
         return Group {
             if wide {
                 HStack(spacing: 12) {
-                    voiceCallerCard(call, compact: true)
+                    voiceCallerCard(call, compact: compact)
                     ScrollView {
                         voiceControlShelf(call)
-                    }.frame(width: min(380, size.width * 0.52))
+                    }.frame(width: callShelfWidth(size, phoneFraction: 0.52))
                 }
             } else if size.height < 520 || dynamicTypeSize.isAccessibilitySize {
                 ScrollView {
                     VStack(spacing: 12) {
                         voiceCallerCard(call, compact: true).frame(height: max(240, size.height * 0.42))
                         voiceControlShelf(call)
-                    }.frame(maxWidth: 540).frame(maxWidth: .infinity)
+                    }.frame(maxWidth: 960).frame(maxWidth: .infinity)
                 }
             } else {
                 VStack(spacing: 12) {
                     voiceCallerCard(call, compact: compact)
                     voiceControlShelf(call).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: 540).frame(maxWidth: .infinity)
+                }.frame(maxWidth: 960).frame(maxWidth: .infinity)
             }
         }.padding(12).background(colors.panel.ignoresSafeArea())
             .accessibilityIdentifier("family-voice-call")

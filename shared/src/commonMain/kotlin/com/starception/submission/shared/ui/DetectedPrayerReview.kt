@@ -18,6 +18,8 @@ import com.starception.submission.shared.salah.FARD_PRAYERS
 import com.starception.submission.shared.salah.SalahTracker
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 @Composable
 internal fun DetectedPrayerStatus(sources: Map<String, String>, today: LocalDate, timeZone: TimeZone) {
@@ -67,7 +69,9 @@ internal fun DetectedPrayerReviewHost(
         title = { Text("Review detected prayer") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(review.source.label, style = MaterialTheme.typography.labelLarge)
+                val time = Instant.fromEpochMilliseconds(review.startedAt).toLocalDateTime(timeZone)
+                Text("${review.source.label} · ${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}",
+                    style = MaterialTheme.typography.labelLarge)
                 Text("${review.rakahs} estimated rak’ah${if (review.rakahs == 1) "" else "s"}")
                 Text("Choose a prayer to mark it complete.")
                 Box {

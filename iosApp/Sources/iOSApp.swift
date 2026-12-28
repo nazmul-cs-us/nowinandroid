@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         application.registerForRemoteNotifications()
         FamilySystemCalls.shared.start()
         SalahContinuedProcessingBootstrap.install()
+        SalahHistoryCoordinator.shared.install()
         return true
     }
 

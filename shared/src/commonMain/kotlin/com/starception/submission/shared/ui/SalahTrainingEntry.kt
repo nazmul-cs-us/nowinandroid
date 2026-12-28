@@ -14,6 +14,9 @@ import com.starception.submission.core.ui.FlaticonIcon
 import com.starception.submission.core.ui.FlaticonIcons
 import com.starception.submission.shared.ml.ForegroundSalahMonitoring
 import com.starception.submission.shared.ml.SalahContinuedProcessing
+import com.starception.submission.shared.ml.SalahHistory
+import com.starception.submission.shared.salah.DetectedPrayerReviews
+import com.starception.submission.shared.salah.PrayerDetectionSource
 
 @Composable
 internal fun SalahTrainingEntry(onOpen: () -> Unit) {
@@ -53,6 +56,30 @@ internal fun ForegroundPrayerMonitoringSettings() {
             }, style = MaterialTheme.typography.labelMedium)
             Text("Estimates do not mark prayers complete or change Focus, notification or audio settings.", style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
+            val history by SalahHistory.status.collectAsState()
+            history?.let { recovery ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Recover prayers after locking", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Switch(
+                        checked = recovery.enabled,
+                        onCheckedChange = SalahHistory::enable,
+                        enabled = recovery.available || recovery.enabled,
+                        modifier = Modifier.testTag("prayer-motion-recovery"),
+                    )
+                }
+                Text("Experimental. Carry your iPhone in a trouser pocket. Each time you open the app, iOS can record motion for up to 12 hours. Reopen to review estimated counts near prayer times. Nothing is marked automatically.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("Motion stays on this device. Turning this off stops analysis and renewal. iOS may finish the current recording and keep samples for up to 3 days.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(recovery.message, style = MaterialTheme.typography.labelMedium)
+                val pending by DetectedPrayerReviews.pending.collectAsState()
+                pending.firstOrNull { it.source == PrayerDetectionSource.RECORDED_MOTION }?.let { review ->
+                    OutlinedButton(onClick = { DetectedPrayerReviews.open(review) }) {
+                        Text("Review recovered prayer · ${review.rakahs} rak’ahs")
+                    }
+                }
+                HorizontalDivider()
+            }
             val experiment by SalahContinuedProcessing.status.collectAsState()
             Text("Background sensor experiment · iOS 26+", style = MaterialTheme.typography.titleSmall)
             TextButton(onClick = PrayerSensorGuide::show,

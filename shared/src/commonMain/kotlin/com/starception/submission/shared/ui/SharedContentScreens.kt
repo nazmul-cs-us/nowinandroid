@@ -16,6 +16,7 @@
 
 package com.starception.submission.shared.ui
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import com.starception.submission.feature.quran.BengaliIbnKathir
 import com.starception.submission.feature.quran.PublishedTafsirContent
 import com.starception.submission.feature.quran.PublishedTafsirPicker
@@ -751,7 +752,7 @@ internal fun QuranDetailScreen(
     }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val desktopReader = LocalNativeDesktopNavigation.current && hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)
-    val readerWidth = minOf(maxWidth, 720.dp)
+    val readerWidth = minOf(maxWidth, readerLimit(720.dp))
     val headerCollapseOffset = remember { mutableFloatStateOf(0f) }
     // The ayah list drives the floating surah name and the play FAB's
     // hide-on-scroll behavior, matching Android's scrollState.
@@ -1003,7 +1004,7 @@ internal fun QuranDetailScreen(
                     onDismissRequest = dismissTafsir,
                     sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     containerColor = MaterialTheme.colorScheme.surface,
-                    sheetMaxWidth = 720.dp,
+                    sheetMaxWidth = readerSheetWidth(720.dp),
                 ) {
                     Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = 24.dp)) {
                         Row(
@@ -1200,7 +1201,7 @@ internal fun QuranDetailScreen(
                                 Column {
                                     if (showInlineTafsir && verse.numberInSurah == 1) {
                                         Box(Modifier.onSizeChanged { inlineHeaderHeight = it.height }) {
-                                        com.starception.submission.feature.quran.InlineTafsirHeader(inlineBook,
+                                        com.starception.submission.feature.quran.InlineTafsirHeader(inlineBook, maxWidth = readerLimit(680.dp),
                                             onSelect = { book ->
                                                 tafseerSelectedBook = PublishedTafsirs.forBook(book)?.storageIndex
                                                     ?: listOf("saadi", "moysar", "baghawi").indexOf(book).coerceAtLeast(0)
@@ -1218,7 +1219,7 @@ internal fun QuranDetailScreen(
                                         }
                                     }
                                     com.starception.submission.feature.quran.AyahNarrationGroup(verse.numberInSurah,
-                                        tafsirNarration?.contains(verse.numberInSurah) == true, studyMode = showInlineTafsir) {
+                                        tafsirNarration?.contains(verse.numberInSurah) == true, studyMode = showInlineTafsir, maxWidth = readerLimit(680.dp)) {
                                     QuranAyahReadingBlock(
                                         verse = verse,
                                         showTranslation = showTranslation || showInlineTafsir,
@@ -1444,7 +1445,7 @@ internal fun QuranDetailScreen(
             androidx.compose.material3.ModalBottomSheet(onDismissRequest = {
                 showReciterPicker = false
                 reciterSelectionMade = false
-            }, sheetState = sheetState) {
+            }, sheetState = sheetState, sheetMaxWidth = readerSheetWidth()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Text("Choose reciter", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(bottom = 12.dp))
@@ -2060,6 +2061,7 @@ private fun ReadingSettingsModal(
         if (dismissRequested) dismiss()
     }
     androidx.compose.material3.ModalBottomSheet(
+        sheetMaxWidth = readerSheetWidth(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -3168,6 +3170,8 @@ internal fun BukhariBookDetailScreen(
                     val term = query.trim().lowercase()
                     if (term.isEmpty()) {
                         current.hadiths
+                    } else if (BukhariSearchReference.matchesQuery(term)) {
+                        current.hadiths.filter { BukhariSearchReference.verifies(it.id, it.arabic) }
                     } else {
                         current.hadiths.filter {
                             it.id.toString() == term || it.english.lowercase().contains(term) || it.arabic.contains(query.trim())
@@ -3195,7 +3199,7 @@ internal fun BukhariBookDetailScreen(
                     contentPadding = PaddingValues(bottom = 28.dp),
                 ) {
                     items(filtered, key = { it.id }) { hadith ->
-                        BukhariHadithTile(hadith, onClick = { onOpenHadith(hadith.id) })
+                        BukhariHadithTile(hadith, isBukhari = true, onClick = { onOpenHadith(hadith.id) })
                     }
                 }
             }
@@ -3204,7 +3208,7 @@ internal fun BukhariBookDetailScreen(
 }
 
 @Composable
-private fun BukhariHadithTile(hadith: SharedHadith, onClick: () -> Unit) {
+private fun BukhariHadithTile(hadith: SharedHadith, isBukhari: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
@@ -3216,7 +3220,11 @@ private fun BukhariHadithTile(hadith: SharedHadith, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-            ReaderTag("LOCAL RECORD ${hadith.id}")
+            ReaderTag(
+                if (isBukhari && BukhariSearchReference.verifies(hadith.id, hadith.arabic)) {
+                    BukhariSearchReference.citation
+                } else "LOCAL RECORD ${hadith.id}",
+            )
             if (hadith.arabic.isNotBlank()) {
                 Text(
                     hadith.arabic,
@@ -3421,7 +3429,9 @@ internal fun BukhariHadithDetailScreen(
                 }
             }
             HadithReaderLayout(
-                title = book?.nameEnglish ?: "Sahih al-Bukhari",
+                title = if (BukhariSearchReference.verifies(currentHadith.id, currentHadith.arabic)) {
+                    BukhariSearchReference.citation
+                } else book?.nameEnglish ?: "Sahih al-Bukhari",
                 onBack = onBack,
                 inlineActions = listOf(
                     DetailAction(
@@ -3585,7 +3595,8 @@ private fun HadithDetailPage(
                 }
             }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(desktopPaneGap, Alignment.CenterHorizontally)) {
+        Row(Modifier.widthIn(max = desktopReaderWidth).fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(desktopPaneGap, Alignment.CenterHorizontally)) {
             if (split) {
                 Column(Modifier.fillMaxWidth(.33f).verticalScroll(rememberScrollState())
                     .padding(top = 12.dp, bottom = 24.dp).clip(RoundedCornerShape(16.dp))) {
@@ -3594,7 +3605,7 @@ private fun HadithDetailPage(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.widthIn(max = if (split) desktopReaderWidth else 720.dp).fillMaxSize(),
+                modifier = if (split) Modifier.weight(1f).fillMaxHeight() else Modifier.widthIn(max = readerLimit(720.dp)).fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = if (split) 12.dp else 0.dp, bottom = 32.dp),
             ) {
@@ -6332,7 +6343,7 @@ private fun TopLevelScaffold(
         modifier = Modifier.fillMaxSize().background(screenCanvasBrush()),
     ) {
         val page: @Composable () -> Unit = {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.desktopPageWidth(desktopReaderWidth).fillMaxSize()) {
                 // The native rail lives outside these bounds. Only an in-content
                 // Compose rail needs an additional leading gutter.
                 val desktop = LocalNativeDesktopNavigation.current
@@ -6340,11 +6351,11 @@ private fun TopLevelScaffold(
                     maxWidth >= 600.dp && maxHeight >= 600.dp && maxWidth > maxHeight
                 val gutter = if (desktop) dashboardLayout(maxWidth.value, LocalDensity.current.fontScale).gutter.dp else 16.dp
                 val start = if (useSideRail) 80.dp else gutter
-                val contentWidth = (maxWidth - start - gutter) / LocalDensity.current.fontScale.coerceAtLeast(1f)
-                val expanded = if (desktop) contentWidth >= 680.dp else maxWidth >= EXPANDED_WIDTH
+                val desktopColumns = desktopGridColumns((maxWidth - start - gutter).value, LocalDensity.current.fontScale)
+                val expanded = if (desktop) desktopColumns > 1 else maxWidth >= EXPANDED_WIDTH
                 val columns = when {
                     !adaptiveGrid || !expanded -> 1
-                    desktop && contentWidth >= 1120.dp -> 3
+                    desktop -> desktopColumns
                     else -> 2
                 }
                 val effectiveGridState = gridState ?: rememberLazyGridState()

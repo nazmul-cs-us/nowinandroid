@@ -66,13 +66,15 @@ internal fun QiblaGlobeSheet(latitude: Double, longitude: Double, onDismiss: () 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(
+        sheetMaxWidth = readerSheetWidth(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val globeHeight = ((maxWidth - 32.dp) * 1.10f).coerceIn(300.dp, 450.dp)
+            val maxGlobe = if (LocalNativeDesktopNavigation.current) (maxHeight * .72f).coerceIn(300.dp, 760.dp) else 450.dp
+            val globeHeight = ((maxWidth - 32.dp) * 1.10f).coerceIn(300.dp, maxGlobe)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = maxHeight)
                     .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),

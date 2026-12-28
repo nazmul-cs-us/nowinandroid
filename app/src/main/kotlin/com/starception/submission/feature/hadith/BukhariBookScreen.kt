@@ -16,6 +16,7 @@
 
 package com.starception.submission.feature.hadith
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -365,10 +366,12 @@ private fun HadithBookList(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filteredHadiths = remember(hadiths, query) {
+    val filteredHadiths = remember(hadiths, query, config.databaseFile) {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) {
             hadiths
+        } else if (config.databaseFile == BUKHARI_DATABASE && BukhariSearchReference.matchesQuery(normalizedQuery)) {
+            hadiths.filter { BukhariSearchReference.verifies(it.id, it.textArabic) }
         } else {
             hadiths.filter { hadith ->
                 hadith.id.toString() == normalizedQuery ||
@@ -563,6 +566,7 @@ private fun HadithBookList(
             items(filteredHadiths, key = HadithEntity::id) { hadith ->
                 HadithBookHadithCard(
                     hadith = hadith,
+                    isBukhari = config.databaseFile == BUKHARI_DATABASE,
                     onClick = { onHadithClick(hadith.id) },
                     arabicFontFamily = arabicFontFamily,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -577,6 +581,7 @@ private fun HadithBookList(
 @Composable
 private fun HadithBookHadithCard(
     hadith: HadithEntity,
+    isBukhari: Boolean,
     onClick: () -> Unit,
     arabicFontFamily: FontFamily,
     modifier: Modifier = Modifier,
@@ -615,7 +620,13 @@ private fun HadithBookHadithCard(
             NiaTopicTag(
                 followed = false,
                 onClick = onClick,
-                text = { Text("LOCAL RECORD ${hadith.id}") },
+                text = {
+                    Text(
+                        if (isBukhari && BukhariSearchReference.verifies(hadith.id, hadith.textArabic)) {
+                            BukhariSearchReference.citation
+                        } else "LOCAL RECORD ${hadith.id}",
+                    )
+                },
             )
             hadith.textPlain?.takeIf(String::isNotBlank)?.let { english ->
                 Text(

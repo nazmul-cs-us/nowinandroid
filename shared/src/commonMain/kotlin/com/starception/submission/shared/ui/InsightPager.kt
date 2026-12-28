@@ -1198,9 +1198,9 @@ fun InsightPager(
             // in the top-right control slot, instead of a separate heading row.
             if (immersiveHome && isExpanded) {
                 val readerWidth = when (expandedLogicalPage) {
-                    0 -> 768.dp
+                    0 -> readerLimit(768.dp)
                     2 -> readingPaneWidth(maxWidth) + 44.dp
-                    else -> 684.dp
+                    else -> readerLimit(640.dp) + 44.dp
                 }
                 val endInset = ((maxWidth - readerWidth) / 2)
                     .coerceAtLeast(0.dp)
@@ -2799,7 +2799,7 @@ private fun ArtworkTile(
                     },
                 ),
         ) {
-            val paneWidth = if (wideReading) readingPaneWidth(maxWidth) else 640.dp
+            val paneWidth = if (wideReading) readingPaneWidth(maxWidth) else readerLimit(640.dp)
             val controlInset = if (fluidFullBleed && isExpanded)
                 ((maxWidth - paneWidth - 44.dp) / 2).coerceAtLeast(0.dp) else 0.dp
             Image(

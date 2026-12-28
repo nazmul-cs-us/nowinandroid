@@ -16,6 +16,7 @@
 
 package com.starception.submission.ui
 
+import com.starception.submission.core.model.data.BukhariSearchReference
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -287,6 +288,11 @@ class TopBarSearchViewModel @Inject constructor(
                             assetRepository,
                         ).hadithDao()
                         val results = when {
+                            BukhariSearchReference.matchesQuery(trimmed) -> listOfNotNull(
+                                dao.getHadithById(BukhariSearchReference.localId)?.takeIf {
+                                    BukhariSearchReference.verifies(it.id, it.textArabic)
+                                },
+                            )
                             numericId != null -> listOfNotNull(dao.getHadithById(numericId))
                             tokens.isEmpty() -> emptyList()
                             else -> dao.searchHadithsMultiToken(

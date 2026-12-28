@@ -122,6 +122,14 @@ final class PrayerNotificationCoordinator: NSObject, UNUserNotificationCenterDel
         }
     }
 
+    // Notification preferences must not exclude a prayer from motion recovery.
+    func recoveryPrayerTimes() -> [Date] {
+        guard let encoded = UserDefaults.standard.string(forKey: prayerSchedulePayloadKey),
+              let payload = try? JSONDecoder().decode(PrayerSchedulePayload.self, from: Data(encoded.utf8)),
+              payload.version == 1 else { return [] }
+        return allDatedPrayers(from: payload).map(\.date)
+    }
+
     private func datedPrayers(from payload: PrayerSchedulePayload) -> [DatedPrayer] {
         allDatedPrayers(from: payload)
             .filter { $0.entry.enabled && $0.date > Date() }

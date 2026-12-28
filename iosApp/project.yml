@@ -243,8 +243,9 @@ targets:
         # on a real device — the Salah Training Lab's posture recordings use it.
         NSMotionUsageDescription: >-
           Motion sensors estimate prayer posture and support recordings you start
-          in Training Lab. Optional background sensor experiments run only when
-          you start a session. Processing and recordings stay on your device.
+          in Training Lab. If you enable prayer recovery, iOS records motion
+          for up to 12 hours after opening the app, including while locked.
+          Estimates and motion data stay on your device.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

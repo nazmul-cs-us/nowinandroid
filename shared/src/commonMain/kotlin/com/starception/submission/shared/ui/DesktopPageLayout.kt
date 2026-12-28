@@ -14,6 +14,25 @@ internal val desktopReaderWidth = 1640.dp
 internal val desktopListWidth = 1440.dp
 internal val desktopFormWidth = 1120.dp
 
+/** Use the same limit for a reading surface and its floating controls. */
+@Composable
+internal fun readerLimit(phone: Dp): Dp =
+    if (LocalNativeDesktopNavigation.current) desktopFormWidth else phone
+
+@Composable
+internal fun readerSheetWidth(phone: Dp = 640.dp): Dp =
+    if (LocalNativeDesktopNavigation.current) 960.dp else phone
+
+internal fun desktopGridColumns(available: Float, fontScale: Float): Int {
+    val width = available.coerceAtLeast(0f) / fontScale.coerceAtLeast(1f)
+    return when {
+        width >= 1440f -> 4
+        width >= 1120f -> 3
+        width >= 680f -> 2
+        else -> 1
+    }
+}
+
 /** Keep a full-window background while centering the controls inside it. */
 @Composable
 internal fun Modifier.desktopPageWidth(limit: Dp): Modifier =

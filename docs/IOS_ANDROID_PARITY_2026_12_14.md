@@ -19,7 +19,7 @@ No DND, Focus, announcement, notification or playback setting is enabled.
 
 ### Salah on Apple platforms
 
-Automatic monitoring is **opt-in and app-open only**, default off. iOS may suspend
+Live monitoring is **opt-in and app-open only**, default off. iOS may suspend
 CoreMotion in the background or when locked. The app pauses monitoring on
 inactivity; it does not misuse background audio/location or promise Android's
 foreground-service behavior. Training temporarily pauses the app-wide monitor
@@ -38,6 +38,43 @@ There is **no established general accuracy percentage or 100% accuracy claim**.
 
 Apple retains the existing normal seven-class ONNX model/normalization pair.
 Android's experimental v4 is neither converted nor copied into the Apple app.
+
+### Recover prayers after locking
+
+This separate experimental switch in Prayer Settings is off by default. On a
+supported iPhone it requests up to 12 hours of accelerometer data via
+[CMSensorRecorder](https://developer.apple.com/documentation/coremotion/cmsensorrecorder/recordaccelerometer(forduration:)).
+Returning to the app renews the request. The operating system can continue a
+previously requested recording through suspension or termination. The app cannot
+renew an expired request while terminated or guarantee coverage after a force quit.
+
+On return, the app checks background intervals against the saved local schedule.
+It searches from 5 minutes before to 2 hours after each prayer regardless of
+notification preferences. These are search limits only. Delayed prayers or prayers
+spanning a boundary can be missed. Without schedule coverage it checks the entire
+recorded background interval. Allow 3 minutes for recent samples to become available.
+Turning the switch off cancels analysis and discards pending intervals. Core Motion
+can finish its recording and retain samples for up to 3 days.
+
+The replay detector checks ordered holds, matching prostrations and final sitting.
+It offers 2–4 observed cycles for manual review. It saves no raw samples and never
+marks a prayer automatically. The sample replays are development regressions on
+existing recordings. Independent accuracy on iPhone is unknown.
+
+#### Device verification
+
+1. Regenerate the project with `cd iosApp && xcodegen generate`. Build on a
+   physical iPhone. With recovery off, confirm no recovery authorization prompt.
+2. Enable recovery, deny Motion & Fitness access and verify the explanation.
+   Then grant access, enable recovery and check the requested end time.
+3. With the phone in a trouser pocket, lock before starting. Compare known
+   2, 3 and 4 rak’ah sessions with the estimates in Settings and Today's Salah.
+   Repeat with ordinary walking, sitting and bending to check false positives.
+4. Reopen immediately, then after three minutes. Check cold launch and repeated
+   foreground transitions, a session across midnight, and overlapping prayer
+   windows. Verify no duplicate review, and no completion until confirmation.
+5. Disable during pending analysis and check that it cannot add a review.
+   Verify that the existing live monitor and Training Lab still work independently.
 
 ### Recording safety
 

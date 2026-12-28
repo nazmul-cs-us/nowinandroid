@@ -71,11 +71,16 @@ fun PrayerValley(
     captionHeightPx: Int = 0,
     panorama: HaramPanorama? = null,
     cacheScenery: Boolean = false,
+    catState: ValleyCatState? = null,
 ) {
     // Keep one playhead outside the pager. Pausing and recycling a page must
     // preserve its pose. Limit catch-up after a stall or app suspension.
     val phase = remember { mutableFloatStateOf(0f) }
-    val catTrip = remember { mutableStateOf(CatTrip()) }
+    val discovery = remember { mutableFloatStateOf(1f) }
+    val sky = rememberUpdatedState(skyState)
+    val fleet = remember { LakeFleet() }
+    val position = rememberUpdatedState(pagePosition)
+    val cat = catState ?: remember { ValleyCatState() }
     // Keep the door in view. The courtyard and the Kaaba share a four-degree
     // excursion either side of the central view, easing into each turn.
     val pitch = remember(panorama) { derivedStateOf { (panorama?.tilt ?: 0f) * PI.toFloat() * .5f } }
@@ -84,8 +89,11 @@ fun PrayerValley(
             ((panorama?.turns ?: 0f) + sin(phase.floatValue * 2f * PI.toFloat()) / 90f).mod(1f)
         }
     }
-    LaunchedEffect(moving) {
+    LaunchedEffect(moving, cat) {
+        discovery.floatValue = 1f
         if (!moving) return@LaunchedEffect
+        var previous = sky.value
+        var tile = position.value.roundToInt()
         var elapsed = phase.floatValue * 48.0
         var last = withInfiniteAnimationFrameNanos { it }
         while (true) {
@@ -94,13 +102,25 @@ fun PrayerValley(
             if (speedScale > 0f) {
                 val delta = (now - last).coerceIn(0L, 50_000_000L)
                 elapsed = (elapsed + delta / 1e9 / speedScale) % 48.0
-                if (elapsed / 48.0 < phase.floatValue - .5f) catTrip.value = CatTrip()
+                val seconds = delta / 1e9f / speedScale
+                cat.advance(seconds)
+                if (abs(position.value - 2f) < 1f) fleet.advance(seconds)
+                val current = sky.value
+                // A manual sky flip keeps the disc in place. Real sunrise and sunset reset it.
+                if (current.night != previous.night && abs(current.progress - previous.progress) < .02f) {
+                    tile = position.value.roundToInt()
+                    discovery.floatValue = 0f
+                }
+                previous = current
+                if (discovery.floatValue < 1f) {
+                    discovery.floatValue = if (abs(position.value - tile) > .05f) 1f
+                        else (discovery.floatValue + seconds / 3.2f).coerceAtMost(1f)
+                }
                 phase.floatValue = (elapsed / 48.0).toFloat()
             }
             last = now
         }
     }
-    val position = rememberUpdatedState(pagePosition)
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     Box(Modifier.fillMaxSize().clipToBounds()) {
         ValleySkyBackdrop(skyState, phase, position, direction, coverHeightPx, coverTopPx)
@@ -168,7 +188,7 @@ fun PrayerValley(
                             })
                         }
                     }
-                    Box(Modifier.matchParentSize().graphicsLayer().valleyMotion(page, phase, skyState, coverHeightPx, orbit, pitch))
+                    Box(Modifier.matchParentSize().graphicsLayer().valleyMotion(page, phase, skyState, coverHeightPx, orbit, pitch, fleet))
                     if (page == 2) {
                         Box(Modifier.matchParentSize().graphicsLayer().drawBehind {
                             val h = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
@@ -177,7 +197,7 @@ fun PrayerValley(
                     } else if (page == 3) {
                         ValleyKaaba(skyState, coverHeightPx, orbit, pitch)
                     } else if (page == 4) {
-                        Box(Modifier.matchParentSize().roamingCat(phase, catTrip, coverHeightPx, skyState.night))
+                        Box(Modifier.matchParentSize().roamingCat(cat, coverHeightPx, skyState.night))
                     }
                 }
             }
@@ -200,6 +220,9 @@ fun PrayerValley(
                 coverTopPx + h * .08f, coverTopPx + h * .36f,
             )
             onDrawBehind {
+                if (discovery.floatValue < 1f) translate(top = coverTopPx) {
+                    drawDiscovery(position.value.roundToInt().mod(5), discovery.floatValue, skyState, h)
+                }
                 drawRect(shade)
                 if (panorama != null && abs(pagePosition - 3f) < 1f) {
                     val opacity = ((panorama.zoom - 1f) * 1.6f).coerceIn(0f, 1f)

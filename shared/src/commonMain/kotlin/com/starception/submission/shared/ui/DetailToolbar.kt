@@ -151,6 +151,7 @@ private fun MaterialDetailToolbar(
     if (showOptionsSheet && allActions.isNotEmpty()) {
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
+            sheetMaxWidth = readerSheetWidth(),
             onDismissRequest = onDismissOptionsSheet,
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

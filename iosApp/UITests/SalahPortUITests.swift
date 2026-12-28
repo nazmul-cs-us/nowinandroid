@@ -37,6 +37,25 @@ final class SalahPortUITests: XCTestCase {
         add(attachment)
     }
 
+    #if targetEnvironment(simulator)
+    func testRecoveryExplainsMissingMotionHardware() {
+        let app = XCUIApplication()
+        openTraining(app)
+        app.buttons["Testing"].tap()
+        let unavailable = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "Motion history is unavailable on this device."
+        )).firstMatch
+        for _ in 0..<6 {
+            if unavailable.exists { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5), app.debugDescription)
+        let toggle = app.descendants(matching: .any)["prayer-motion-recovery"].firstMatch
+        XCTAssertTrue(toggle.exists)
+        XCTAssertFalse(toggle.isEnabled)
+    }
+    #endif
+
     func testTrainingRemainsReachableInLandscapeWithLargeText() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft

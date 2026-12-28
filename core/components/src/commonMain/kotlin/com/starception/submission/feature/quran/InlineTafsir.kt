@@ -30,17 +30,18 @@ import com.starception.submission.core.designsystem.component.FluidReveal
 import com.starception.submission.core.designsystem.icon.TafsirIcon
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 
 @Composable
-fun InlineTafsirHeader(book: String, onSelect: (String) -> Unit, onHide: () -> Unit, playback: (@Composable () -> Unit)? = null) {
+fun InlineTafsirHeader(book: String, onSelect: (String) -> Unit, onHide: () -> Unit, maxWidth: Dp = 680.dp, playback: (@Composable () -> Unit)? = null) {
     val edition = PublishedTafsirs.forBook(book)
     val uri = LocalUriHandler.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("inline-tafsir-header")
+        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth().testTag("inline-tafsir-header")
             .background(colors.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -35,6 +35,21 @@ There is no safe universal numeric offset or inferred mapping.
 numbers are intentionally withheld where their mapping has not been verified.
 **“Local record 615” is not a claim that Bukhari's published hadith number is 615.**
 
+## Verified search reference for Sayyid al-Istighfar
+
+[Published Bukhari 6306](https://github.com/fawazahmed0/hadith-api/blob/1/editions/ara-bukhari/6306.json)
+matches only record **6069** in the 7,277 rows of
+[AhmedBaset v1.2.0](https://github.com/AhmedBaset/hadith-json/blob/v1.2.0/db/by_book/the_9_books/bukhari.json).
+The comparison includes the narrator chain and the complete Arabic text.
+It keeps letters and removes tatweel, punctuation, whitespace and vocalization.
+The source JSON SHA-256 is `8b0038db684b9a37efe2f047627c8076496b2a6d05bff576272de17b6da699f7`.
+The UTF-8 comparison key SHA-256 is `8d460849617f65c91ff971de092b09f6a7b09d9dc2101a6de479b13df877667c`.
+
+`BukhariSearchReference` checks the complete comparison key against the installed
+Bukhari row before displaying this citation. The reader and translations keep
+the local ID. The association applies only to this narration and grants no
+recording association. The separate local row 6306 concerns Paradise.
+
 ## Audited surfaces and containment
 
 | Surface | Defect or risk | Containment |

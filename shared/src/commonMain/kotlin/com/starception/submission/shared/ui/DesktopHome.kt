@@ -4,6 +4,8 @@ import androidx.compose.animation.core.tween
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
 import com.starception.submission.feature.prayertimes.SkyDiscToggle
+import com.starception.submission.feature.prayertimes.ValleyCatState
+import com.starception.submission.feature.prayertimes.PetValleyCat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -119,13 +121,15 @@ internal fun DesktopHome(
                     val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
                     val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
                     Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).clickable { onOpenInsight(index) }) {
+                        val cat = if (index == 4) remember { ValleyCatState() } else null
                         Box(Modifier.matchParentSize()) {
-                            PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true)
+                            PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true, catState = cat)
                         }
                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                             0f to Color(0x990B1B2E), .30f to Color.Transparent,
                             .60f to Color.Transparent, 1f to Color(0x99061420),
                         )))
+                        if (cat != null) PetValleyCat(cat, Modifier.matchParentSize())
                         SkyDiscToggle(valleySky, Modifier.matchParentSize(), onToggleSky, { onOpenInsight(index) })
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = heroHeight)

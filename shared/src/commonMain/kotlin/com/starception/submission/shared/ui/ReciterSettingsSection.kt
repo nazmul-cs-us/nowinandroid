@@ -460,7 +460,7 @@ internal fun ReciterDownloadDetails(source: QuranReciterSource, onDismiss: () ->
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(sheetMaxWidth = readerSheetWidth(), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Reciter & offline audio", style = MaterialTheme.typography.titleLarge)
             val selected = remember(selectedRevision) { preferences.selectedReciterId() }
@@ -534,7 +534,7 @@ private fun ReciterStorageEntry(manageDownloads: Boolean, surahNumber: Int?, onS
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open reciter library")
         }
     }
-    if (showLibrary) ModalBottomSheet(onDismissRequest = { showLibrary = false },
+    if (showLibrary) ModalBottomSheet(sheetMaxWidth = readerSheetWidth(), onDismissRequest = { showLibrary = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

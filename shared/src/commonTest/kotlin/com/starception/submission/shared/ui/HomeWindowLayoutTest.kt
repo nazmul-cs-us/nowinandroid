@@ -88,6 +88,15 @@ class HomeWindowLayoutTest {
         }
     }
 
+    @Test fun desktopGridReflowsWithUsableWidthAndTypeSize() {
+        assertEquals(1, desktopGridColumns(524f, 1f))
+        assertEquals(2, desktopGridColumns(744f, 1f))
+        assertEquals(3, desktopGridColumns(1200f, 1f))
+        assertEquals(4, desktopGridColumns(1560f, 1f))
+        assertEquals(2, desktopGridColumns(1560f, 1.5f))
+        assertEquals(1, desktopGridColumns(1200f, 2f))
+    }
+
     @Test fun splitReadersAndSettingsRequireEnoughWidthForText() {
         assertFalse(hasRoomForReaderPanes(959f, 1f))
         assertTrue(hasRoomForReaderPanes(960f, 1f))
