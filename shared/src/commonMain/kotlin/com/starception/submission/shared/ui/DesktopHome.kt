@@ -157,6 +157,11 @@ internal fun DesktopHome(
                                 }
                             }
                         }
+                        if (index == 3) {
+                            com.starception.submission.feature.prayertimes.MakkahHistoryButton(
+                                Modifier.align(Alignment.CenterEnd).padding(end = gutter),
+                            )
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 14.dp),

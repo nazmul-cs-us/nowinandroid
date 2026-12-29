@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -157,5 +160,9 @@ fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
                     CustomAccessibilityAction("Return to Kaaba door") { panorama.focus(scope, false); true },
                 )
             },
-    )
+    ) {
+        if (panorama.zoom == 1f && panorama.tilt == 0f) {
+            MakkahHistoryButton(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp))
+        }
+    }
 }
