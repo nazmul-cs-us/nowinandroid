@@ -23,6 +23,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -47,6 +48,8 @@ internal val doorViewTurns = .5f - tawafViewTurns -
 
 @Stable
 class HaramPanorama {
+    var choosingEra by mutableStateOf(false)
+        internal set
     internal val timeline = CityTimeline()
     internal val showingCity get() = timeline.buildings.isNotEmpty()
     private val rotation = mutableFloatStateOf(0f)
@@ -139,9 +142,9 @@ fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
     MakkahTimeline(
         panorama,
         Modifier.align(Alignment.TopCenter)
-            .offset(y = maxHeight * if (compact) .07f else .20f)
+            .offset(y = maxHeight * if (compact) .02f else .19f)
             .padding(horizontal = 12.dp),
-        compact = compact,
+        compact = true,
     )
     val width = with(LocalDensity.current) { maxWidth.toPx().coerceAtLeast(1f) }
     val drag = rememberDraggableState { dx -> panorama.pan(dx / (3f * width * panorama.zoom)) }

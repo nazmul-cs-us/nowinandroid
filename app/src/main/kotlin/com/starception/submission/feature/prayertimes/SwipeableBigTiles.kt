@@ -2195,18 +2195,25 @@ internal fun SwipeableBigTiles(
                         else -> null
                     }
                     val landscapeArtwork: (@Composable () -> Unit)? = if (isLandscape) {
-                        { PrayerValley(prayerValleySky(currentTime, prayerTimes), isFocused, logicalPage.toFloat()) }
+                        {
+                            val sky = prayerValleySky(currentTime, prayerTimes)
+                            val lake = if (logicalPage == 3) rememberPrayerLake() else null
+                            Box(Modifier.fillMaxSize().prayerLakeGestures(lake, sky)) {
+                                PrayerValley(sky, isFocused, logicalPage.toFloat(), lake = lake)
+                            }
+                        }
                     } else null
                     when (logicalPage) {
                         0 -> if (isLandscape) {
                             val sky = prayerValleySky(currentTime, prayerTimes)
-                            val lake = rememberPrayerLake()
-                            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
-                                .prayerLakeGestures(lake, sky)
+                            val panorama = rememberMakkahPanorama()
+                            BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                                .haramPinch(panorama)
                                 .clickable(onClickLabel = "Open prayer compass", onClick = onCompassClick)) {
-                                PrayerValley(sky, isFocused, 0f, lake = lake)
-                                ValleyClock(prayerTimes, timeOffsets, isFocused,
-                                    Modifier.align(Alignment.TopCenter).fillMaxHeight(.52f).padding(top = 12.dp))
+                                PrayerValley(sky, isFocused, 0f, panorama = panorama)
+                                if (!panorama.choosingEra) ValleyClock(prayerTimes, timeOffsets, isFocused,
+                                    Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .30f).height(maxHeight * .18f))
+                                HaramDragArea(panorama)
                                 Text("Prayer now", color = Color.White, style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
                             }

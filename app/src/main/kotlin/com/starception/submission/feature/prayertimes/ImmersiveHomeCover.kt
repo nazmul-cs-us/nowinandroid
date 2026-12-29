@@ -264,14 +264,14 @@ internal fun ImmersiveHomeCover(
     )
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize()
-        .prayerLakeGestures(lake.takeIf { currentCover == 0 }, skyDisc, skyScrollOffset)
-        .haramPinch(if (currentCover == 3) panorama else null)
+        .prayerLakeGestures(lake.takeIf { currentCover == 3 }, skyDisc, skyScrollOffset)
+        .haramPinch(if (currentCover == 0) panorama else null)
         .onVisibilityChanged(minDurationMs = 100, minFractionVisible = .2f) { coverVisible = it }
         .clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .005f
         val copyBottom = (maxHeight * .048f).coerceAtLeast(23.dp)
         val info = if (qiblaCoordinates != null) skyInformation.copy(qiblaHeading = liveQiblaHeading) else skyInformation
-        if (valleyOffsets != null && currentCover == 0) {
+        if (valleyOffsets != null && currentCover == 0 && panorama?.choosingEra != true) {
             ValleyClock(valleyTimes, valleyOffsets, coverVisible,
                 Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .31f + homeCoverTextDrop)
                     .height(maxHeight * .18f).graphicsLayer {
@@ -279,7 +279,6 @@ internal fun ImmersiveHomeCover(
                     })
         }
         HomeCoverSkyEngravings(
-            panorama = panorama,
             information = if (valleyOffsets == null) info else info.copy(
                 prayerTeaching = null, prayerTime = null, nextPrayerTime = null,
                 nextPrayerName = null, nextPrayerClock = null, prayerCountdown = null,
@@ -317,7 +316,7 @@ internal fun ImmersiveHomeCover(
                 )
             }
         }
-        if (currentCover == 3 && panorama != null) HaramDragArea(panorama)
+        if (currentCover == 0 && panorama != null) HaramDragArea(panorama)
         HomeCoverPageMarks(
             pagerState,
             useNightArtwork,

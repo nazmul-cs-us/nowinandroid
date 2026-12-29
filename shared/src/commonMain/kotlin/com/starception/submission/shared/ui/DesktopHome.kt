@@ -124,9 +124,9 @@ internal fun DesktopHome(
                 ) { index ->
                     val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
                     val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
-                    val lake = if (index == 0) rememberPrayerLake() else null
-                    val camera = if (index == 3) rememberMakkahPanorama() else null
-                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = heroHeight).haramPinch(camera)
+                    val lake = if (index == 3) rememberPrayerLake() else null
+                    val camera = if (index == 0) rememberMakkahPanorama() else null
+                    Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).haramPinch(camera)
                         .prayerLakeGestures(lake, valleySky).clickable { onOpenInsight(index) }) {
                         val cat = if (index == 4) rememberValleyCatState() else null
                         Box(Modifier.matchParentSize()) {
@@ -143,8 +143,10 @@ internal fun DesktopHome(
                                 .padding(start = gutter, end = gutter, top = headingTop, bottom = 88.dp),
                             verticalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            if (index == 0) prayerClock(Modifier.fillMaxWidth())
-                            else if (index != 3) HomeCoverEngraving(
+                            if (index == 0) {
+                                if (camera?.choosingEra != true) prayerClock(Modifier.fillMaxWidth())
+                                else Spacer(Modifier.fillMaxWidth())
+                            } else HomeCoverEngraving(
                                 skyInformation.detailFor(index) ?: HomeCoverSkyDetail(copy.eyebrow),
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
                             )
@@ -165,7 +167,7 @@ internal fun DesktopHome(
                                 }
                             }
                         }
-                        if (camera != null) HaramDragArea(camera)
+                        if (camera != null) BoxWithConstraints(Modifier.matchParentSize()) { HaramDragArea(camera) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 14.dp),

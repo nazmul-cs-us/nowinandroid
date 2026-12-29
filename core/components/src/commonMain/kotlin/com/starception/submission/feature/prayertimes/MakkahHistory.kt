@@ -56,6 +56,8 @@ internal class CityTimeline {
     }
 
     var buildings by mutableStateOf(emptyList<Landmark>())
+    var walkingSeconds by mutableFloatStateOf(0f)
+        private set
     var seconds by mutableFloatStateOf(0f)
     val modern get() = chapter == 4
     var playing by mutableStateOf(true)
@@ -69,7 +71,9 @@ internal class CityTimeline {
         }
     }
     fun advance(delta: Float) {
-        if (!playing || buildings.isEmpty()) return
+        if (buildings.isEmpty()) return
+        walkingSeconds += delta
+        if (!playing) return
         seconds = (seconds + delta).coerceAtMost(HISTORY_END)
         if (seconds >= HISTORY_END) playing = false
     }
@@ -126,7 +130,8 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
     if (time.buildings.isEmpty()) return
     val chapter = time.chapter
     val playing = time.playing
-    var expanded by remember(camera) { mutableStateOf(false) }
+    DisposableEffect(camera) { onDispose { camera.choosingEra = false } }
+    val expanded = camera.choosingEra
     val shadow = with(LocalDensity.current) {
         Shadow(Color.Black, Offset(0f, 1.dp.toPx()), 4.dp.toPx())
     }
@@ -146,7 +151,7 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Box(
                 Modifier.size(44.dp).clickable {
-                    expanded = false
+                    camera.choosingEra = false
                     if (time.seconds >= HISTORY_END) time.seconds = 0f
                     time.playing = !playing
                 },
@@ -161,7 +166,7 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
             }
             Row(
                 Modifier.heightIn(min = 44.dp).clickable {
-                    expanded = !expanded
+                    camera.choosingEra = !expanded
                 }.semantics { contentDescription = if (expanded) "Hide eras" else "Choose era" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -185,7 +190,7 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
                         Modifier.weight(if (index == 0) 1.35f else 1f).heightIn(min = 44.dp)
                             .semantics { selected = chapter == index }.clickable {
                                 time.seek(index)
-                                expanded = false
+                                camera.choosingEra = false
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -194,7 +199,8 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
                     }
                 }
             }
-        } else if (!playing && !compact && !time.modern) {
+        }
+        if (!playing && (!compact || expanded) && !time.modern) {
             Text(
                 milestones[chapter], color = Color.White,
                 modifier = Modifier.widthIn(max = 295.dp).padding(horizontal = 8.dp),

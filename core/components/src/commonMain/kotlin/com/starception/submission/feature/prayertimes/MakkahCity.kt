@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -96,14 +97,40 @@ private val coping = List(4) { side ->
     }
 }
 
+// Each visitor joins from an arcade, makes seven counterclockwise circuits,
+// then leaves through the next arcade. Keep the timing independent of era changes.
+internal fun pilgrimPosition(i: Int, seconds: Float, modern: Float, ottoman: Float): Offset {
+    val lane = i * 7 % 19
+    val radius = 13f + lane * (.64f + modern * .46f - (if (i % 5 == 0) 0f else .48f) * ottoman)
+    val gate = (i % 4) * PI.toFloat() / 2f
+    val approach = 8f + (i % 5)
+    val lap = 2f * PI.toFloat() * (13f + lane * .8f) / (3.8f + i % 9 * .14f)
+    val duration = 2f * approach + 7f * lap
+    val cycle = duration + 6f
+    val age = (seconds + cycle * ((i * 613 + 17) % 997 / 997f)) % cycle
+    if (age >= duration) return Offset.Unspecified
+    val entry = (age / approach).coerceAtMost(1f)
+    val exit = ((duration - age) / approach).coerceAtMost(1f)
+    val distance = radius + (36f * (1f + modern * .19f) - radius) * progress(1f - min(entry, exit))
+    val laps = ((age - approach) / lap).coerceIn(0f, 7f)
+    val angle = gate + (entry + 1f - exit) * (PI.toFloat() / 4f) + laps * 2f * PI.toFloat()
+    return Offset(cos(angle), sin(angle)) * distance
+}
+
+internal fun clockHand(turn: Float, length: Float): Offset {
+    val angle = turn * 2f * PI.toFloat()
+    return Offset(sin(angle), cos(angle)) * length
+}
+
 // Orthographic projection of the Blender layout. Each building grows from its footprint.
 // Back-to-front order allows the arcades to occlude people and the nearer streets to hide the far ones.
-internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx: Int, orbit: State<Float>) =
+internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx: Int, orbit: State<Float>, towerMinute: State<Int>) =
     drawWithCache {
         val h = if (heightPx > 0) heightPx.toFloat() else size.height
         val w = size.width
         val unit = min(w / 390f, h / 500f)
         val timeline = camera.timeline
+        val feet = Array(371) { Offset.Unspecified }
         val day = sky.daylight
         fun tone(n: Long, d: Long) = lerp(Color(n), Color(d), day)
         val earth = tone(0xFF364053, 0xFFD7B082)
@@ -282,11 +309,15 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx
                 }
             }
             val people = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105 + modern * 190).toInt()
+            val walking = timeline.walkingSeconds
+            for (i in 0 until people) {
+                val point = pilgrimPosition(i, walking, modern, ottoman)
+                feet[i] = if (point.isSpecified) project(point.x, point.y) else Offset.Unspecified
+            }
             fun drawWalkers(inFront: Boolean) {
                 for (i in 0 until people) {
-                    val radius = 13f + (i * 7 % 19) * (.64f + modern * .46f - (if (i % 5 == 0) 0f else .48f) * ottoman)
-                    val a = i * 2.4f + t * 4.6f / radius
-                    val foot = project(cos(a) * radius, sin(a) * radius)
+                    val foot = feet[i]
+                    if (!foot.isSpecified) continue
                     if ((foot.y > center.y) != inFront) continue
                     val height = scale * (1.46f + (i % 5) * .065f)
                     val shoulder = foot - Offset(0f, height * .78f * forward)
@@ -298,7 +329,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx
                     }
                     drawLine(shadow, foot, foot + Offset(height * .68f, height * .32f),
                         scale * .42f, StrokeCap.Round)
-                    val stride = sin(t * 9f + i) * scale * .15f
+                    val stride = sin(walking * 9f + i) * scale * .15f
                     for (leg in -1..1 step 2) {
                         drawLine(recess, foot - Offset(0f, height * .28f * forward),
                             foot + Offset(leg * stride, 0f), scale * .13f, StrokeCap.Round)
@@ -353,7 +384,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx
                 quad(sideA,near,near+cast,sideA+cast,shadow)
                 quad(sideB,near,near+cast,sideB+cast,shadow)
                 if (b.kind == 'C') {
-                    clockTower(base, angle, elevation, scale, grown * (.24f + .76f * clearance), darkness)
+                    clockTower(base, angle, elevation, scale, grown * (.24f + .76f * clearance), darkness, towerMinute.value)
                     continue
                 }
                 val cloth = progress((t - 12.8f) / .7f)
@@ -629,7 +660,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, sky: ValleySky, heightPx
 // The two visible elevations share a corner. Project every dial mark in facade
 // coordinates so that the clock foreshortens and disappears on edge-on walls.
 private fun DrawScope.clockTower(
-    base: Offset, angle: Float, pitch: Float, scale: Float, growth: Float, dusk: Float,
+    base: Offset, angle: Float, pitch: Float, scale: Float, growth: Float, dusk: Float, minute: Int,
 ) {
     if (growth < .002f) return
     val facing = angle - .72f
@@ -708,8 +739,10 @@ private fun DrawScope.clockTower(
             val ray = right * cos(a) + vertical * sin(a)
             drawLine(recess, center + ray * 5.6f, center + ray * 6.8f, scale * .6f)
         }
-        drawLine(recess, center, face(-3.4f, 2.4f), scale * .96f)
-        drawLine(recess, center, face(4.7f, 3.2f), scale * .68f)
+        val short = clockHand(minute / 720f, 4.1f)
+        val long = clockHand((minute % 60) / 60f, 5.7f)
+        drawLine(recess, center, face(short.x, short.y), scale * .96f, StrokeCap.Round)
+        drawLine(recess, center, face(long.x, long.y), scale * .68f, StrokeCap.Round)
     }
     stage(69f, 70f, 9.7f, 9.7f, bronze)
     stage(70f, 75f, 9f, 5.4f, emerald)

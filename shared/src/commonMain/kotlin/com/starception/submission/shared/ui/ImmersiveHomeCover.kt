@@ -268,18 +268,17 @@ internal fun ImmersiveHomeCover(
     val textPosition by rememberHomeTextPosition { (pagerState.currentPage + pagerState.currentPageOffsetFraction) % 5f }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize()
-        .prayerLakeGestures(lake.takeIf { currentCover == 0 }, skyDisc, skyScrollOffset)
-        .haramPinch(if (currentCover == 3) panorama else null).clickable { onOpen(currentCover) }) {
+        .prayerLakeGestures(lake.takeIf { currentCover == 3 }, skyDisc, skyScrollOffset)
+        .haramPinch(if (currentCover == 0) panorama else null).clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .005f
         val copyBottom = (maxHeight * .048f).coerceAtLeast(23.dp)
-        if (currentCover == 0) {
+        if (currentCover == 0 && panorama?.choosingEra != true) {
             prayerClock(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .31f + homeCoverTextDrop)
                 .height(maxHeight * .18f).graphicsLayer {
                     alpha = homeCoverCopyOpacity(homeSwipePageOffset(textPosition, 0) * 2)
                 })
         }
         HomeCoverSkyEngravings(
-            panorama = panorama,
             information = skyInformation.copy(
                 prayerTeaching = null, prayerTime = null, nextPrayerTime = null,
                 nextPrayerName = null, nextPrayerClock = null, prayerCountdown = null,
@@ -314,7 +313,7 @@ internal fun ImmersiveHomeCover(
                 SkyDiscToggle(skyDisc, Modifier.matchParentSize(), onToggleSky, { onOpen(currentCover) }, skyScrollOffset)
             }
         }
-        if (currentCover == 3 && panorama != null) HaramDragArea(panorama)
+        if (currentCover == 0 && panorama != null) HaramDragArea(panorama)
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = indicatorBottom),
             horizontalArrangement = Arrangement.spacedBy(2.dp),

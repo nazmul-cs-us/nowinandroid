@@ -36,27 +36,29 @@ import java.time.LocalTime
 class PrayerLakeInteractionTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun lakeAndSunKeepPagerAndScheduleAvailable() {
+    private fun sampleTimes() = DayPrayerTimes(LocalDate.now().atStartOfDay(), LocalTime.of(5, 30), LocalTime.of(6, 45),
+            LocalTime.of(12, 10), LocalTime.of(15, 9), LocalTime.of(17, 29), LocalTime.of(18, 51),
+            Location(25.2, 55.3, 4.0, city = "Dubai"))
+
+    @Test fun lakeAndSunKeepPagerAndCompassAvailable() {
         lateinit var root: android.view.View
         var opened = -1
         val sky = mutableStateOf(valleySky(10 * 3600))
-        val times = DayPrayerTimes(LocalDate.now().atStartOfDay(), LocalTime.of(5, 30), LocalTime.of(6, 45),
-            LocalTime.of(12, 10), LocalTime.of(15, 9), LocalTime.of(17, 29), LocalTime.of(18, 51),
-            Location(25.2, 55.3, 4.0, city = "Dubai"))
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
                 org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
             }
             MaterialTheme {
                 root = LocalView.current
-                val position = remember { mutableFloatStateOf(0f) }
+                val position = remember { mutableFloatStateOf(3f) }
                 val lake = rememberPrayerLake()
                 Box(Modifier.fillMaxWidth().height(500.dp)) {
                     HomeCoverArtworkBackdrop(position, sky.value.night, sky.value.night, false,
                         valleySky = sky.value, lake = lake, coverHeightPx = 500)
-                    ImmersiveHomeCover(0, false, false, "Fajr", "", times, PrayerTimeOffsets(),
+                    ImmersiveHomeCover(3, false, false, "Fajr", "", sampleTimes(), PrayerTimeOffsets(),
                         currentPrayerName = "Isha", onSelectionChanged = {},
                         onScrollPositionChanged = { position.floatValue = it },
+                        skyInformation = HomeCoverSkyInformation(qiblaBearing = 258.0, qiblaDistanceKm = 1630.0),
                         skyDisc = sky.value, lake = lake, onOpen = { opened = it })
                 }
             }
@@ -71,6 +73,9 @@ class PrayerLakeInteractionTest {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(600)
         val before = snapshot("day")
+        compose.onNodeWithText("Find the Qibla").assertIsDisplayed()
+        compose.onNodeWithText("Face west").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Choose era").assertDoesNotExist()
         compose.onRoot().performTouchInput { click(Offset(189f, 379f)) }
         compose.mainClock.advanceTimeBy(440)
         val after = snapshot("ripple")
@@ -89,12 +94,12 @@ class PrayerLakeInteractionTest {
         compose.mainClock.autoAdvance = true
         compose.onRoot().performTouchInput { click(Offset(185f, 446f)) }
         compose.waitForIdle()
-        assertEquals(0, opened)
+        assertEquals(3, opened)
         compose.onRoot().performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Hadith for Isha").assertIsDisplayed()
+        compose.onNodeWithText("AI SUGGESTED").assertIsDisplayed()
     }
 
-    @Test fun historyChangesInPlaceAndKeepsCompassAvailable() {
+    @Test fun historyChangesInPlaceAndKeepsPrayerActionAvailable() {
         lateinit var root: android.view.View
         lateinit var camera: HaramPanorama
         var opened = -1
@@ -105,10 +110,14 @@ class PrayerLakeInteractionTest {
             MaterialTheme {
                 root = LocalView.current
                 val sky = valleySky(11 * 3600)
+                // Install the preview resource context before the camera starts reading bundled assets.
+                val ready = remember { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { ready.value = true }
+                if (!ready.value) return@MaterialTheme
                 camera = rememberMakkahPanorama()
                 Box(Modifier.fillMaxWidth().height(500.dp)) {
-                    PrayerValley(sky, false, 3f, coverHeightPx = 500, panorama = camera)
-                    ImmersiveHomeCover(3, false, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
+                    PrayerValley(sky, false, 0f, coverHeightPx = 500, panorama = camera)
+                    ImmersiveHomeCover(0, false, false, "Fajr", "", valleyTimes = sampleTimes(), valleyOffsets = PrayerTimeOffsets(),
                         panorama = camera, lake = null, onSelectionChanged = {}, onOpen = { opened = it }, skyDisc = sky)
                 }
             }
@@ -119,8 +128,10 @@ class PrayerLakeInteractionTest {
         var previous: Bitmap? = null
         listOf("~2000 BCE", "630 CE", "~750 CE", "1700 CE", "Now").forEachIndexed { index, year ->
             compose.onNodeWithContentDescription("Choose era").performClick()
+            compose.onNodeWithText("Until ", substring = true).assertDoesNotExist()
             compose.onAllNodesWithText(year).onLast().performClick()
             compose.onNodeWithContentDescription("Hide eras").assertDoesNotExist()
+            compose.onNodeWithText("Until ", substring = true).assertIsDisplayed()
             val image = compose.runOnIdle { root.drawToBitmap() }
             File(folder, "era$index.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             previous?.let { assertFalse(image.sameAs(it)) }
@@ -146,6 +157,6 @@ class PrayerLakeInteractionTest {
         assertEquals(-1, opened)
         compose.onRoot().performTouchInput { click(Offset(195f, 445f)) }
         compose.waitForIdle()
-        assertEquals(3, opened)
+        assertEquals(0, opened)
     }
 }

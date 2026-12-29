@@ -3,7 +3,12 @@ package com.starception.submission.feature.prayertimes
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -52,10 +57,23 @@ fun valleyDuration(seconds: Long): String {
 @Composable
 fun ValleyClockFace(text: String, subtitle: String, modifier: Modifier = Modifier, dashboard: Boolean = false) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        HomeCoverEngraving(
-            detail = HomeCoverSkyDetail(text, subtitle, headlineMaxLines = 1),
-            prominent = dashboard,
-        )
+        // The time crosses both sunlit stone and the illuminated modern skyline.
+        val shadow = with(LocalDensity.current) { Shadow(Color.Black, Offset(0f, 1.dp.toPx()), 3.dp.toPx()) }
+        val style = TextStyle(fontFamily = HomeHeaderTypography.detail.fontFamily, color = Color.White, shadow = shadow)
+        Column(
+            Modifier.drawWithCache {
+                val radius = size.width.coerceAtLeast(1f) * .7f
+                val shade = Brush.radialGradient(listOf(Color(0xCC111A25), Color.Transparent), radius = radius)
+                onDrawBehind {
+                    scale(1f, size.height / radius) { drawCircle(shade, radius) }
+                }
+            }.padding(horizontal = 28.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text, style = style, fontSize = if (dashboard) 44.sp else 23.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(subtitle, style = style, fontSize = if (dashboard) 18.sp else 14.sp, maxLines = 1)
+        }
     }
 }
 
@@ -104,7 +122,7 @@ fun PrayerValley(
                 elapsed = (elapsed + delta / 1e9 / speedScale) % 48.0
                 val seconds = delta / 1e9f / speedScale
                 cat.advance(seconds)
-                if (abs(position.value - 3f) < .05f) panorama?.timeline?.advance(seconds)
+                if (abs((position.value + 2.5f) % 5f - 2.5f) < .05f) panorama?.timeline?.advance(seconds)
                 if (abs(position.value - 2f) < 1f) fleet.advance(seconds)
                 val current = sky.value
                 // A manual sky flip keeps the disc in place. Real sunrise and sunset reset it.
@@ -124,7 +142,8 @@ fun PrayerValley(
     }
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     Box(Modifier.fillMaxSize().clipToBounds()) {
-        val lakeOffset = (pagePosition + 7.5f) % 5f - 2.5f
+        val cityOffset = (pagePosition + 7.5f) % 5f - 2.5f
+        val lakeOffset = (pagePosition + 4.5f) % 5f - 2.5f
         val activeLake = lake?.takeIf { abs(lakeOffset) < 1f && it.mesh != null }
         val light = activeLake?.light
         val sceneSky = if (light == null) skyState else skyState.copy(progress = light)
@@ -132,7 +151,9 @@ fun PrayerValley(
         if (activeLake != null) PrayerLake(activeLake, sceneSky, phase, coverHeightPx, coverTopPx, lakeOffset * direction)
         // Keep the landmark still while the sky and distant ridges move.
         for (page in 1..4) {
-            val offset = (page - pagePosition + 7.5f) % 5f - 2.5f
+            // Artwork 3 is Makkah. Keep the other illustrations at their original pager slots.
+            val slot = if (page == 3) 0 else page
+            val offset = (slot - pagePosition + 7.5f) % 5f - 2.5f
             if (abs(offset) >= 1f) continue
             key(page) {
                 val camera = if (page == 3 && panorama != null) Modifier.graphicsLayer {
@@ -160,7 +181,8 @@ fun PrayerValley(
                     translationY = coverTopPx + min(drop, clearance.coerceAtLeast(0f))
                 }.then(camera)) scene@{
                     if (page == 3 && panorama != null && panorama.showingCity) {
-                        Box(Modifier.matchParentSize().graphicsLayer().makkahCity(panorama, skyState, coverHeightPx, orbit))
+                        val minute = towerMinutes.collectAsStateWithLifecycle(remember { localTowerMinute(Clock.System.now()) })
+                        Box(Modifier.matchParentSize().graphicsLayer().makkahCity(panorama, skyState, coverHeightPx, orbit, minute))
                         return@scene
                     }
                     // At rest draw only the marble floor. The panoramic gallery is
@@ -245,9 +267,9 @@ fun PrayerValley(
                     drawDiscovery(position.value.roundToInt().mod(5), discovery.floatValue, skyState, h)
                 }
                 drawRect(shade)
-                if (panorama != null && abs(pagePosition - 3f) < 1f) {
+                if (panorama != null && abs(cityOffset) < 1f) {
                     val opacity = ((panorama.zoom - 1f) * 1.6f).coerceIn(0f, 1f)
-                    if (opacity > 0f) drawRect(header, alpha = opacity * (1f - abs(pagePosition - 3f)))
+                    if (opacity > 0f) drawRect(header, alpha = opacity * (1f - abs(cityOffset)))
                 }
             }
         })
@@ -368,7 +390,7 @@ private fun ValleySkyBackdrop(
             translate(w * skyState.x, coverTopPx + h * skyState.y) {
                 drawCircle(disc, radius, Offset.Zero)
             }
-            val desert = (1f - abs((position.value + 3.5f) % 5f - 2.5f)).coerceAtLeast(0f)
+            val desert = (1f - abs((position.value + 7.5f) % 5f - 2.5f)).coerceAtLeast(0f)
             if (desert > 0f) repeat(3) { i ->
                 val drift = ((t + .36f * i) % 1f * 1.6f - .3f) * w
                 val y = coverTopPx + h * (.16f + i * .064f)
@@ -379,19 +401,19 @@ private fun ValleySkyBackdrop(
                 }
             }
             if (!night) drawValleyFlight(wings, w, h, coverTopPx, pan, t)
-            val distance = abs((position.value + 2.5f) % 5f - 2.5f).coerceAtMost(1f)
-            val prayer = 1f - distance * distance * (3f - 2f * distance)
-            // Keep Prayer Now grounded. Camera parallax follows the user's swipe.
-            val sway = (1f - prayer) * sin(2f * PI.toFloat() * t) * min(w * .013f, 6.dp.toPx())
+            val distance = abs((position.value + 4.5f) % 5f - 2.5f).coerceAtMost(1f)
+            val lakeWeight = 1f - distance * distance * (3f - 2f * distance)
+            // Keep the Qibla lake grounded. Camera parallax follows the user's swipe.
+            val sway = (1f - lakeWeight) * sin(2f * PI.toFloat() * t) * min(w * .013f, 6.dp.toPx())
             // Fade out the valley behind the dunes, including the high outer ridges.
-            val valleyAlpha = if (hasLake) 1f - prayer else 1f - desert
+            val valleyAlpha = if (hasLake) 1f - lakeWeight else 1f - desert
             if (valleyAlpha > 0f) ridges.forEachIndexed { layer, (path, trees, fog) ->
                 translate(left = pan * (.35f + layer * .3f) + sway * (.21f + layer * .1975f)) {
                     drawPath(path, colors[layer], alpha = valleyAlpha)
                     if (layer >= 2) drawPath(trees, treeColors[layer], alpha = valleyAlpha)
                     if (layer < ridges.lastIndex) drawPath(path, fog, alpha = valleyAlpha)
-                    if (prayer > 0f && layer in 0..2) {
-                        drawValleyMist(vapor, layer, w, h, coverTopPx, t, prayer)
+                    if (lakeWeight > 0f && layer in 0..2) {
+                        drawValleyMist(vapor, layer, w, h, coverTopPx, t, lakeWeight)
                     }
                 }
             }

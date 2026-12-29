@@ -134,7 +134,7 @@ class PrayerValleyTest {
         compose.setContent {
             Box(Modifier.fillMaxWidth().height(500.dp)) {
                 ImmersiveHomeCover(
-                    3, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
+                    0, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
                     panorama = camera, onSelectionChanged = {}, onOpen = {},
                 )
             }
@@ -159,7 +159,7 @@ class PrayerValleyTest {
         compose.setContent {
             root = LocalView.current
             Box(Modifier.fillMaxWidth().height(500.dp)) {
-                PrayerValley(valleySky(hour.floatValue.toInt() * 3600), moving = false, pagePosition = 3f, panorama = camera)
+                PrayerValley(valleySky(hour.floatValue.toInt() * 3600), moving = false, pagePosition = 0f, panorama = camera)
             }
         }
         for (view in 0..3) {
@@ -185,7 +185,7 @@ class PrayerValleyTest {
         compose.setContent {
             root = LocalView.current
             Box(Modifier.fillMaxWidth().height(500.dp)) {
-                PrayerValley(valleySky(hour.floatValue.toInt() * 3600), moving = false, pagePosition = 3f, panorama = camera)
+                PrayerValley(valleySky(hour.floatValue.toInt() * 3600), moving = false, pagePosition = 0f, panorama = camera)
             }
         }
         for (h in listOf(10, 22)) {
@@ -215,8 +215,8 @@ class PrayerValleyTest {
             MaterialTheme {
                 root = LocalView.current
                 Box(Modifier.fillMaxWidth().height(500.dp)) {
-                    PrayerValley(sky, moving = false, pagePosition = 3f, panorama = camera)
-                    ImmersiveHomeCover(3, false, false, "Asr", "", onSelectionChanged = {},
+                    PrayerValley(sky, moving = false, pagePosition = 0f, panorama = camera)
+                    ImmersiveHomeCover(0, false, false, "Asr", "", onSelectionChanged = {},
                         skyDisc = sky, panorama = camera, onOpen = {})
                 }
             }
@@ -255,7 +255,7 @@ class PrayerValleyTest {
         compose.setContent {
             Box(Modifier.fillMaxWidth().height(500.dp)) {
                 ImmersiveHomeCover(
-                    3, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
+                    0, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
                     panorama = camera, onSelectionChanged = {}, onOpen = {},
                 )
             }
@@ -278,7 +278,7 @@ class PrayerValleyTest {
         assertTrue(camera.zoom in 1.5f..2.5f)
         assertEquals(0f, camera.turns)
         assertEquals(0f, camera.tilt)
-        compose.onNodeWithText("QIBLA DIRECTION").assertIsDisplayed()
+        compose.onNodeWithText("PRAYER NOW").assertIsDisplayed()
         compose.mainClock.advanceTimeBy(500)
         compose.onRoot().performTouchInput { doubleClick(Offset(195f, 320f)) }
         compose.waitForIdle()
@@ -291,7 +291,7 @@ class PrayerValleyTest {
         compose.setContent {
             Box(Modifier.fillMaxWidth().height(500.dp)) {
                 ImmersiveHomeCover(
-                    3, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
+                    0, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
                     panorama = camera, onSelectionChanged = {}, onOpen = {},
                 )
             }
@@ -301,7 +301,7 @@ class PrayerValleyTest {
         }
         compose.waitForIdle()
         assertTrue(camera.turns in .68f.. .82f)
-        compose.onNodeWithText("QIBLA DIRECTION").assertIsDisplayed()
+        compose.onNodeWithText("PRAYER NOW").assertIsDisplayed()
         val angle = camera.turns
         compose.onRoot().performTouchInput {
             swipe(androidx.compose.ui.geometry.Offset(195f, 390f), androidx.compose.ui.geometry.Offset(195f, 170f), 400)
@@ -317,7 +317,7 @@ class PrayerValleyTest {
         compose.onRoot().performTouchInput {
             swipe(androidx.compose.ui.geometry.Offset(350f, 100f), androidx.compose.ui.geometry.Offset(44f, 100f), 400)
         }
-        compose.onNodeWithText("AI SUGGESTED").assertIsDisplayed()
+        compose.onNodeWithText("TODAY'S SALAH").assertIsDisplayed()
         assertEquals(angle, camera.turns)
     }
 
@@ -353,7 +353,7 @@ class PrayerValleyTest {
                 assertTrue("Tile $index needs distinct seasonal foliage", frames.take(i).none { it.sameAs(image) })
             }
         }
-        checkTrees(0, 14, 345)
+        checkTrees(3, 14, 345)
         checkTrees(1, 72, 324)
         checkTrees(2, 8, 272)
         checkTrees(4, 82, 278)
@@ -539,7 +539,7 @@ class PrayerValleyTest {
             }
             root = LocalView.current
             Box(Modifier.fillMaxWidth().height(500.dp)) {
-                PrayerValley(sky.value, moving = false, pagePosition = 3f)
+                PrayerValley(sky.value, moving = false, pagePosition = 0f)
             }
         }
         // The camera, courtyard palette and lights are identical at these hours.
@@ -620,13 +620,13 @@ class PrayerValleyTest {
                 assertTrue("Prayer Now terrain should stay anchored", delta in -1..1)
             }
         }
-        checkTile(0, 20, 300, 350, 80) // Mist between stationary ridges
+        checkTile(3, 20, 300, 350, 80) // Mist between stationary ridges
         checkTile(1, 72, 308, 40, 67) // Cypresses
         checkTile(2, 98, 282, 95, 20) // Distant ship above the waterline
         checkTile(2, 82, 308, 45, 30) // Lake
         checkTile(2, 164, 310, 66, 42) // Reflected sunlight
-        checkTile(3, 80, 323, 43, 33) // Arcade
-        checkTile(3, 165, 300, 60, 72) // Orbiting view of the Kaaba
+        checkTile(0, 80, 323, 43, 33) // Arcade
+        checkTile(0, 165, 300, 60, 72) // Orbiting view of the Kaaba
         checkTile(4, 150, 240, 200, 55) // Sand
     }
 
