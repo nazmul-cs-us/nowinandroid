@@ -155,7 +155,7 @@ fun HomeCoverSkyEngravings(
                                             // before the overhead view brings the skyline into it.
                                             val tilt = panorama.tilt
                                             translationY = -coverHeight.toPx() * .22f * tilt.coerceAtMost(.46f)
-                                            alpha = ((.65f - tilt) / .19f).coerceIn(0f, 1f) *
+                                            alpha = if (panorama.showingCity) 0f else ((.65f - tilt) / .19f).coerceIn(0f, 1f) *
                                                 ((1.4f - panorama.zoom) / .4f).coerceIn(0f, 1f)
                                         }
                                     }

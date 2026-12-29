@@ -704,7 +704,8 @@ fun PrayerTimesScreen(
                         lightIcons = homeBannerUsesLightIcons(syncState.wobbleIntensity, MaterialTheme.colorScheme.tertiaryContainer) ?: artworkIcons)
                 }
                 val catState = rememberValleyCatState()
-                val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
+                val prayerLake = com.starception.submission.feature.prayertimes.rememberPrayerLake()
+                val haramPanorama = com.starception.submission.feature.prayertimes.rememberMakkahPanorama()
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
                 val preferredCoverHeight = if (maxWidth >= 1000.dp)
@@ -818,6 +819,7 @@ fun PrayerTimesScreen(
                     if (usesArtworkHome) {
                         HomeCoverArtworkBackdrop(
                             catState = catState,
+                            lake = prayerLake,
                             panorama = haramPanorama,
                             valleySky = valleySky,
                             position = coverScrollPosition,
@@ -1196,6 +1198,7 @@ fun PrayerTimesScreen(
                                               skyScrollOffset = { homePortraitScroll.value },
                                               onToggleSky = { previewSky = !previewSky },
                                               catState = catState,
+                                              lake = prayerLake,
                                               panorama = haramPanorama,
                                               onCaptionHeight = { coverCaptionHeightPx.intValue = it },
                                               prayerClock = { modifier ->

@@ -1,0 +1,133 @@
+package com.starception.submission.feature.prayertimes
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.drawToBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.starception.submission.prayer.model.DayPrayerTimes
+import com.starception.submission.prayer.model.Location
+import com.starception.submission.prayer.model.PrayerTimeOffsets
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w393dp-h852dp", sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
+class PrayerLakeInteractionTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun lakeAndSunKeepPagerAndScheduleAvailable() {
+        lateinit var root: android.view.View
+        var opened = -1
+        val sky = mutableStateOf(valleySky(10 * 3600))
+        val times = DayPrayerTimes(LocalDate.now().atStartOfDay(), LocalTime.of(5, 30), LocalTime.of(6, 45),
+            LocalTime.of(12, 10), LocalTime.of(15, 9), LocalTime.of(17, 29), LocalTime.of(18, 51),
+            Location(25.2, 55.3, 4.0, city = "Dubai"))
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                root = LocalView.current
+                val position = remember { mutableFloatStateOf(0f) }
+                val lake = rememberPrayerLake()
+                Box(Modifier.fillMaxWidth().height(500.dp)) {
+                    HomeCoverArtworkBackdrop(position, sky.value.night, sky.value.night, false,
+                        valleySky = sky.value, lake = lake, coverHeightPx = 500)
+                    ImmersiveHomeCover(0, false, false, "Fajr", "", times, PrayerTimeOffsets(),
+                        currentPrayerName = "Isha", onSelectionChanged = {},
+                        onScrollPositionChanged = { position.floatValue = it },
+                        skyDisc = sky.value, lake = lake, onOpen = { opened = it })
+                }
+            }
+        }
+        val folder = File("build/outputs/lake").apply { mkdirs() }
+        fun snapshot(name: String): Bitmap {
+            val image = compose.runOnIdle { root.drawToBitmap() }
+            File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return image
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(600)
+        val before = snapshot("day")
+        compose.onRoot().performTouchInput { click(Offset(189f, 379f)) }
+        compose.mainClock.advanceTimeBy(440)
+        val after = snapshot("ripple")
+        assertEquals(-1, opened)
+        assertFalse(before.sameAs(after))
+        compose.onRoot().performTouchInput {
+            down(Offset(sky.value.x * width, sky.value.y * 500))
+            moveBy(Offset(90f, 0f))
+        }
+        compose.mainClock.advanceTimeBy(100)
+        snapshot("light")
+        compose.onRoot().performTouchInput { up() }
+        sky.value = valleySky(22 * 3600)
+        compose.mainClock.advanceTimeBy(2000)
+        snapshot("night")
+        compose.mainClock.autoAdvance = true
+        compose.onRoot().performTouchInput { click(Offset(185f, 446f)) }
+        compose.waitForIdle()
+        assertEquals(0, opened)
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Hadith for Isha").assertIsDisplayed()
+    }
+
+    @Test fun historyChangesInPlaceAndKeepsCompassAvailable() {
+        lateinit var root: android.view.View
+        lateinit var camera: HaramPanorama
+        var opened = -1
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                org.jetbrains.compose.resources.PreviewContextConfigurationEffect()
+            }
+            MaterialTheme {
+                root = LocalView.current
+                val sky = valleySky(11 * 3600)
+                camera = rememberMakkahPanorama()
+                Box(Modifier.fillMaxWidth().height(500.dp)) {
+                    PrayerValley(sky, false, 3f, coverHeightPx = 500, panorama = camera)
+                    ImmersiveHomeCover(3, false, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
+                        panorama = camera, lake = null, onSelectionChanged = {}, onOpen = { opened = it }, skyDisc = sky)
+                }
+            }
+        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("630 CE").fetchSemanticsNodes().isNotEmpty() }
+        val folder = File("build/outputs/lake").apply { mkdirs() }
+        var previous: Bitmap? = null
+        listOf("~2000 BCE", "630 CE", "~750 CE", "1700 CE").forEachIndexed { index, year ->
+            compose.onNodeWithText(year).performClick()
+            val image = compose.runOnIdle { root.drawToBitmap() }
+            File(folder, "era$index.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            previous?.let { assertFalse(image.sameAs(it)) }
+            previous = image
+        }
+        compose.onRoot().performTouchInput { swipe(Offset(350f, 320f), Offset(44f, 320f), 400) }
+        compose.runOnIdle { assertFalse(camera.turns == 0f) }
+        assertEquals(-1, opened)
+        compose.onRoot().performTouchInput { click(Offset(195f, 445f)) }
+        compose.waitForIdle()
+        assertEquals(3, opened)
+    }
+}

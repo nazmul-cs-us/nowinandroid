@@ -2200,9 +2200,11 @@ internal fun SwipeableBigTiles(
                     when (logicalPage) {
                         0 -> if (isLandscape) {
                             val sky = prayerValleySky(currentTime, prayerTimes)
+                            val lake = rememberPrayerLake()
                             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                                .prayerLakeGestures(lake, sky)
                                 .clickable(onClickLabel = "Open prayer compass", onClick = onCompassClick)) {
-                                PrayerValley(sky, isFocused, 0f)
+                                PrayerValley(sky, isFocused, 0f, lake = lake)
                                 ValleyClock(prayerTimes, timeOffsets, isFocused,
                                     Modifier.align(Alignment.TopCenter).fillMaxHeight(.52f).padding(top = 12.dp))
                                 Text("Prayer now", color = Color.White, style = MaterialTheme.typography.titleMedium,

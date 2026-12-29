@@ -1,6 +1,11 @@
 package com.starception.submission.shared.ui
 
 import androidx.compose.animation.core.tween
+import com.starception.submission.feature.prayertimes.rememberPrayerLake
+import com.starception.submission.feature.prayertimes.rememberMakkahPanorama
+import com.starception.submission.feature.prayertimes.HaramDragArea
+import com.starception.submission.feature.prayertimes.haramPinch
+import com.starception.submission.feature.prayertimes.prayerLakeGestures
 import com.starception.submission.feature.prayertimes.PrayerValley
 import com.starception.submission.feature.prayertimes.ValleySky
 import com.starception.submission.feature.prayertimes.SkyDiscToggle
@@ -119,10 +124,13 @@ internal fun DesktopHome(
                 ) { index ->
                     val copy = homeCoverCopy(index, currentPrayer, nextPrayer, countdown, readingSurah, readingSurahNumber)
                     val alert = prayerAlert.takeIf { index == 0 && it.isActive && it.phase == AlertPhase.GO_TO_MOSQUE }
-                    Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).clickable { onOpenInsight(index) }) {
+                    val lake = if (index == 0) rememberPrayerLake() else null
+                    val camera = if (index == 3) rememberMakkahPanorama() else null
+                    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = heroHeight).haramPinch(camera)
+                        .prayerLakeGestures(lake, valleySky).clickable { onOpenInsight(index) }) {
                         val cat = if (index == 4) rememberValleyCatState() else null
                         Box(Modifier.matchParentSize()) {
-                            PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true, catState = cat)
+                            PrayerValley(valleySky, visible && pager.currentPage == index, index.toFloat(), cacheScenery = true, catState = cat, lake = lake, panorama = camera)
                         }
                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                             0f to Color(0x990B1B2E), .30f to Color.Transparent,
@@ -136,7 +144,7 @@ internal fun DesktopHome(
                             verticalArrangement = Arrangement.SpaceBetween,
                         ) {
                             if (index == 0) prayerClock(Modifier.fillMaxWidth())
-                            else HomeCoverEngraving(
+                            else if (index != 3) HomeCoverEngraving(
                                 skyInformation.detailFor(index) ?: HomeCoverSkyDetail(copy.eyebrow),
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
                             )
@@ -157,11 +165,7 @@ internal fun DesktopHome(
                                 }
                             }
                         }
-                        if (index == 3) {
-                            com.starception.submission.feature.prayertimes.MakkahHistoryButton(
-                                Modifier.align(Alignment.CenterEnd).padding(end = gutter),
-                            )
-                        }
+                        if (camera != null) HaramDragArea(camera)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 14.dp),

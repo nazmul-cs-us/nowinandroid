@@ -71,6 +71,7 @@ fun PrayerValley(
     panorama: HaramPanorama? = null,
     cacheScenery: Boolean = false,
     catState: ValleyCatState? = null,
+    lake: PrayerLakeState? = null,
 ) {
     // Keep one playhead outside the pager. Pausing and recycling a page must
     // preserve its pose. Limit catch-up after a stall or app suspension.
@@ -88,7 +89,7 @@ fun PrayerValley(
             ((panorama?.turns ?: 0f) + sin(phase.floatValue * 2f * PI.toFloat()) / 90f).mod(1f)
         }
     }
-    LaunchedEffect(moving, cat) {
+    LaunchedEffect(moving, cat, panorama) {
         discovery.floatValue = 1f
         if (!moving) return@LaunchedEffect
         var previous = sky.value
@@ -103,6 +104,7 @@ fun PrayerValley(
                 elapsed = (elapsed + delta / 1e9 / speedScale) % 48.0
                 val seconds = delta / 1e9f / speedScale
                 cat.advance(seconds)
+                if (abs(position.value - 3f) < .05f) panorama?.timeline?.advance(seconds)
                 if (abs(position.value - 2f) < 1f) fleet.advance(seconds)
                 val current = sky.value
                 // A manual sky flip keeps the disc in place. Real sunrise and sunset reset it.
@@ -122,7 +124,12 @@ fun PrayerValley(
     }
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     Box(Modifier.fillMaxSize().clipToBounds()) {
-        ValleySkyBackdrop(skyState, phase, position, direction, coverHeightPx, coverTopPx)
+        val lakeOffset = (pagePosition + 7.5f) % 5f - 2.5f
+        val activeLake = lake?.takeIf { abs(lakeOffset) < 1f && it.mesh != null }
+        val light = activeLake?.light
+        val sceneSky = if (light == null) skyState else skyState.copy(progress = light)
+        ValleySkyBackdrop(sceneSky, phase, position, direction, coverHeightPx, coverTopPx, activeLake != null)
+        if (activeLake != null) PrayerLake(activeLake, sceneSky, phase, coverHeightPx, coverTopPx, lakeOffset * direction)
         // Keep the landmark still while the sky and distant ridges move.
         for (page in 1..4) {
             val offset = (page - pagePosition + 7.5f) % 5f - 2.5f
@@ -151,7 +158,11 @@ fun PrayerValley(
                     // Reserve room for the stand or projected base and the caption gap.
                     val clearance = height * (1f - valleyBaseline) - captionHeightPx - 20.dp.toPx()
                     translationY = coverTopPx + min(drop, clearance.coerceAtLeast(0f))
-                }.then(camera)) {
+                }.then(camera)) scene@{
+                    if (page == 3 && panorama != null && panorama.showingCity) {
+                        Box(Modifier.matchParentSize().graphicsLayer().makkahCity(panorama, skyState, coverHeightPx, orbit))
+                        return@scene
+                    }
                     // At rest draw only the marble floor. The panoramic gallery is
                     // expensive and is only visible as the camera zooms or lifts.
                     val detailed = page == 3 && panorama != null && remember(panorama) {
@@ -251,6 +262,7 @@ private fun ValleySkyBackdrop(
     direction: Float,
     coverHeightPx: Int,
     coverTopPx: Float,
+    hasLake: Boolean,
 ) {
     val night = skyState.night
     Box(Modifier.fillMaxSize().drawWithCache {
@@ -372,7 +384,7 @@ private fun ValleySkyBackdrop(
             // Keep Prayer Now grounded. Camera parallax follows the user's swipe.
             val sway = (1f - prayer) * sin(2f * PI.toFloat() * t) * min(w * .013f, 6.dp.toPx())
             // Fade out the valley behind the dunes, including the high outer ridges.
-            val valleyAlpha = 1f - desert
+            val valleyAlpha = if (hasLake) 1f - prayer else 1f - desert
             if (valleyAlpha > 0f) ridges.forEachIndexed { layer, (path, trees, fog) ->
                 translate(left = pan * (.35f + layer * .3f) + sway * (.21f + layer * .1975f)) {
                     drawPath(path, colors[layer], alpha = valleyAlpha)

@@ -47,6 +47,8 @@ internal val doorViewTurns = .5f - tawafViewTurns -
 
 @Stable
 class HaramPanorama {
+    internal val timeline = CityTimeline()
+    internal val showingCity get() = timeline.buildings.isNotEmpty() && !timeline.modern
     private val rotation = mutableFloatStateOf(0f)
     val turns: Float get() = rotation.floatValue
 
@@ -133,6 +135,8 @@ fun Modifier.haramPinch(panorama: HaramPanorama?): Modifier {
 @Composable
 fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
     val scope = rememberCoroutineScope()
+    MakkahTimeline(panorama, Modifier.align(Alignment.TopCenter)
+        .offset(y = maxHeight * .30f).padding(horizontal = 16.dp), compact = maxHeight < 420.dp)
     val width = with(LocalDensity.current) { maxWidth.toPx().coerceAtLeast(1f) }
     val drag = rememberDraggableState { dx -> panorama.pan(dx / (3f * width * panorama.zoom)) }
     val travel = with(LocalDensity.current) { (maxHeight * .26f).toPx().coerceAtLeast(1f) }
@@ -145,7 +149,11 @@ fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
             .pointerInput(panorama) {
                 detectTapGestures(onDoubleTap = {
                     val showingMarker = kotlin.math.abs(panorama.turns - tawafViewTurns) < .04f && panorama.tilt > .3f
-                    if (panorama.zoom > 1f) panorama.resetZoom()
+                    if (panorama.showingCity) {
+                        panorama.resetZoom()
+                        panorama.lift(-1f)
+                        panorama.pan(-panorama.turns)
+                    } else if (panorama.zoom > 1f) panorama.resetZoom()
                     else panorama.focus(scope, marker = !showingMarker)
                 })
             }
@@ -160,9 +168,5 @@ fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
                     CustomAccessibilityAction("Return to Kaaba door") { panorama.focus(scope, false); true },
                 )
             },
-    ) {
-        if (panorama.zoom == 1f && panorama.tilt == 0f) {
-            MakkahHistoryButton(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp))
-        }
-    }
+    )
 }

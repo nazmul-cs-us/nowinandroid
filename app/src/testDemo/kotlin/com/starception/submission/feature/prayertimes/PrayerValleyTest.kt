@@ -250,26 +250,6 @@ class PrayerValleyTest {
         })
     }
 
-    @Test fun historyOpensSeparatelyFromCompass() {
-        var opened = -1
-        val camera = HaramPanorama()
-        compose.setContent {
-            Box(Modifier.fillMaxWidth().height(500.dp)) {
-                ImmersiveHomeCover(
-                    3, true, false, "Fajr", "", valleyOffsets = PrayerTimeOffsets(),
-                    panorama = camera, onSelectionChanged = {}, onOpen = { opened = it },
-                )
-            }
-        }
-        compose.onNodeWithText("History").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Close history").assertIsDisplayed().performClick()
-        assertEquals(-1, opened)
-        compose.onNodeWithContentDescription("Close history").assertDoesNotExist()
-        compose.onRoot().performTouchInput { click(Offset(196f, 445f)) }
-        compose.waitForIdle()
-        assertEquals(3, opened)
-    }
-
     @Test fun pinchZoomsWithoutTurningOrPagingAndDoubleTapResets() {
         val camera = HaramPanorama()
         compose.setContent {

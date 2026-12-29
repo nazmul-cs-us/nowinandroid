@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import com.starception.submission.feature.prayertimes.PrayerLakeState
+import com.starception.submission.feature.prayertimes.prayerLakeGestures
 import com.starception.submission.feature.prayertimes.HaramDragArea
 import com.starception.submission.feature.prayertimes.haramPinch
 import com.starception.submission.feature.prayertimes.HaramPanorama
@@ -173,6 +175,7 @@ internal fun HomeCoverArtworkBackdrop(
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
     catState: ValleyCatState? = null,
+    lake: PrayerLakeState? = null,
 ) {
     BoxWithConstraints(modifier) {
     val sceneHeight = if (maxWidth >= 1000.dp && coverHeightPx > 0 && !isExpanded) {
@@ -191,7 +194,7 @@ internal fun HomeCoverArtworkBackdrop(
         if (!isExpanded) {
             PrayerValley(
                 valleySky, scrollOffsetPx < coverHeightPx, scrollPosition,
-                coverHeightPx, coverTopPx, captionHeightPx, panorama, catState = catState,
+                coverHeightPx, coverTopPx, captionHeightPx, panorama, catState = catState, lake = lake,
             )
         } else HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
     }
@@ -239,6 +242,7 @@ internal fun ImmersiveHomeCover(
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
     catState: ValleyCatState? = null,
+    lake: PrayerLakeState? = null,
     onOpen: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 5_000 + selectedPage.coerceIn(0, 4), pageCount = { Int.MAX_VALUE })
@@ -264,6 +268,7 @@ internal fun ImmersiveHomeCover(
     val textPosition by rememberHomeTextPosition { (pagerState.currentPage + pagerState.currentPageOffsetFraction) % 5f }
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize()
+        .prayerLakeGestures(lake.takeIf { currentCover == 0 }, skyDisc, skyScrollOffset)
         .haramPinch(if (currentCover == 3) panorama else null).clickable { onOpen(currentCover) }) {
         val indicatorBottom = maxHeight * .005f
         val copyBottom = (maxHeight * .048f).coerceAtLeast(23.dp)

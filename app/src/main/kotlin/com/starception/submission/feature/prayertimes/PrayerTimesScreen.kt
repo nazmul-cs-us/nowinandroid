@@ -3108,7 +3108,8 @@ fun PrayerTimesScreen(
                     homeAssets.downloadedText(CatPettingAsset.KEY, CatPettingAsset.MAX_BYTES)
                         .collect { catState.updatePettingModel(it) }
                 }
-                val haramPanorama = remember { com.starception.submission.feature.prayertimes.HaramPanorama() }
+                val prayerLake = com.starception.submission.feature.prayertimes.rememberPrayerLake()
+                val haramPanorama = com.starception.submission.feature.prayertimes.rememberMakkahPanorama()
                 val coverScrollPosition = remember { mutableFloatStateOf(coverPage.toFloat()) }
                 val coverSkyScene = remember { HomeCoverSkyScene() }
                 val homeRecommendationStore = remember(screenContext.applicationContext) {
@@ -3542,6 +3543,7 @@ fun PrayerTimesScreen(
                 if (!outerIsLandscape) {
                     HomeCoverArtworkBackdrop(
                         catState = catState,
+                        lake = prayerLake,
                         panorama = haramPanorama,
                         valleySky = valleySky,
                         position = coverScrollPosition,
@@ -4341,6 +4343,7 @@ fun PrayerTimesScreen(
                                                 val salahReading = homeArtworkReading(1, visibleHomePages, homeRoutine)
                                                 ImmersiveHomeCover(
                                                     catState = catState,
+                                                    lake = prayerLake,
                                                     panorama = haramPanorama,
                                                     skyDisc = valleySky.takeUnless { insightTileExpanded },
                                                     skyScrollOffset = { portraitScrollState.value },

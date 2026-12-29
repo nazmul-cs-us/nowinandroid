@@ -171,6 +171,7 @@ internal fun HomeCoverArtworkBackdrop(
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
     catState: ValleyCatState? = null,
+    lake: PrayerLakeState? = null,
 ) {
     val feedBackground = homeFeedPalette(MaterialTheme.colorScheme).background
     val scrollPosition = position.value
@@ -186,7 +187,7 @@ internal fun HomeCoverArtworkBackdrop(
         val visible by remember(coverHeightPx, scrollOffsetPx) {
             derivedStateOf { coverHeightPx > 0 && scrollOffsetPx() < coverHeightPx }
         }
-        PrayerValley(valleySky, visible, scrollPosition, coverHeightPx, panorama = panorama, catState = catState)
+        PrayerValley(valleySky, visible, scrollPosition, coverHeightPx, panorama = panorama, catState = catState, lake = lake)
     } else {
         HomeCoverArtworkImages(lowerPage, swipeProgress, useNightArtwork, skyScene)
     }
@@ -229,6 +230,7 @@ internal fun ImmersiveHomeCover(
     skyScene: HomeCoverSkyScene? = null,
     panorama: HaramPanorama? = null,
     catState: ValleyCatState? = null,
+    lake: PrayerLakeState? = null,
     qiblaCoordinates: Pair<Double, Double>? = null,
     skyDisc: ValleySky? = null,
     skyScrollOffset: () -> Int = { 0 },
@@ -262,6 +264,7 @@ internal fun ImmersiveHomeCover(
     )
     val swipeDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     BoxWithConstraints(Modifier.fillMaxSize()
+        .prayerLakeGestures(lake.takeIf { currentCover == 0 }, skyDisc, skyScrollOffset)
         .haramPinch(if (currentCover == 3) panorama else null)
         .onVisibilityChanged(minDurationMs = 100, minFractionVisible = .2f) { coverVisible = it }
         .clickable { onOpen(currentCover) }) {
