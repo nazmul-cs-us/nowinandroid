@@ -586,17 +586,11 @@ private fun DrawScope.sanctuaryFloor(p: ValleyPalette, width: Float, lift: Float
 
 }
 
-internal fun DrawScope.drawStationaryMataf(sky: ValleySky, unit: Float) {
-    val span = size.width / unit
-    translate(size.width / 2f, size.height * valleyBaseline) {
-        scale(unit, unit, Offset.Zero) { sanctuaryFloor(ValleyPalette(sky), span, 0f) }
-    }
-}
-
-internal fun DrawScope.drawGalleryStrip(sky: ValleySky, unit: Float, towerMinute: Int) {
-    val edge = size.width / (2f * unit)
-    translate(size.width / 2f, 258f * unit) {
-        scale(unit, unit, Offset.Zero) { galleries(ValleyPalette(sky), edge, 0f, towerMinute) }
+internal fun DrawScope.drawStationaryMataf(sky: ValleySky, height: Float) {
+    val unit = min(size.width / 400f, height / 500f)
+    if (unit <= 0f) return
+    translate(size.width / 2f, height * valleyBaseline) {
+        scale(unit, unit, Offset.Zero) { sanctuaryFloor(ValleyPalette(sky), size.width / unit, 0f) }
     }
 }
 

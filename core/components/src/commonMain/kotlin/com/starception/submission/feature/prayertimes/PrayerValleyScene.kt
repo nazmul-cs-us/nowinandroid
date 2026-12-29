@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -153,23 +152,33 @@ fun PrayerValley(
                     val clearance = height * (1f - valleyBaseline) - captionHeightPx - 20.dp.toPx()
                     translationY = coverTopPx + min(drop, clearance.coerceAtLeast(0f))
                 }.then(camera)) {
-                    val towerMinute = if (page == 3) {
+                    // At rest draw only the marble floor. The panoramic gallery is
+                    // expensive and is only visible as the camera zooms or lifts.
+                    val detailed = page == 3 && panorama != null && remember(panorama) {
+                        derivedStateOf { panorama.zoom > 1f || panorama.tilt > 0f }
+                    }.value
+                    val towerMinute = if (detailed) {
                         towerMinutes.collectAsStateWithLifecycle(remember { localTowerMinute(Clock.System.now()) })
                     } else null
-                    if (cacheScenery && towerMinute != null && panorama == null && coverHeightPx == 0) {
-                        val strip = remember(skyState, towerMinute, phase) {
-                            Modifier.cachedCourtyard(skyState, towerMinute, phase)
-                        }
-                        Box(Modifier.matchParentSize().graphicsLayer().then(strip))
-                    } else Box(Modifier.matchParentSize().graphicsLayer().drawBehind {
-                        val h = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
-                        drawValleyLandmark(
-                            page, h, skyState,
-                            if (page == 3) orbit.value else 0f,
-                            towerMinute?.value ?: 0,
-                            if (page == 3) sin(pitch.value) else 0f,
-                        )
-                    })
+                    if (page == 3) {
+                        val floor = if (cacheScenery) Modifier.graphicsLayer() else Modifier
+                        Box(Modifier.matchParentSize().then(floor).drawBehind {
+                            drawStationaryMataf(skyState, if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height)
+                        })
+                    }
+                    if (page != 3 || detailed) {
+                        Box(Modifier.matchParentSize().graphicsLayer {
+                            alpha = if (page == 3) panorama?.galleryReveal() ?: 0f else 1f
+                        }.drawBehind {
+                            val h = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
+                            drawValleyLandmark(
+                                page, h, skyState,
+                                if (page == 3) orbit.value else 0f,
+                                towerMinute?.value ?: 0,
+                                if (page == 3) sin(pitch.value) else 0f,
+                            )
+                        })
+                    }
                     if (page == 1) {
                         for (side in listOf(-1, 1)) {
                             Box(Modifier.matchParentSize().graphicsLayer {
@@ -195,6 +204,7 @@ fun PrayerValley(
                             drawLakeBank(h, skyState)
                         })
                     } else if (page == 3) {
+                        Box(Modifier.matchParentSize().qiblaHorizon(skyState, coverHeightPx, panorama))
                         ValleyKaaba(skyState, coverHeightPx, orbit, pitch)
                     } else if (page == 4) {
                         Box(Modifier.matchParentSize().roamingCat(cat, coverHeightPx, skyState.night))
@@ -230,28 +240,6 @@ fun PrayerValley(
                 }
             }
         })
-    }
-}
-
-// Only the desktop artwork has a fixed camera with a small automatic orbit.
-// Cache the expensive arcade and skyline at display resolution. The floor,
-// moving reflections, Kaaba mesh and lanterns retain their own projection.
-private fun Modifier.cachedCourtyard(sky: ValleySky, minute: State<Int>, phase: State<Float>) = drawWithCache {
-    val unit = min(size.width / 400f, size.height / 500f)
-    if (unit <= 0f) return@drawWithCache onDrawBehind { }
-    val travel = 1152f / 90f * unit
-    val margin = ceil(travel).toInt() + 2
-    val strip = ImageBitmap(size.width.roundToInt() + 2 * margin, ceil(300f * unit).toInt())
-    val stripSize = Size(strip.width.toFloat(), strip.height.toFloat())
-    CanvasDrawScope().draw(this, layoutDirection, Canvas(strip), stripSize) {
-        drawGalleryStrip(sky, unit, minute.value)
-    }
-    strip.prepareToDraw()
-    val y = size.height * valleyBaseline - 258f * unit
-    onDrawBehind {
-        drawStationaryMataf(sky, unit)
-        val x = sin(phase.value * 2f * PI.toFloat()) * travel - margin
-        drawImage(strip, Offset(x, y))
     }
 }
 
