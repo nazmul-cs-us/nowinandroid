@@ -48,7 +48,7 @@ internal val doorViewTurns = .5f - tawafViewTurns -
 @Stable
 class HaramPanorama {
     internal val timeline = CityTimeline()
-    internal val showingCity get() = timeline.buildings.isNotEmpty() && !timeline.modern
+    internal val showingCity get() = timeline.buildings.isNotEmpty()
     private val rotation = mutableFloatStateOf(0f)
     val turns: Float get() = rotation.floatValue
 
@@ -135,8 +135,14 @@ fun Modifier.haramPinch(panorama: HaramPanorama?): Modifier {
 @Composable
 fun BoxWithConstraintsScope.HaramDragArea(panorama: HaramPanorama) {
     val scope = rememberCoroutineScope()
-    MakkahTimeline(panorama, Modifier.align(Alignment.TopCenter)
-        .offset(y = maxHeight * .30f).padding(horizontal = 16.dp), compact = maxHeight < 420.dp)
+    val compact = maxHeight < 420.dp
+    MakkahTimeline(
+        panorama,
+        Modifier.align(Alignment.TopCenter)
+            .offset(y = maxHeight * if (compact) .07f else .20f)
+            .padding(horizontal = 12.dp),
+        compact = compact,
+    )
     val width = with(LocalDensity.current) { maxWidth.toPx().coerceAtLeast(1f) }
     val drag = rememberDraggableState { dx -> panorama.pan(dx / (3f * width * panorama.zoom)) }
     val travel = with(LocalDensity.current) { (maxHeight * .26f).toPx().coerceAtLeast(1f) }

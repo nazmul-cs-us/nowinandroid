@@ -154,7 +154,7 @@ fun PrayerValley(
                     translationX = sign(offset) * direction * size.width * .05f * blend
                     // Move the mosque, lake and courtyard as complete scenes, clear of the captions.
                     val height = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
-                    val drop = if (page in 1..3) min(height * .036f, 18.dp.toPx()) else 0f
+                    val drop = if (page in 1..3 && !(page == 3 && panorama?.showingCity == true)) min(height * .036f, 18.dp.toPx()) else 0f
                     // Reserve room for the stand or projected base and the caption gap.
                     val clearance = height * (1f - valleyBaseline) - captionHeightPx - 20.dp.toPx()
                     translationY = coverTopPx + min(drop, clearance.coerceAtLeast(0f))

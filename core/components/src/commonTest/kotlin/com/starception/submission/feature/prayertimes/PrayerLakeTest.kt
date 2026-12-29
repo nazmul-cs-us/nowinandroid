@@ -24,24 +24,40 @@ class PrayerLakeTest {
     }
 
     @Test fun cityPausesAtSelectedEraAndStopsAtTheFinalEra() {
-        val timeline = CityTimeline()
-        timeline.advance(5f)
+        val camera = HaramPanorama()
+        val timeline = camera.timeline
+        timeline.advance(10f)
         assertEquals(0f, timeline.seconds)
         timeline.buildings = listOf(Landmark('K', 0f, 0f, 1f, 1f, 1f, 0f, 0))
-        timeline.advance(5f)
+        timeline.advance(10f)
         assertEquals(1, timeline.chapter)
         timeline.seek(2)
         timeline.advance(10f)
         assertEquals(2, timeline.chapter)
         assertFalse(timeline.playing)
         timeline.playing = true
-        timeline.advance(12f)
-        assertEquals(20f, timeline.seconds)
+        timeline.advance(30f)
+        assertEquals(HISTORY_END, timeline.seconds)
+        assertTrue(timeline.modern)
+        assertTrue(camera.showingCity)
         assertFalse(timeline.playing)
+        timeline.seek(3)
+        assertFalse(timeline.modern)
         timeline.seek(4)
         assertTrue(timeline.modern)
+        assertTrue(camera.showingCity)
         timeline.seek(0)
         assertFalse(timeline.modern)
         assertEquals(0, timeline.chapter)
+    }
+
+    @Test fun shotInterpolatesBetweenSamplesAndHoldsTheLastFrame() {
+        val timeline = CityTimeline()
+        val first = CityShot(0f, .25f, 1f)
+        val last = CityShot(.5f, .75f, 3f)
+        timeline.track = listOf(first, last)
+        assertEquals(first, timeline.shotAt(0f))
+        assertEquals(CityShot(.25f, .5f, 2f), timeline.shotAt(1f / 48f))
+        assertEquals(last, timeline.shotAt(HISTORY_END))
     }
 }

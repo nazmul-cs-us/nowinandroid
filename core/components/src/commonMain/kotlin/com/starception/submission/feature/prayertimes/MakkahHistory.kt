@@ -4,7 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.Crossfade
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -13,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,27 +37,44 @@ internal data class Landmark(
     val height: Float, val birth: Float, val shade: Int,
 )
 
+internal const val HISTORY_END = 40.5f
+
+internal data class CityShot(val turn: Float, val elevation: Float, val scale: Float)
+
 internal class CityTimeline {
+    var valley: ImageBitmap? = null
+    var track: List<CityShot> = emptyList()
+
+    // Interpolate Blender's 24 fps track at the display refresh rate.
+    fun shotAt(second: Float): CityShot {
+        val frame = (second * 24f).coerceIn(0f, track.lastIndex.toFloat())
+        val a = track[frame.toInt()]
+        val b = track[minOf(frame.toInt() + 1, track.lastIndex)]
+        val blend = frame - frame.toInt()
+        return CityShot(a.turn + (b.turn - a.turn) * blend,
+            a.elevation + (b.elevation - a.elevation) * blend, a.scale + (b.scale - a.scale) * blend)
+    }
+
     var buildings by mutableStateOf(emptyList<Landmark>())
     var seconds by mutableFloatStateOf(0f)
-    var modern by mutableStateOf(false)
+    val modern get() = chapter == 4
     var playing by mutableStateOf(true)
     val chapter by derivedStateOf {
         when {
-            seconds < 4f -> 0
-            seconds < 9f -> 1
-            seconds < 14f -> 2
-            else -> 3
+            seconds < 7.7f -> 0
+            seconds < 12.6f -> 1
+            seconds < 17.4f -> 2
+            seconds < 22.5f -> 3
+            else -> 4
         }
     }
     fun advance(delta: Float) {
         if (!playing || buildings.isEmpty()) return
-        seconds = (seconds + delta).coerceAtMost(20f)
-        if (seconds >= 20f) playing = false
+        seconds = (seconds + delta).coerceAtMost(HISTORY_END)
+        if (seconds >= HISTORY_END) playing = false
     }
     fun seek(index: Int) {
-        modern = index == 4
-        seconds = when (index) { 0 -> 2f; 1 -> 7f; 2 -> 12f; else -> 20f }
+        seconds = when (index) { 0 -> 5f; 1 -> 10f; 2 -> 15f; 3 -> 19.5f; else -> HISTORY_END }
         playing = false
     }
 }
@@ -56,16 +84,28 @@ fun rememberMakkahPanorama(): HaramPanorama {
     val camera = remember { HaramPanorama() }
     LaunchedEffect(camera) {
         try {
-            camera.timeline.buildings = withContext(Dispatchers.Default) {
-                Res.readBytes("files/makkah.city").decodeToString().lineSequence().filter { it.isNotBlank() }.map {
+            val scene = withContext(Dispatchers.Default) {
+                val track = Res.readBytes("files/makkah.camera").decodeToString().lineSequence()
+                    .filter { it.isNotBlank() }.map {
+                        val (turn, elevation, scale) = it.split(',')
+                        CityShot(turn.toFloat(), elevation.toFloat(), scale.toFloat())
+                    }.toList()
+                require(track.size == (HISTORY_END * 24).toInt() + 1)
+                val valley = Res.readBytes("files/makkah-valley.png").decodeToImageBitmap()
+                val layout = Res.readBytes("files/makkah.city").decodeToString().lineSequence().filter { it.isNotBlank() }.map {
                     val fields = it.split(',')
                     Landmark(fields[0].single(), fields[1].toFloat(), fields[2].toFloat(), fields[3].toFloat(),
                         fields[4].toFloat(), fields[5].toFloat(), fields[6].toFloat(), fields[7].toInt())
                 }.toList()
+                Triple(layout, track, valley)
             }
+            camera.timeline.track = scene.second
+            camera.timeline.valley = scene.third
+            camera.timeline.buildings = scene.first
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            println("Makkah scene unavailable: ${failure.message}")
             // Keep the existing contemporary panorama if the city asset is unavailable.
         }
     }
@@ -84,32 +124,83 @@ private val milestones = listOf(
 fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact: Boolean = false) {
     val time = camera.timeline
     if (time.buildings.isEmpty()) return
-    val chapter = if (time.modern) 4 else time.chapter
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
-            Modifier.widthIn(max = 390.dp).fillMaxWidth().background(Color(0xDC101D29), CircleShape),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val playing = time.playing
-            Box(Modifier.size(44.dp).clickable {
-                time.modern = false
-                if (time.seconds >= 20f) time.seconds = 0f
-                time.playing = !playing
-            }, contentAlignment = Alignment.Center) {
-                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (playing) "Pause history" else "Play history", tint = Color(0xFFFFDB99), modifier = Modifier.size(19.dp))
-            }
-            years.forEachIndexed { index, year ->
-                Box(Modifier.weight(if (index == 0) 1.3f else 1f).heightIn(min = 44.dp)
-                    .semantics { selected = chapter == index }.clickable { time.seek(index) },
-                    contentAlignment = Alignment.Center) {
-                    Text(year, color = if (index == chapter) Color(0xFFFFDB99) else Color.White,
-                        fontSize = 11.sp, lineHeight = 14.sp)
-                }
+    val chapter = time.chapter
+    val playing = time.playing
+    var expanded by remember(camera) { mutableStateOf(false) }
+    val shadow = with(LocalDensity.current) {
+        Shadow(Color.Black, Offset(0f, 1.dp.toPx()), 4.dp.toPx())
+    }
+    val year by remember(time) {
+        derivedStateOf {
+            when {
+                time.seconds >= 34.5f -> "2026 CE"
+                time.seconds >= 32f -> "2022 CE"
+                time.seconds >= 28.5f -> "2010 CE"
+                time.seconds >= 26f -> "2003 CE"
+                time.modern -> "1990 CE"
+                else -> years[time.chapter]
             }
         }
-        if (!compact && !time.modern) Text(milestones[chapter], color = Color.White,
-            modifier = Modifier.padding(top = 4.dp).background(Color(0x990E1925), CircleShape).padding(horizontal = 14.dp, vertical = 5.dp),
-            fontSize = 12.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+    Column(modifier.widthIn(max = 390.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Box(
+                Modifier.size(44.dp).clickable {
+                    expanded = false
+                    if (time.seconds >= HISTORY_END) time.seconds = 0f
+                    time.playing = !playing
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playing) "Pause history" else "Play history",
+                    tint = Color.White,
+                    modifier = Modifier.size(29.dp).background(Color(0x66101D29), CircleShape).padding(6.dp),
+                )
+            }
+            Row(
+                Modifier.heightIn(min = 44.dp).clickable {
+                    expanded = !expanded
+                }.semantics { contentDescription = if (expanded) "Hide eras" else "Choose era" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Crossfade(year, label = "Makkah year") { label ->
+                    Text(
+                        label, color = Color.White, fontWeight = FontWeight.SemiBold,
+                        fontSize = if (compact) 19.sp else 26.sp, letterSpacing = .6.sp,
+                        style = TextStyle(shadow = shadow),
+                    )
+                }
+                Icon(
+                    if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    null, tint = Color.White, modifier = Modifier.padding(horizontal = 6.dp).size(20.dp),
+                )
+            }
+        }
+        if (expanded) {
+            Row(Modifier.fillMaxWidth().background(Color(0xE0101D29), CircleShape)) {
+                years.forEachIndexed { index, label ->
+                    Box(
+                        Modifier.weight(if (index == 0) 1.35f else 1f).heightIn(min = 44.dp)
+                            .semantics { selected = chapter == index }.clickable {
+                                time.seek(index)
+                                expanded = false
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (index == chapter) Color(0xFFFFDB99) else Color.White,
+                            fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        } else if (!playing && !compact && !time.modern) {
+            Text(
+                milestones[chapter], color = Color.White,
+                modifier = Modifier.widthIn(max = 295.dp).padding(horizontal = 8.dp),
+                fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center, style = TextStyle(shadow = shadow),
+            )
+        }
     }
 }

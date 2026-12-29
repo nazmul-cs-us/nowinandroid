@@ -113,14 +113,32 @@ class PrayerLakeInteractionTest {
                 }
             }
         }
-        compose.waitUntil(10000) { compose.onAllNodesWithText("630 CE").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.waitUntil(30000) { compose.onAllNodesWithContentDescription("Choose era").fetchSemanticsNodes().isNotEmpty() }
         val folder = File("build/outputs/lake").apply { mkdirs() }
         var previous: Bitmap? = null
-        listOf("~2000 BCE", "630 CE", "~750 CE", "1700 CE").forEachIndexed { index, year ->
-            compose.onNodeWithText(year).performClick()
+        listOf("~2000 BCE", "630 CE", "~750 CE", "1700 CE", "Now").forEachIndexed { index, year ->
+            compose.onNodeWithContentDescription("Choose era").performClick()
+            compose.onAllNodesWithText(year).onLast().performClick()
+            compose.onNodeWithContentDescription("Hide eras").assertDoesNotExist()
             val image = compose.runOnIdle { root.drawToBitmap() }
             File(folder, "era$index.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             previous?.let { assertFalse(image.sameAs(it)) }
+            if (index == 0) {
+                compose.runOnIdle {
+                    camera.pan(.5f)
+                    camera.lift(.42f)
+                }
+                val reverse = compose.runOnIdle { root.drawToBitmap() }
+                assertFalse(image.sameAs(reverse))
+                File(folder, "ancient-reverse.png").outputStream().use {
+                    reverse.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                compose.runOnIdle {
+                    camera.pan(-camera.turns)
+                    camera.lift(-1f)
+                }
+            }
             previous = image
         }
         compose.onRoot().performTouchInput { swipe(Offset(350f, 320f), Offset(44f, 320f), 400) }
