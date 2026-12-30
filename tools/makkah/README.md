@@ -19,8 +19,14 @@ The shared Compose renderer in MakkahCity.kt projects each structure on the devi
 
 ## Timing
 
-The scene runs for 40.5 seconds. Tap the displayed year to reveal the chapter controls. Choosing a chapter pauses playback and reveals its caption on taller screens. The five chapter stops are at 5, 10, 15, 19.5, and 40.5 seconds. Playback from the last chapter restarts the sequence. Camera samples store turns, elevation in radians, and projected scale relative to a 500-pixel tile. Keep the Kotlin duration and camera sample rate in sync with build.py.
+The scene runs for 40.5 seconds each way in an 81-second loop. Tap the displayed year to reveal the chapter controls. Choosing a chapter pauses playback and reveals its caption on taller screens. The five chapter stops are at 5, 10, 15, 19.5, and 40.5 seconds. Playback from the last chapter runs backward. Pause and resume preserve direction. Camera samples store turns, elevation in radians, and projected scale relative to a 500-pixel tile. Keep the Kotlin duration and camera sample rate in sync with build.py.
 
 ## Check changes
 
 Run PrayerLakeTest for playback, interpolation, and camera limits. Run PrayerLakeInteractionTest for Android chapter screenshots, rotation, and opening Prayer Now and the compass. The screenshots are written to app/build/outputs/lake.
+
+The final orbit changes the camera framing independently of the light. The city follows the Home sky's local sunrise and Maghrib, including twilight and the sky preview override. Check era4.png and modern-night.png at the same camera angle. The clock uses the device's local time.
+
+The outer settlement (D) uses simplified roofs and facades. The second arcade (G) grows around the first (A). The modern expansion clears nearby homes and moves both galleries outward. Edit building positions and the camera in build.py, then regenerate both data files together.
+
+Pinch up to 6× in the loaded city. The fallback panorama stays at 3×. Ground markings are projected in world coordinates, so tracks, flagstones and slab joints rotate with the architecture. Pilgrim positions use a separate clock so pausing or accelerating the history does not accelerate the crowd. Run MakkahMotionTest for walking speed, circuit count, zoom anchoring and clock orientation.

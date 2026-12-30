@@ -122,7 +122,7 @@ fun PrayerValley(
                 elapsed = (elapsed + delta / 1e9 / speedScale) % 48.0
                 val seconds = delta / 1e9f / speedScale
                 cat.advance(seconds)
-                if (abs((position.value + 2.5f) % 5f - 2.5f) < .05f) panorama?.timeline?.advance(seconds)
+                if (abs((position.value + 2.5f) % 5f - 2.5f) < .05f) panorama?.timeline?.advance(seconds, walkingDelta = delta / 1e9f / speedScale.coerceAtLeast(1f))
                 if (abs(position.value - 2f) < 1f) fleet.advance(seconds)
                 val current = sky.value
                 // A manual sky flip keeps the disc in place. Real sunrise and sunset reset it.

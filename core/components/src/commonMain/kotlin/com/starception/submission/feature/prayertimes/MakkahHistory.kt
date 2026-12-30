@@ -60,6 +60,8 @@ internal class CityTimeline {
     var walkingSeconds by mutableFloatStateOf(0f)
         private set
     var seconds by mutableFloatStateOf(0f)
+        private set
+    private var phase = 0.0
     val modern get() = chapter == 4
     var playing by mutableStateOf(true)
     val chapter by derivedStateOf {
@@ -71,15 +73,19 @@ internal class CityTimeline {
             else -> 4
         }
     }
-    fun advance(delta: Float) {
+    fun advance(delta: Float, walkingDelta: Float = delta) {
         if (buildings.isEmpty()) return
-        walkingSeconds += delta
+        walkingSeconds += walkingDelta
         if (!playing) return
-        seconds = (seconds + delta).coerceAtMost(HISTORY_END)
-        if (seconds >= HISTORY_END) playing = false
+        // Fold an uninterrupted clock over both ends. Carry any partial frame into
+        // the return trip without reversing the independent Tawaf clock.
+        val period = HISTORY_END * 2.0
+        phase = (phase + delta) % period
+        seconds = minOf(phase, period - phase).toFloat()
     }
     fun seek(index: Int) {
         seconds = when (index) { 0 -> 5f; 1 -> 10f; 2 -> 15f; 3 -> 19.5f; else -> HISTORY_END }
+        phase = seconds.toDouble()
         playing = false
     }
 }
@@ -156,7 +162,6 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
             Box(
                 Modifier.size(44.dp).clickable {
                     camera.choosingEra = false
-                    if (time.seconds >= HISTORY_END) time.seconds = 0f
                     time.playing = !playing
                 },
                 contentAlignment = Alignment.Center,

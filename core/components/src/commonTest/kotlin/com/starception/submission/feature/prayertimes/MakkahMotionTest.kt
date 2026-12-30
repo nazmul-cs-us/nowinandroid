@@ -17,11 +17,32 @@ class MakkahMotionTest {
         assertNotEquals(before, pilgrimPosition(4, time.walkingSeconds, 0f, 1f))
         time.playing = true
         time.advance(21f)
-        assertFalse(time.playing)
-        time.advance(2f)
+        assertTrue(time.playing)
         assertEquals(HISTORY_END, time.seconds)
+        time.advance(2f)
+        assertEquals(HISTORY_END - 2f, time.seconds)
         time.seek(1)
         assertEquals(24f, time.walkingSeconds)
+    }
+
+    @Test fun reversePlaybackResumesAndLoopsAcrossBothBoundaries() {
+        val timeline = CityTimeline()
+        timeline.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
+        timeline.seek(4)
+        timeline.playing = true
+        timeline.advance(.25f)
+        assertEquals(HISTORY_END - .25f, timeline.seconds)
+        timeline.playing = false
+        timeline.advance(3f)
+        assertEquals(HISTORY_END - .25f, timeline.seconds)
+        timeline.playing = true
+        timeline.advance(1f)
+        assertEquals(HISTORY_END - 1.25f, timeline.seconds)
+        timeline.advance(HISTORY_END - 1f)
+        assertEquals(.25f, timeline.seconds)
+        timeline.advance(4f * HISTORY_END + .5f)
+        assertEquals(.75f, timeline.seconds)
+        assertTrue(timeline.playing)
     }
 
     @Test fun visitorEntersCirclesSevenTimesAndLeaves() {
@@ -30,7 +51,7 @@ class MakkahMotionTest {
         var nearest = Float.MAX_VALUE
         var departed = false
         // Start before the next visitor enters, then follow one uninterrupted visit.
-        for (second in 0..500) {
+        for (second in 0..1800) {
             val point = pilgrimPosition(0, second.toFloat(), 1f, 0f)
             if (!point.isSpecified) {
                 if (departed && previous.isSpecified) break
@@ -50,6 +71,49 @@ class MakkahMotionTest {
         assertTrue(previous.y > 40f)
         assertEquals(13f, nearest, .001f)
         assertEquals(7.25, rotation / (2 * PI), .04)
+    }
+
+    @Test fun walkersChangePaceAndRadiusWithoutSpinningTogether() {
+        val speeds = mutableListOf<Float>()
+        val radii = mutableListOf<Float>()
+        for (i in 0 until 100) {
+            val first = pilgrimPosition(i, 50f, 1f, 0f)
+            val second = pilgrimPosition(i, 51f, 1f, 0f)
+            if (!first.isSpecified || !second.isSpecified) continue
+            val step = (second - first).getDistance()
+            assertTrue(step < 2.1f, "Walker $i moved $step metres in a second")
+            if (first.getDistance() in 15f..28f) speeds.add(step)
+        }
+        assertTrue(speeds.max() - speeds.min() > .35f)
+        for (second in 60..110) {
+            val point = pilgrimPosition(0, second.toFloat(), 1f, 0f)
+            radii.add(point.getDistance())
+        }
+        assertTrue(radii.max() - radii.min() > .4f)
+    }
+
+    @Test fun acceleratedPlaybackDoesNotSpeedUpWalking() {
+        val timeline = CityTimeline()
+        timeline.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
+        timeline.advance(2f, walkingDelta = 1f)
+        assertEquals(1f, timeline.walkingSeconds)
+        assertEquals(2f, timeline.seconds)
+    }
+
+    @Test fun cityZoomKeepsThePinchedPointAnchored() {
+        val camera = HaramPanorama()
+        val focus = Offset(.55f, .66f)
+        camera.zoomBy(10f, focus)
+        assertEquals(3f, camera.zoom)
+        camera.timeline.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
+        camera.zoomBy(10f, focus)
+        assertEquals(6f, camera.zoom)
+        assertEquals(focus.x, camera.offsetX + focus.x * camera.zoom, .001f)
+        assertEquals(focus.y, camera.offsetY + focus.y * camera.zoom, .001f)
+        camera.resetZoom()
+        assertEquals(1f, camera.zoom)
+        assertEquals(0f, camera.offsetX)
+        assertEquals(0f, camera.offsetY)
     }
 
     @Test fun clockFaceRunsClockwiseFromTwelve() {

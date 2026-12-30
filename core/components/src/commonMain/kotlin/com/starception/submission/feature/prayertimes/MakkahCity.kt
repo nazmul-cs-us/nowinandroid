@@ -100,20 +100,31 @@ private val coping = List(4) { side ->
 // Each visitor joins from an arcade, makes seven counterclockwise circuits,
 // then leaves through the next arcade. Keep the timing independent of era changes.
 internal fun pilgrimPosition(i: Int, seconds: Float, modern: Float, ottoman: Float): Offset {
-    val lane = i * 7 % 19
-    val radius = 13f + lane * (.64f + modern * .46f - (if (i % 5 == 0) 0f else .48f) * ottoman)
-    val gate = (i % 4) * PI.toFloat() / 2f
-    val approach = 8f + (i % 5)
-    val lap = 2f * PI.toFloat() * (13f + lane * .8f) / (3.8f + i % 9 * .14f)
+    val tau = 2f * PI.toFloat()
+    // Independent, stable paths. Changing the courtyard must never reset a visitor's phase.
+    val lane = (i * 317 % 653) / 653f
+    val pace = .83f + .43f * (i * 193 % 641) / 641f
+    val phase = tau * (i * 137 % 647) / 647f
+    val gate = (i % 4) * tau / 4f
+    val approach = (37f - 11f * lane) / pace
+    val lap = tau * (13.6f + 17f * lane) / pace
     val duration = 2f * approach + 7f * lap
-    val cycle = duration + 6f
+    val cycle = duration + 18f
     val age = (seconds + cycle * ((i * 613 + 17) % 997 / 997f)) % cycle
     if (age >= duration) return Offset.Unspecified
+
     val entry = (age / approach).coerceAtMost(1f)
     val exit = ((duration - age) / approach).coerceAtMost(1f)
-    val distance = radius + (36f * (1f + modern * .19f) - radius) * progress(1f - min(entry, exit))
     val laps = ((age - approach) / lap).coerceIn(0f, 7f)
-    val angle = gate + (entry + 1f - exit) * (PI.toFloat() / 4f) + laps * 2f * PI.toFloat()
+    val orbit = laps * tau
+    // Both waves return to zero at the last circuit and keep angular speed positive.
+    val easing = .085f * (sin(orbit * 2f + phase) - sin(phase)) +
+        .019f * (sin(orbit * 7f - phase) + sin(phase))
+    val angle = gate + (entry + 1f - exit) * (tau / 8f) + orbit + easing
+    val spread = 12f + modern * 7f - (if (i % 5 == 0) 0f else 7f) * ottoman
+    val drift = .48f * sin(orbit * 1.4f + phase) + .25f * sin(orbit * 3.7f - phase)
+    val radius = (13.4f + lane * spread + drift).coerceAtLeast(13f)
+    val distance = radius + (36f * (1f + modern * .19f) - radius) * progress(1f - min(entry, exit))
     return Offset(cos(angle), sin(angle)) * distance
 }
 
@@ -132,7 +143,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val w = size.width
         val unit = min(w / 390f, h / 500f)
         val timeline = camera.timeline
-        val feet = LongArray(371)
+        val feet = LongArray(650)
         fun tone(n: Long, d: Long) = lerp(Color(n), Color(d), day)
         val earth = tone(0xFF364053, 0xFFD7B082)
         val sand = tone(0xFF656075, 0xFFF1D4A6)
@@ -208,7 +219,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val t = timeline.seconds
             val shot = timeline.shotAt(t)
             val modern = progress((t - 22f) / 3f)
-            val dusk = progress((t - 33f) / 5.5f)
+            val finalApproach = progress((t - 33f) / 5.5f)
+            val darkness = 1f - day
+            val dusk = modern * darkness
             val ottoman = progress((t - 16f) / 2.5f) * (1f - modern)
             val angle = (camera.turns + shot.turn) * PI.toFloat() * 2
             val co = cos(angle)
@@ -222,10 +235,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val town = progress((t - 4.5f) / 3.5f)
             val liftAtTown = .045f * approach + .19f * town
             val scale = unit * shot.scale * (.76f + .24f * town)
-            val center = Offset(w * (.5f + dusk * .052f), h * (.602f + .064f * town))
+            val center = Offset(w * (.5f + finalApproach * .052f), h * (.602f + .064f * town))
             fun project(x: Float,y: Float,z: Float=0f) =
                 center + Offset(co*x-si*y, -(si*x+co*y)*up-z*forward) * scale
-            val darkness = max(dusk, 1f - day)
             val lit = lerp(marble, Color(0xFFFFD68A), dusk)
             val windows = lerp(glow, Color(0xFFFFCE76), dusk)
             val court = progress((t - 11.6f) / 1.6f)
@@ -288,41 +300,137 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 drawRect(ground, alpha = .58f * (1f - darkness))
                 if (dusk > 0f) drawRect(Color(0xFF0C1427).copy(alpha = .64f * dusk))
                 if (court>0) {
-                    val r = (36f + 7f * modern) * court
-                    quad(project(-r,-r),project(-r,r),project(r,r),project(r,-r),lerp(sand, lit, modern))
-                    if (ottoman > 0f) {
-                        for (ring in 0..10) {
-                            val radius = (10.5f + 1.95f * ring) * scale
-                            val extent = Offset(radius, radius * up)
-                            drawOval(granite.copy(alpha = .32f * ottoman), center - extent,
-                                Size(radius * 2f, radius * up * 2f), style = Stroke(.48f * unit))
-                            for (segment in 0 until 48) {
-                                val a = angle + (segment + .5f * (ring % 2)) * PI.toFloat() / 24f
-                                val ray = Offset(cos(a), sin(a) * up)
-                                drawLine(granite.copy(alpha = .24f * ottoman), center + ray * radius,
-                                    center + ray * (radius + 1.95f * scale), .4f * unit)
-                            }
+                    val r = (36f + 14f * ottoman + 29f * modern) * court
+                    val bevel = r * (1f - .36f * modern)
+                    path.rewind()
+                    path.moveTo(project(-r, -bevel).x, project(-r, -bevel).y)
+                    fun line(x: Float, y: Float) {
+                        val point = project(x, y)
+                        path.lineTo(point.x, point.y)
+                    }
+                    line(-bevel, -r)
+                    line(bevel, -r)
+                    line(r, -bevel)
+                    line(r, bevel)
+                    line(bevel, r)
+                    line(-bevel, r)
+                    line(-r, bevel)
+                    path.close()
+                    drawPath(path, lerp(sand, lit, modern))
+                    if (modern > 0f) {
+                        drawPath(path, marble.copy(alpha = modern), style = Stroke(scale * 1.2f))
+                        for (i in 0 until 32) {
+                            val a = i * PI.toFloat() / 16f
+                            val ray = project(cos(a), sin(a)) - center
+                            drawLine(slate.copy(alpha = .22f * modern), center + ray * 34f,
+                                center + ray * 63f, .55f * unit)
                         }
                     }
+                    // Keep paving locked to the site as the camera moves. Batch joints by material.
+                    val paving = court * (1f - ottoman) * (1f - modern)
+                    if (paving > 0f || modern > 0f) {
+                        val slab = if (modern > 0f) 2f else 3f
+                        val edge = min(r, 35f)
+                        val count = (edge / slab).toInt()
+                        path.rewind()
+                        for (row in -count..count) {
+                            val y = row * slab
+                            path.segment(project(-edge, y), project(edge, y))
+                            if (row < count) {
+                                for (col in -count until count step 2) {
+                                    val x = (col + (row and 1)) * slab
+                                    path.segment(project(x, y), project(x, y + slab))
+                                }
+                            }
+                        }
+                        drawPath(path, granite.copy(alpha = .24f * paving + .17f * modern),
+                            style = Stroke(scale * .055f))
+                    }
+                    if (ottoman > 0f) {
+                        // Stagger radial joints, with longer stones in the outer courses.
+                        val tiles = Array(4) { Path() }
+                        path.rewind()
+                        for (ring in 0..13) {
+                            val radius = 10.2f + 1.62f * ring
+                            val segments = 24 + 4 * ring
+                            fun tilePoint(j: Int, distance: Float): Offset {
+                                val a = (j + .5f * (ring % 2)) * 2f * PI.toFloat() / segments
+                                return project(cos(a) * distance, sin(a) * distance)
+                            }
+                            var inner = tilePoint(0, radius)
+                            var outer = tilePoint(0, radius + 1.62f)
+                            for (j in 1..segments) {
+                                val next = tilePoint(j, radius)
+                                val far = tilePoint(j, radius + 1.62f)
+                                val tile = tiles[(j * 13 + ring * 17 + j * j / 7) % 4]
+                                tile.segment(inner, next)
+                                tile.lineTo(far.x, far.y)
+                                tile.lineTo(outer.x, outer.y)
+                                tile.close()
+                                path.segment(outer, inner)
+                                path.lineTo(next.x, next.y)
+                                inner = next
+                                outer = far
+                            }
+                        }
+                        tiles.forEachIndexed { i, tile ->
+                            drawPath(tile, lerp(limestone, marble, .22f * i).copy(alpha = .8f * ottoman))
+                        }
+                        drawPath(path, granite.copy(alpha = .46f * ottoman), style = Stroke(scale * .068f))
+                    }
                     if (modern > 0f) {
-                        for (i in 1..6) {
+                        for (i in 0..6) {
                             val radius = (10f + 4f * i) * scale
                             val extent = Offset(radius, radius * up)
-                            drawOval(slate.copy(alpha = .33f * modern), center - extent,
-                                Size(radius * 2f, radius * up * 2f), style = Stroke(.48f * unit))
+                            val bounds = Size(radius * 2f, radius * up * 2f)
+                            drawOval(slate.copy(alpha = .38f * modern), center - extent,
+                                bounds, style = Stroke(scale * if (i == 6) .45f else .14f))
+                            drawOval(marble.copy(alpha = modern), center - extent - Offset(0f, .12f * scale),
+                                bounds, style = Stroke(.07f * scale))
                         }
                     }
                 }
-                if (early > 0f) {
+                val worn = progress((t - 1.4f) / 3f) * (1f - court)
+                if (worn > 0f) {
+                    // Wheel ruts, footprints and scattered gravel on the four approaches.
+                    for (side in 0..3) {
+                        fun trail(x: Float, y: Float) = when (side) {
+                            0 -> project(x, y)
+                            1 -> project(-y, x)
+                            2 -> project(-x, -y)
+                            else -> project(y, -x)
+                        }
+                        path.rewind()
+                        for (i in 0 until 56) {
+                            val x = 15f + i * .58f
+                            val y = sin(x * .32f + side) * .85f + (i % 2 - .5f) * .42f
+                            path.segment(trail(x, y), trail(x + .22f, y + .035f))
+                        }
+                        drawPath(path, granite.copy(alpha = .37f * worn),
+                            style = Stroke(.12f * scale, cap = StrokeCap.Round))
+                        for (i in 0..1) {
+                            path.rewind()
+                            for (j in 0..24) {
+                                val x = 16f + j * 1.3f
+                                val point = trail(x, sin(x * .19f + side) + (i - .5f) * 1.62f)
+                                if (j == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                            }
+                            drawPath(path, granite.copy(alpha = .13f * worn), style = Stroke(.23f * scale))
+                        }
+                    }
+                }
+                if (worn > 0f) {
                     // The worn circuit, raised apron and loose rock all follow the camera.
                     for ((index, p) in tracks.withIndex()) {
                         val start = project(p.x, p.y)
                         val length = .03f + (index % 11) * .014f
                         val end = project(p.x - p.y * length, p.y + p.x * length)
                         val tint = if (index % 4 == 0) granite else sand
-                        drawLine(tint.copy(alpha = early * .13f), start, end,
+                        drawLine(tint.copy(alpha = worn * .24f), start, end,
                             scale * (.09f + (index % 6) * .075f), StrokeCap.Round)
                     }
+                }
+                if (early > 0f) {
                     quad(project(-14f, -13f), project(-14f, 13f), project(14f, 13f), project(14f, -13f),
                         granite.copy(alpha = early * .17f))
                     for (i in 0..3) {
@@ -415,13 +523,23 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         val foot = project(55f - i*42f, 55f - i*9f)
                         val hub = foot - Offset(0f, scale * (28f + i * 6f) * cranes)
                         val tip = hub + Offset(scale * 19f * cos(t + i), 0f)
-                        drawLine(granite, foot, hub, 1.4f * unit)
+                        val jib = hub - Offset(0f, scale * 4f * cranes)
+                        val rear = hub - (tip - hub) * .32f
+                        drawLine(trim, foot, jib, 1.4f * unit)
+                        drawLine(granite, rear, jib, .6f * unit)
+                        drawLine(granite, jib, tip, .6f * unit)
+                        for (j in 0..11) {
+                            val node = foot + (hub - foot) * (j / 12f)
+                            drawLine(trim, node, node + Offset(1.4f * scale, 0f), .65f * unit)
+                        }
+                        drawLine(trim, foot + Offset(1.4f * scale, 0f), hub + Offset(1.4f * scale, 0f), unit)
                         drawLine(granite, hub - (tip - hub) * .32f, tip, unit)
                         drawLine(granite, tip, tip + Offset(0f, scale * 8f), .5f * unit)
                     }
                 }
             }
-            val people = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105 + modern * 190).toInt()
+            val people = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
+                - modern * 90 + progress((t - 26f) / 3.2f) * 550).toInt()
             val walking = timeline.walkingSeconds
             for (i in 0 until people) {
                 val point = pilgrimPosition(i, walking, modern, ottoman)
@@ -441,15 +559,20 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     val foot = Offset(feet[i])
                     if (!foot.isSpecified || (foot.y > center.y) != inFront) continue
                     val height = scale * (1.46f + (i % 5) * .065f + .26f * early)
-                    val shoulder = foot - Offset(0f, height * .78f * forward)
+                    val gait = walking * (4.3f + (i % 13) * .12f) + i * 2.4f
+                    val step = sin(gait)
+                    val shoulder = foot - Offset(step * scale * .045f,
+                        height * .78f * forward + abs(step) * scale * .052f)
                     val halfWidth = Offset(scale * (.23f + .07f * early), 0f)
                     val hem = foot - Offset(0f, height * .1f * forward)
                     shadows.segment(foot, foot + Offset(height * .68f, height * .32f))
                     if (detail) {
-                        val stride = sin(walking * 9f + i) * scale * .15f
+                        // A tangent to the projected orbit keeps the stride aligned through camera turns.
+                        val tangent = Offset(foot.y - center.y, -(foot.x - center.x) * up * up)
+                        val stride = tangent * (step * scale * .21f / tangent.getDistance().coerceAtLeast(.01f))
                         val knee = foot - Offset(0f, height * .28f * forward)
-                        legs.segment(knee, foot - Offset(stride, 0f))
-                        legs.segment(knee, foot + Offset(stride, 0f))
+                        legs.segment(knee, foot - stride)
+                        legs.segment(knee, foot + stride)
                         folds.segment(hem + halfWidth * .48f, shoulder + halfWidth * .4f)
                     }
                     val robe = robes[min(i % 4, 2)]
@@ -507,10 +630,25 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 for (index in start until end) {
                     val b = buildings[index]
                     val tower = b.kind == 'C' || b.kind == 'W'
-                    val expansion = if (b.kind == 'T') 1f - .13f * ottoman + modern * .19f else if (b.kind == 'A') 1f + modern * .19f else 1f
+                    if (t <= b.birth) continue
+                    val gallery = b.kind == 'G'
+                    val arcade = b.kind == 'A' || gallery
+                    val minaret = b.kind == 'T'
+                    val extent = max(abs(b.x), abs(b.y))
+                    val corner = if (modern > 0f && (arcade || minaret)) {
+                        progress((min(abs(b.x), abs(b.y)) / extent - .5f) * 2f)
+                    } else 0f
+                    val expansion = when {
+                        minaret && extent > 60f -> 1.07f
+                        minaret -> 1f - .13f * ottoman + modern * .19f
+                        gallery -> 1f + modern * (.30f - .22f * corner)
+                        arcade -> 1f + modern * (.19f - .20f * corner)
+                        else -> 1f
+                    }
                     // Keep the ground contact of the farthest house on the plain.
                     // Project its whole footprint and height together toward the vanishing point.
-                    val house = b.kind == 'H' || b.kind == 'V' || b.kind == 'W'
+                    val distant = b.kind == 'D'
+                    val house = distant || b.kind == 'H' || b.kind == 'V' || b.kind == 'W'
                     val depth = (b.x * si + b.y * co) * up * scale
                     val limit = (center.y - h * (.60f - liftAtTown)).coerceAtLeast(1f)
                     val perspective = if (house && depth > 0f) {
@@ -518,14 +656,16 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         1f / sqrt(1f + d*d)
                     } else 1f
                     val base = project(b.x * expansion * perspective, b.y * expansion * perspective)
-                    val visibility = if (b.kind == 'V') 1f - progress((t - 11f) / 1.4f) else 1f
+                    val visibility = when (b.kind) {
+                        'V' -> 1f - progress((t - 11f) / 1.4f)
+                        'H' -> progress((extent - 40f - 12f * ottoman - 29f * modern) / 6f)
+                        else -> 1f
+                    }
                     val birth = if (house) max(6.25f + b.shade * .11f, b.birth) else b.birth
                     val grown = progress((t-birth)/1.8f) * visibility
                     if (grown<=0) continue
                     if (base.x !in -42f*unit..w+42f*unit || base.y > h*.96f) continue
                     val kaaba = b.kind=='K'
-                    val arcade = b.kind=='A'
-                    val minaret = b.kind=='T'
                     // Lower nearby towers when they cross the sightline to the Kaaba.
                     val clearance = if (tower && base.y > center.y) {
                         progress((abs(base.x - center.x) / scale - 13f) / 12f)
@@ -553,6 +693,15 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         val x = base.x * zoom + offset.x
                         if (x > w + margin || x + cast.x * zoom < -margin) continue
                     }
+                    if (distant) {
+                        val clay = lerp(brown[b.shade], Color(0xFF31303B), dusk)
+                        quad(near, sideA, sideA + rise, near + rise, lerp(clay, granite, .33f))
+                        quad(near, sideB, sideB + rise, near + rise, lerp(clay, dark, .52f))
+                        quad(near + rise, sideA + rise, far + rise, sideB + rise, clay)
+                        if (grown > .7f) drawCircle(if (dusk > .5f) windows else recess,
+                            .55f * scale * perspective, near + dx + rise * .61f)
+                        continue
+                    }
                     if (kaaba && early > 0f) {
                         // Cast a single silhouette rather than overlapping translucent wall shadows.
                         val reach = cast * (1f - .15f * early)
@@ -568,7 +717,8 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         quad(sideB,near,near+cast,sideB+cast,shadow)
                     }
                     if (b.kind == 'C') {
-                        clockTower(base, angle, elevation, scale, grown * (.24f + .76f * clearance), darkness, towerMinute.value)
+                        val closeUp = progress((base.y - center.y) / (scale * 26f)) * finalApproach
+                        clockTower(base, angle, elevation, scale * (1f + .76f * closeUp), grown * (.24f + .76f * clearance), darkness, towerMinute.value)
                         continue
                     }
                     // Draw the two far spans first so the masonry hides their lower levels.
@@ -673,22 +823,29 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                                 drawLine(if (j == 7) lit else slate, start, start + edge, unit)
                             }
                         } else if (arcade) {
-                            path.reset()
-                            fun at(x:Float,y:Float) = near+edge*x+rise*y
-                            val a=at(.12f,0f);val c=at(.12f,.51f);val e=at(.88f,.51f);val f=at(.88f,0f)
-                            val peak=at(.5f,1.12f)
-                            path.moveTo(a.x,a.y);path.lineTo(c.x,c.y)
-                            path.quadraticTo(peak.x,peak.y,e.x,e.y)
-                            path.lineTo(f.x,f.y);path.close()
-                            drawPath(path,lerp(dark, recess, ottoman))
-                            drawPath(path, limestone.copy(alpha = ottoman), style = Stroke(.8f * unit))
-                            drawLine(sand, near + edge * .07f, near + edge * .07f + rise * .6f, 1.15f * unit)
-                            if (modern > 0f) {
-                                val ledge = near + rise * .46f
-                                drawLine(marble.copy(alpha = modern), ledge, ledge + edge, 2f * unit)
-                                drawLine(marble.copy(alpha = modern), near, near + rise, unit)
+                            // Split each Ottoman bay into two open galleries as the upper floor grows.
+                            val lower = 1f - .5f * modern
+                            for (tier in 0..1) {
+                                if (tier == 1 && modern == 0f) break
+                                val floor = if (tier == 0) near else near + rise * lower
+                                val height = rise * (if (tier == 0) lower else 1f - lower)
+                                val left = floor + edge * .12f
+                                val right = floor + edge * .88f
+                                val spring = height * .51f
+                                val peak = floor + edge * .5f + height * 1.12f
+                                path.rewind()
+                                path.moveTo(left.x, left.y)
+                                path.lineTo(left.x, left.y + spring.y)
+                                path.quadraticTo(peak.x, peak.y, right.x, right.y + spring.y)
+                                path.lineTo(right.x, right.y)
+                                path.close()
+                                drawPath(path, lerp(recess, Color(0xFFB06929), dusk * .78f))
+                                drawPath(path, limestone, style = Stroke(.63f * unit))
+                                val rail = floor + height * .9f
+                                drawLine(lit, rail, rail + edge, unit)
+                                if (dusk > 0f) drawCircle(windows.copy(alpha = dusk), unit,
+                                    floor + edge * .5f + height * .56f)
                             }
-                            drawLine(sand,near+rise*.88f,end+rise*.88f,unit)
                         } else if (minaret) {
                             val slit = near + edge * .41f + rise * .52f
                             quad(slit, slit + edge * .18f, slit + edge * .18f + rise * .16f, slit + rise * .16f, recess)
@@ -867,19 +1024,55 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     translate(-offset.x, -offset.y) { drawImage(image, dstSize = frame) }
                 }
             }
-            plane(0) { drawGround() }
+            // Low semicircular wall on the north side, hidden by the Kaaba on the reverse shot.
+            fun DrawScope.hijr() {
+                if (court <= 0f) return
+                path.rewind()
+                for (j in 0..28) {
+                    val a = .16f + j * (PI.toFloat() - .32f) / 28f
+                    val p = project(cos(a) * 5.8f, 8f + sin(a) * 4f)
+                    if (j == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                drawPath(path, granite, style = Stroke(scale * court * 1.5f))
+                translate(0f, -scale * court * forward) {
+                    drawPath(path, marble, style = Stroke(scale * court * 1.3f))
+                }
+            }
+            plane(0) {
+                drawGround()
+                if (co >= 0f) hijr()
+            }
             drawWalkers(inFront = false)
-            plane(1) { drawBuildings(0, split) }
+            plane(1) {
+                drawBuildings(0, split)
+                if (co < 0f) hijr()
+            }
             drawWalkers(inFront = true)
+            if (t in 2.8f..8.2f) {
+                val crossing = (t - 2.8f) / 5.4f
+                val visibility = progress(crossing * 6f) * progress((1f - crossing) * 6f)
+                for (i in 0..2) {
+                    val x = 20f - 48f * crossing + 4.8f * i
+                    val foot = center + Offset(x, up * (16f + sin(x * .19f))) * scale
+                    translate(foot.x, foot.y) {
+                        scale(scale, scale, Offset.Zero) {
+                            drawCamel(t * 5f - i * 1.7f, granite, visibility)
+                        }
+                    }
+                }
+            }
             // Construction dust starts at ground level and trails the bend of the wadi.
-            if (t in 1.25f..3.5f) {
-                val age = (t - 1.25f) / 2.25f
+            if (t in 1.25f..3.5f || t in 11.8f..13.6f) {
+                val age = if (t < 4f) (t - 1.25f) / 2.25f else (t - 11.8f) / 1.8f
+                val plume = Brush.radialGradient(listOf(sand, sand.copy(alpha = 0f)), Offset.Zero, scale * (4f + age * 3f))
+                val opacity = sin(age * PI.toFloat()).coerceAtLeast(0f) * .17f
                 for (i in 0 until 34) {
                     val a = 2.5f + 3.5f * age + sin(i * 4.3f) * .84f
                     val r = 10f + i % 6 + 8f * age
                     val p = project(cos(a)*r, sin(a)*r, age*(i % 7))
-                    drawCircle(sand.copy(alpha = sin(age * PI.toFloat()).coerceAtLeast(0f) * .083f),
-                        scale * (1f + (i % 4) + age), p)
+                    translate(p.x, p.y) {
+                        drawCircle(plume, scale * 7f, Offset.Zero, alpha = opacity)
+                    }
                 }
             }
             plane(2) { drawBuildings(split, buildings.size) }
@@ -982,4 +1175,30 @@ private fun DrawScope.clockTower(
     val top = base + vertical * 93f - Offset(0f, radius)
     drawArc(bronze, -42f, 264f, false, top - Offset(radius, radius),
         Size(2f * radius, 2f * radius), style = Stroke(radius * .42f))
+}
+
+private fun DrawScope.drawCamel(phase: Float, color: Color, opacity: Float) {
+    val hide = color.copy(alpha = opacity)
+    drawLine(color.copy(alpha = opacity * .38f), Offset(-.7f, 0f), Offset(2f, 1f), .66f, StrokeCap.Round)
+    for (leg in 0..3) {
+        val stride = sin(phase + leg * 1.57f)
+        val x = if (leg < 2) -.68f else .68f
+        val knee = Offset(x + stride * .17f, -.54f)
+        val hoof = Offset(x + stride * .42f, -.16f * max(0f, cos(phase + leg * 1.57f)))
+        drawLine(hide, Offset(x, -1.35f), knee, .18f)
+        drawLine(hide, knee, hoof, .13f)
+    }
+    val body = Path().apply {
+        moveTo(-1.86f, -2.1f)
+        cubicTo(-1.12f, -2.6f, -1.42f, -1.37f, -.74f, -1.62f)
+        cubicTo(-.25f, -1.65f, -.43f, -2.5f, .27f, -1.87f)
+        cubicTo(.61f, -1.53f, 1.03f, -1.88f, .88f, -1.12f)
+        quadraticTo(-.7f, -.75f, -1.12f, -1.38f)
+        lineTo(-1.48f, -1.96f)
+        lineTo(-1.86f, -1.96f)
+        close()
+    }
+    drawPath(body, hide)
+    drawLine(hide, Offset(.78f, -1.5f), Offset(1.12f, -.65f), .09f)
+    drawLine(Color(0xFFAB572B).copy(alpha = opacity), Offset(-.4f, -1.62f), Offset(.43f, -1.62f), .43f)
 }

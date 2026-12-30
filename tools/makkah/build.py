@@ -33,7 +33,7 @@ def add(kind,x,y,w,d,h,start,shade):
     ob.data.materials.append(material('Kaaba',(.03,.025,.024)) if kind=='K' else
         material('Limestone'+str(shade),(.52+.058*shade,.32+.054*shade,.17+.045*shade)))
     animate(ob,start)
-    if kind in ('A','T'):
+    if kind in ('A','T','G'):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=10,ring_count=6,radius=w*.42,location=(x,y,0))
         cap=bpy.context.object
         for v in cap.data.vertices: v.co.z+=h
@@ -64,15 +64,37 @@ for i in range(24):
     house.scale.z=.001
     house.keyframe_insert('scale', index=2, frame=302)
 # Main tower with stepped wings and perimeter blocks beyond the sanctuary.
-add('C',42,-51,13,13,43,27,0)
+add('C',66,-80,18,18,93,26.45,0)
 for side in (-1,1):
     for step in (1,2):
-        add('W',44,-51+side*step*11,10,10,34-step*6,25+step*.55,0)
+        add('W',66+side*step*11,-80+side*step*9,13,13,59-step*9,25+step*.55,0)
 for i in range(84):
     angle=i*2.4
     radius=106+rng.uniform(0,60)
     add('W',radius*math.cos(angle),radius*math.sin(angle),rng.uniform(7,14),
         rng.uniform(8,16),rng.uniform(12,38),rng.uniform(23,32),0)
+# Buildings beyond the old core follow lanes radiating from the sanctuary.
+# Export the same coordinates to the interactive renderer.
+for ring, count in enumerate((61, 73, 83, 97)):
+    for j in range(count):
+        a=math.tau*(j+rng.uniform(-.18,.18))/count
+        if abs(math.sin(a*2)) < .075: continue
+        r=111+ring*13+rng.uniform(-1.4,1.4)
+        x,y=r*math.cos(a),r*math.sin(a)
+        if math.hypot(x-66,y+80)<30: continue
+        add('D',x,y,rng.uniform(7,10),rng.uniform(7,10),rng.uniform(5,14),
+            7.2+ring*.91+rng.random()*2, rng.randrange(5))
+
+# The second enclosure grows outside the Ottoman portico.
+for k in range(4):
+    for j in range(16):
+        x,y=-48+6*j,48
+        for _ in range(k): x,y=-y,x
+        add('G',x,y,6,6,8,16.55+j*.035,3)
+    for side in (-1,1):
+        x,y=side*29,64
+        for _ in range(k): x,y=-y,x
+        add('T',x,y,3.4,3.4,31,23.3+k*.22,4)
 (out/'makkah.city').write_text('\n'.join(rows))
 bpy.ops.object.light_add(type='SUN',rotation=(.5,-.6,-.3))
 bpy.context.object.data.energy=3
@@ -85,8 +107,9 @@ scene.frame_end=973
 shots=[(0,.035,.41,1.18),(2,.07,.43,2.2),(5,.104,.46,6.1),
        (10,.126,.50,5.15),(11.5,.129,.51,5.05),(14,.137,.62,2.95),
        (16,.144,.64,2.92),(19.5,.17,.555,3.42),(22,.176,.564,3.32),
-       (24,.185,.67,2.47),(29,.19,.52,2.58),(31,.225,.49,2.46),
-       (34.5,.41,.79,1.64),(37,.55,.78,1.62),(40.5,.636,.66,1.91)]
+       (24,.196,.67,2.32),(26,.257,.59,2.12),(28.5,.389,.46,2.02),
+       (30,.393,.46,2.05),(31.8,.483,.52,1.96),
+       (34.5,.60,.77,1.43),(37,.665,.74,1.36),(40.5,.724,.60,1.68)]
 for seconds,turn,tilt,scale in shots:
     frame=round(seconds*24)+1
     a=math.tau*turn

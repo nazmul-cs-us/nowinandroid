@@ -19,6 +19,7 @@ import com.starception.submission.prayer.model.Location
 import com.starception.submission.prayer.model.PrayerTimeOffsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,6 +103,7 @@ class PrayerLakeInteractionTest {
     @Test fun historyChangesInPlaceAndKeepsPrayerActionAvailable() {
         lateinit var root: android.view.View
         lateinit var camera: HaramPanorama
+        val hour = mutableStateOf(11)
         var opened = -1
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
@@ -109,7 +111,7 @@ class PrayerLakeInteractionTest {
             }
             MaterialTheme {
                 root = LocalView.current
-                val sky = valleySky(11 * 3600)
+                val sky = valleySky(hour.value * 3600)
                 // Install the preview resource context before the camera starts reading bundled assets.
                 val ready = remember { mutableStateOf(false) }
                 androidx.compose.runtime.LaunchedEffect(Unit) { ready.value = true }
@@ -149,6 +151,27 @@ class PrayerLakeInteractionTest {
                     camera.pan(-camera.turns)
                     camera.lift(-1f)
                 }
+            }
+            if (year == "Now") {
+                // Sample the city below the horizon, excluding the header and controls.
+                fun cityLight(frame: Bitmap): Double {
+                    var total = 0L
+                    var count = 0
+                    for (y in 180 until 310 step 3) {
+                        for (x in 0 until frame.width step 3) {
+                            total += android.graphics.Color.green(frame.getPixel(x, y))
+                            count++
+                        }
+                    }
+                    return total.toDouble() / count
+                }
+                compose.runOnIdle { hour.value = 23 }
+                val night = compose.runOnIdle { root.drawToBitmap() }
+                assertTrue("The paused modern city should follow daylight", cityLight(image) > cityLight(night) + 35)
+                File(folder, "modern-night.png").outputStream().use {
+                    night.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                compose.runOnIdle { hour.value = 11 }
             }
             previous = image
         }
