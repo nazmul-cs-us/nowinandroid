@@ -2189,7 +2189,8 @@ public class ActivityDetectionService implements SensorEventListener, LocationLi
             if (isPrayerActive) {
                 isPrayerActive = false;
                 disablePrayerDnd();
-                writeSalahLogEvent("PRAYER ENDED. Observed rak'ahs: " + validation.getRakahCount());
+                writeSalahLogEvent("PRAYER ENDED. Observed rak'ahs: " + validation.getRakahCount() +
+                        "; " + validation.getMessage());
                 if (salahPostureCallback != null && currentSalahPosture != null) {
                     salahPostureCallback.onPostureChanged(currentSalahPosture, 0f,
                             SalahSequenceValidator.PrayerState.COMPLETED, validation.getRakahCount());

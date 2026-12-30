@@ -118,9 +118,23 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
             else -> false
         }
         if (evidence) lastAcceptedEvidence = now
-        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000L &&
+        // After two cycles, a quiet sitting is ambiguous: it may be the final
+        // sitting of a two-rak'ah prayer or the first tashahhud before a third or
+        // fourth cycle. The shorter timeout can end longer prayers at cycle two.
+        val observedRakahs = when {
+            motionOwnsSession -> motion.completedRakahs
+            modelOwnsSession -> model?.rakahCount ?: modelValidator.completedRakahs
+            else -> completedRakahs
+        }
+        val noEvidenceTimeoutMs = if (observedRakahs >= 2) {
+            CONTINUATION_SITTING_TIMEOUT_MS
+        } else {
+            NO_STABLE_EVIDENCE_TIMEOUT_MS
+        }
+        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L &&
+            now - lastAcceptedEvidence > noEvidenceTimeoutMs &&
             !(motionOwnsSession && floorIsSettling(now, lastAcceptedEvidence))) {
-            return interrupt("No stable prayer evidence for 10 seconds")
+            return interrupt("No stable prayer evidence for ${noEvidenceTimeoutMs / 1000} seconds")
         }
 
         if (motionOwnsSession) {
@@ -169,4 +183,9 @@ class AutomaticSalahRecognition @JvmOverloads constructor(
             pose != null, pose ?: lastMotionPosture, state, motion.completedRakahs,
             if (state == SalahSequenceValidator.PrayerState.CONFIRMED) "Complete ordered relative-motion cycle observed"
             else "Waiting for an ordered prayer pattern"))
+
+    private companion object {
+        const val NO_STABLE_EVIDENCE_TIMEOUT_MS = 10_000L
+        const val CONTINUATION_SITTING_TIMEOUT_MS = 60_000L
+    }
 }

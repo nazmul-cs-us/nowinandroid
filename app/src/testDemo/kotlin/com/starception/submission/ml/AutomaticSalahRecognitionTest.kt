@@ -204,6 +204,39 @@ class AutomaticSalahRecognitionTest {
         assertEquals(0, session.detector.completedRakahs)
     }
 
+    @Test fun aQuietFirstTashahhudAfterTwoCyclesCanContinueIntoTheThirdCycle() {
+        val session = Session()
+        repeat(2) { session.cycle() }
+        assertEquals(2, session.detector.completedRakahs)
+
+        // More than the ordinary 10-second evidence timeout, as when the first
+        // sitting is prolonged before rising for rak'ah three.
+        repeat(12) { session.hold(0f, 0f, 9.8f, spin = 1f) }
+        assertFalse(session.results.any {
+            it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED
+        })
+        assertEquals(2, session.detector.completedRakahs)
+
+        session.cycle()
+        assertEquals(3, session.detector.completedRakahs)
+        assertFalse(session.results.any {
+            it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED
+        })
+    }
+
+    @Test fun aTwoCycleSessionStillCompletesAfterTheContinuationGracePeriod() {
+        val session = Session()
+        repeat(2) { session.cycle() }
+        repeat(42) { session.hold(0f, 0f, 9.8f, spin = 1f) }
+
+        val completion = session.results.lastOrNull {
+            it.validation.prayerState == SalahSequenceValidator.PrayerState.COMPLETED
+        }
+        assertNotNull(completion)
+        assertEquals(2, completion?.validation?.rakahCount)
+        assertEquals(0, session.detector.completedRakahs)
+    }
+
     @Test fun diagnosticsAreReadOnlyAndDoNotTurnMissingPredictionsIntoNegativeOrPrayerLabels() {
         val detector = AutomaticSalahRecognition(true)
         repeat(200) { index ->
