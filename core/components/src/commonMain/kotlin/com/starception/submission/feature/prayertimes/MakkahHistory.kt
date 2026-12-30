@@ -43,6 +43,7 @@ internal data class CityShot(val turn: Float, val elevation: Float, val scale: F
 
 internal class CityTimeline {
     var valley: ImageBitmap? = null
+    var banks: ImageBitmap? = null
     var track: List<CityShot> = emptyList()
 
     // Interpolate Blender's 24 fps track at the display refresh rate.
@@ -101,10 +102,13 @@ fun rememberMakkahPanorama(): HaramPanorama {
                     Landmark(fields[0].single(), fields[1].toFloat(), fields[2].toFloat(), fields[3].toFloat(),
                         fields[4].toFloat(), fields[5].toFloat(), fields[6].toFloat(), fields[7].toInt())
                 }.toList()
-                Triple(layout, track, valley)
+                val banks = Res.readBytes("files/makkah-banks.png").decodeToImageBitmap()
+                require(banks.width == valley.width && banks.height == valley.height)
+                Triple(layout, track, valley to banks)
             }
             camera.timeline.track = scene.second
-            camera.timeline.valley = scene.third
+            camera.timeline.valley = scene.third.first
+            camera.timeline.banks = scene.third.second
             camera.timeline.buildings = scene.first
         } catch (e: CancellationException) {
             throw e

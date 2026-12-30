@@ -182,7 +182,12 @@ fun PrayerValley(
                 }.then(camera)) scene@{
                     if (page == 3 && panorama != null && panorama.showingCity) {
                         val minute = towerMinutes.collectAsStateWithLifecycle(remember { localTowerMinute(Clock.System.now()) })
-                        Box(Modifier.matchParentSize().graphicsLayer().makkahCity(panorama, skyState, coverHeightPx, orbit, minute))
+                        // Sky position changes every second. Only the light level affects city colors.
+                        val daylight = (skyState.daylight * 255).roundToInt() / 255f
+                        val city = remember(panorama, daylight, coverHeightPx, minute) {
+                            Modifier.makkahCity(panorama, daylight, coverHeightPx, minute)
+                        }
+                        Box(Modifier.matchParentSize().graphicsLayer().then(city))
                         return@scene
                     }
                     // At rest draw only the marble floor. The panoramic gallery is

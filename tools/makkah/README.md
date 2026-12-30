@@ -10,12 +10,12 @@ From the repository root with Blender 4.3 and a writable output directory, run
 out="$(mktemp -d)"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/valley.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/build.py -- "$out"
-cp "$out/makkah-valley.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
+cp "$out/makkah-valley.png" "$out/makkah-banks.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
 ```
 
-The output directory also contains two editable Blender projects. Valley.blend holds the textured terrain, scattered rock, and sunlight. Makkah-City.blend holds the layout and camera rig. The app uses the transparent terrain render, building footprints and construction times, and the 973 camera samples exported from the 24 fps rig.
+The output directory also contains two editable Blender projects. Valley.blend holds the mountain mesh, dry wadi, loose rock, and sunlight. The two 1440 × 1280 Cycles renders share a single camera. Keep the floor and distant peaks in `makkah-valley.png` and the foreground ridges in `makkah-banks.png`. The banks are split at the image midpoint. Keep the channel clear at that seam. The valley floor acts as a holdout for the second pass. Both passes leave the sky transparent. In valley.py, channel() sets the winding gravel bed, spurs sets the major peaks, and the camera depth controls the dust haze. Keep the central terrace open for the animated construction. Makkah-City.blend holds the layout and camera rig. The app uses the transparent terrain render, building footprints and construction times, and the 973 camera samples exported from the 24 fps rig.
 
-The shared Compose renderer in MakkahCity.kt projects each structure on the device. It supplies the stonework, scaffolding, crowds, arcades, clock, and animated lighting. The Blender layout alone previews the volumes and camera path. The baked mountain backdrop has limited parallax during rotation.
+The shared Compose renderer in MakkahCity.kt projects each structure on the device. It supplies the stonework, scaffolding, crowds, arcades, clock, and animated lighting. The Blender layout alone previews the volumes and camera path. The foreground banks move apart during the approach. Once they leave the frame, the town grows from the exposed floor. The two baked layers provide limited parallax during rotation. Check the empty valley, the first dust plume at 1.5 seconds, the cleared terrace at 5.5 seconds, house foundations at 6–9 seconds, and the sanctuary expansion at 12–14 seconds.
 
 ## Timing
 
@@ -23,4 +23,4 @@ The scene runs for 40.5 seconds. Tap the displayed year to reveal the chapter co
 
 ## Check changes
 
-Run PrayerLakeTest for playback, interpolation, and camera limits. Run PrayerLakeInteractionTest for Android chapter screenshots, rotation, and opening the compass. The screenshots are written to app/build/outputs/lake.
+Run PrayerLakeTest for playback, interpolation, and camera limits. Run PrayerLakeInteractionTest for Android chapter screenshots, rotation, and opening Prayer Now and the compass. The screenshots are written to app/build/outputs/lake.
