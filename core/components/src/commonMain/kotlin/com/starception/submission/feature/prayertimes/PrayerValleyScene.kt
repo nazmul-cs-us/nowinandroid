@@ -185,7 +185,7 @@ fun PrayerValley(
                         // Sky position changes every second. Only the light level affects city colors.
                         val daylight = (skyState.daylight * 255).roundToInt() / 255f
                         val city = remember(panorama, daylight, coverHeightPx, minute) {
-                            Modifier.makkahCity(panorama, daylight, coverHeightPx, minute)
+                            Modifier.makkahCity(panorama, daylight, coverHeightPx, minute, sky)
                         }
                         Box(Modifier.matchParentSize().graphicsLayer().then(city))
                         return@scene

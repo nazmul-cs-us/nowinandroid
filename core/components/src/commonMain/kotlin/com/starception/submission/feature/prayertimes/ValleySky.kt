@@ -21,6 +21,7 @@ data class ValleySky(
     val daylight: Float,
     val warmth: Float,
     val season: ValleySeason = ValleySeason.Winter,
+    val prayerActivity: Float = 0f,
 ) {
     // Keep the disc between the rotating header and the engraved text.
     // A stylized daily arc. Daylight and overnight each cover one pass.
@@ -68,3 +69,20 @@ fun valleySky(
 /** Preview the opposite lighting without moving the disc or changing prayer times. */
 fun ValleySky.withSkyPreview(enabled: Boolean): ValleySky =
     if (!enabled) this else copy(night = !night, daylight = if (night) 1f else 0f, warmth = 0f)
+
+// A visual cue for the local prayer schedule. Sunrise and sky preview do not trigger arrivals.
+fun ValleySky.withPrayerActivity(
+    now: Int, fajr: Int?, dhuhr: Int?, asr: Int?, maghrib: Int?, isha: Int?,
+): ValleySky {
+    fun activity(start: Int?): Float {
+        if (start == null) return 0f
+        val elapsed = (now - start + 43200).mod(86400) - 43200
+        return when (elapsed) {
+            in -300..0 -> (elapsed + 300) / 300f
+            in 1..900 -> (900 - elapsed) / 900f
+            else -> 0f
+        }
+    }
+    return copy(prayerActivity = maxOf(activity(fajr), activity(dhuhr), activity(asr),
+        activity(maghrib), activity(isha)))
+}

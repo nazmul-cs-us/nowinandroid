@@ -14,10 +14,19 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-internal fun prayerValleySky(time: LocalTime, times: DayPrayerTimes?) = valleySky(
+internal fun prayerValleySky(
+    time: LocalTime, times: DayPrayerTimes?, offsets: PrayerTimeOffsets = PrayerTimeOffsets(),
+) = valleySky(
     time.toSecondOfDay(), times?.sunrise?.toSecondOfDay(), times?.dhuhr?.toSecondOfDay(),
     times?.asr?.toSecondOfDay(), times?.maghrib?.toSecondOfDay(),
     season = valleySeason(times?.date?.monthValue ?: LocalDateTime.now().monthValue, times?.location?.latitude ?: 0.0),
+).withPrayerActivity(
+    time.toSecondOfDay(),
+    times?.fajr?.plusMinutes(offsets.fajr.toLong())?.toSecondOfDay(),
+    times?.dhuhr?.plusMinutes(offsets.dhuhr.toLong())?.toSecondOfDay(),
+    times?.asr?.plusMinutes(offsets.asr.toLong())?.toSecondOfDay(),
+    times?.maghrib?.plusMinutes(offsets.maghrib.toLong())?.toSecondOfDay(),
+    times?.isha?.plusMinutes(offsets.isha.toLong())?.toSecondOfDay(),
 )
 
 @Composable

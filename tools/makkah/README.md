@@ -30,4 +30,4 @@ The final orbit changes the camera framing independently of the light. The city 
 
 The outer settlement (D) uses simplified roofs and facades. The second arcade (G) grows around the first (A). The modern expansion clears nearby homes and moves both galleries outward. Edit building positions and the camera in build.py, then regenerate both data files together.
 
-Pinch up to 6× in the loaded city. The fallback panorama stays at 3×. Ground markings are projected in world coordinates, so tracks, flagstones and slab joints rotate with the architecture. Pilgrim positions use a separate clock so pausing or accelerating the history does not accelerate the crowd. Run MakkahMotionTest for walking speed, circuit count, zoom anchoring and clock orientation.
+Pinch up to 10× in the loaded city. The fallback panorama stays at 3×. Ground markings are projected in world coordinates, so tracks, flagstones and slab joints rotate with the architecture. Pilgrim positions use a separate clock so pausing or accelerating the history does not accelerate the crowd. Run MakkahMotionTest for walking speed, circuit count, zoom anchoring and clock orientation.

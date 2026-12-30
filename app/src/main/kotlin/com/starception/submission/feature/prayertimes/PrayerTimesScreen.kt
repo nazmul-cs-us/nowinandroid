@@ -3430,7 +3430,7 @@ fun PrayerTimesScreen(
                         attempted += candidate.sourceId
                     }
                 }
-                val automaticSky = prayerValleySky(currentTime, prayerTimes)
+                val automaticSky = prayerValleySky(currentTime, prayerTimes, storedOffsets)
                 var previewSky by rememberSaveable(automaticSky.night) { mutableStateOf(false) }
                 val valleySky = automaticSky.withSkyPreview(previewSky)
                 val prayerArtworkNight = valleySky.night

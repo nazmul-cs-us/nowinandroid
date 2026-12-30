@@ -92,9 +92,58 @@ private val coping = List(4) { side ->
     }
 }
 
+private data class Tent(
+    val x: Float, val y: Float, val width: Float, val bearing: Float,
+    val depth: Float, val height: Float, val spans: Int,
+) {
+    val door = Offset(x + sin(bearing) * depth, y - cos(bearing) * depth)
+}
+
+// Camp coordinates follow the valley backdrop, with a clear central walking area.
+private val camp = listOf(
+    Tent(-18.6f, 44f, 3.1f, -.24f, 2.6f, 2.2f, 1),
+    Tent(23.8f, 42f, 5.6f, .26f, 3.1f, 2.9f, 3),
+    Tent(-5.3f, 39f, 2.7f, .18f, 2.2f, 1.95f, 1),
+    Tent(12.4f, 33f, 4.35f, -.36f, 2.9f, 2.55f, 2),
+    Tent(-27f, 32f, 3.65f, .12f, 2.1f, 2.28f, 2),
+    Tent(-15.1f, 25f, 5.6f, .41f, 3.3f, 3.1f, 3),
+    Tent(23.5f, 23f, 3.1f, -.22f, 2.7f, 2.4f, 1),
+    Tent(-29f, 7f, 4.25f, -.49f, 2.3f, 2.45f, 2),
+    Tent(30f, -3f, 5.2f, .45f, 3.2f, 2.75f, 3),
+    Tent(-27f, -13f, 2.8f, .1f, 2f, 2.2f, 1),
+    Tent(22f, -29f, 3.8f, -.52f, 2.45f, 2.4f, 2),
+    Tent(-17f, -32f, 5.45f, .18f, 3.1f, 2.8f, 2),
+    Tent(4f, -36f, 3.1f, -.3f, 2.3f, 2.15f, 1),
+)
+
+// The four radial streets are clear in the Blender layout. Pick homes along
+// those streets, on the outside of the expanded modern enclosure.
+private fun homesAlongStreets(layout: List<Landmark>, extent: Float): List<Offset> =
+    (0..3).map { gate ->
+        val home = layout.filter { b ->
+            b.kind == 'H' && when (gate) {
+                0 -> b.x >= extent && abs(b.y) < 12f
+                1 -> b.y >= extent && abs(b.x) < 12f
+                2 -> -b.x >= extent && abs(b.y) < 12f
+                else -> -b.y >= extent && abs(b.x) < 12f
+            }
+        }.minByOrNull { abs(it.x) + abs(it.y) }
+        if (home == null) {
+            val angle = gate * PI.toFloat() / 2f
+            Offset(cos(angle), sin(angle)) * extent
+        } else if (gate % 2 == 0) {
+            Offset(home.x, home.y - sign(home.y) * home.depth * .5f)
+        } else {
+            Offset(home.x - sign(home.x) * home.width * .5f, home.y)
+        }
+    }
+
 // Each visitor joins from an arcade, makes seven counterclockwise circuits,
 // then leaves through the next arcade. Keep the timing independent of era changes.
-internal fun pilgrimPosition(i: Int, seconds: Float, modern: Float, ottoman: Float): Offset {
+internal fun pilgrimPosition(
+    i: Int, seconds: Float, modern: Float, ottoman: Float, home: Offset = Offset.Unspecified,
+    tentDistance: Float = 0f, campWeight: Float = 0f,
+): Offset {
     val tau = 2f * PI.toFloat()
     // Independent, stable paths. Changing the courtyard must never reset a visitor's phase.
     val lane = (i * 317 % 653) / 653f
@@ -104,8 +153,30 @@ internal fun pilgrimPosition(i: Int, seconds: Float, modern: Float, ottoman: Flo
     val approach = (37f - 11f * lane) / pace
     val lap = tau * (13.6f + 17f * lane) / pace
     val duration = 2f * approach + 7f * lap
-    val cycle = duration + 18f
-    val age = (seconds + cycle * ((i * 613 + 17) % 997 / 997f)) % cycle
+    val street = if (home.isSpecified) 36f else 0f
+    val cycle = duration + 18f + street
+    // Stagger departures so some residents are already approaching when Home opens.
+    val age = if (home.isSpecified) {
+        val stagger = when (i % 5) {
+            0 -> (i * 17 % 41) - 10f
+            1 -> (i * 19 % 43) + 24f
+            else -> street + approach + lap * ((i * 37 % 97) / 97f) * 6f
+        }
+        (seconds + stagger).mod(cycle) - street
+    } else (seconds + cycle * ((i * 613 + 17) % 997 / 997f)) % cycle
+    val cityRadius = 36f * (1f + modern * .19f)
+    val entranceRadius = cityRadius + (min(25f, tentDistance) - cityRadius) * campWeight
+    if (age < 0f) {
+        val direction = Offset(cos(gate), sin(gate))
+        val entrance = direction * cityRadius
+        val fraction = 1f + age / street
+        val bend = entrance * .67f + home * .33f
+        val road = if (i % 2 == 0) Offset(bend.x, 0f) else Offset(0f, bend.y)
+        val streetPoint = if (fraction < .35f) home + (road - home) * (fraction / .35f)
+            else road + (entrance - road) * ((fraction - .35f) / .65f)
+        val campPoint = direction * (tentDistance + (min(25f, tentDistance) - tentDistance) * fraction)
+        return streetPoint + (campPoint - streetPoint) * campWeight
+    }
     if (age >= duration) return Offset.Unspecified
 
     val entry = (age / approach).coerceAtMost(1f)
@@ -119,7 +190,7 @@ internal fun pilgrimPosition(i: Int, seconds: Float, modern: Float, ottoman: Flo
     val spread = 12f + modern * 7f - (if (i % 5 == 0) 0f else 7f) * ottoman
     val drift = .48f * sin(orbit * 1.4f + phase) + .25f * sin(orbit * 3.7f - phase)
     val radius = (13.4f + lane * spread + drift).coerceAtLeast(13f)
-    val distance = radius + (36f * (1f + modern * .19f) - radius) * progress(1f - min(entry, exit))
+    val distance = radius + (entranceRadius - radius) * progress(1f - min(entry, exit))
     return Offset(cos(angle), sin(angle)) * distance
 }
 
@@ -132,13 +203,15 @@ private data class CityView(val time: Float, val angle: Float, val elevation: Fl
 
 // Orthographic projection of the Blender layout. Each building grows from its footprint.
 // Back-to-front order allows the arcades to occlude people and the nearer streets to hide the far ones.
-internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: Int, towerMinute: State<Int>) =
+internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: Int, towerMinute: State<Int>, sky: State<ValleySky>) =
     drawWithCache {
         val h = if (heightPx > 0) heightPx.toFloat() else size.height
         val w = size.width
         val unit = min(w / 390f, h / 500f)
         val timeline = camera.timeline
-        val feet = LongArray(650)
+        val feet = LongArray(641 + 192)
+        val oldHomes = homesAlongStreets(timeline.buildings, 57f)
+        val newHomes = homesAlongStreets(timeline.buildings, 78f)
         fun tone(n: Long, d: Long) = lerp(Color(n), Color(d), day)
         val earth = tone(0xFF364053, 0xFFD7B082)
         val sand = tone(0xFF656075, 0xFFF1D4A6)
@@ -248,7 +321,10 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 val retreat = progress((t - .9f) / 5.2f)
                 val width = max(w, h * valley.width / valley.height) * (1.02f + .19f * approach)
                 val left = (w - width) * .5f - min(w * .05f, (width - w) * .45f) * si
-                val lift = liftAtTown
+                // Leave sand behind the farthest tent even when the camera tilts up.
+                val farCamp = center.y - (camp.first().y + 6f) * scale * up
+                val campLift = (.56f - farCamp / h).coerceIn(0f, .46f)
+                val lift = liftAtTown + max(0f, campLift - liftAtTown) * early
                 val horizon = h * (.55f - lift)
                 val seam = (valley.height * .55f).roundToInt()
                 val skyDust = day * (.62f - .38f * town)
@@ -488,43 +564,102 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     }
                 }
                 if (early > 0f) {
-                    // Low woven shelters with slack between poles, pegged ropes and a dark opening.
-                    fun tent(x: Float, y: Float, width: Float, turn: Float) {
-                        val u = cos(turn)
-                        val v = sin(turn)
-                        fun at(a: Float, b: Float, z: Float) =
-                            project(x + u*a - v*b, y + v*a + u*b, z * early)
-                        val shade = recess.copy(alpha = .52f * early)
-                        val wool = granite.copy(alpha = early)
-                        val edge = limestone.copy(alpha = early)
-                        quad(at(-width,-2f,0f), at(width,-2f,0f), at(width+3f,1f,0f), at(-width,2f,0f), shade)
-                        quad(at(-width,0f,0f), at(width,0f,0f), at(width,0f,2f), at(-width,0f,2f), shade)
-                        for (i in 0..3) {
-                            val a = width * (i * .5f - 1f)
-                            val b = a + width * .5f
-                            val h1 = if (i % 2 == 0) 2.4f else 2.02f
-                            val h2 = 4.42f - h1
-                            for (side in 1 downTo -1 step 2) {
-                                val flap = side * 2.5f
-                                quad(at(a,0f,h1), at(b,0f,h2), at(b,flap,h2-1.28f), at(a,flap,h1-1.28f),
-                                    if (side == 1 || i % 2 == 0) wool else dark.copy(alpha = early))
-                                drawLine(edge, at(a,0f,h1), at(a,flap,h1-1.28f), .08f * scale)
+                    fun shelter(tent: Tent) {
+                        val width = tent.width
+                        val direction = tent.bearing - angle
+                        val u = cos(direction)
+                        val v = sin(direction)
+                        val centerX = tent.x * co + tent.y * si
+                        val centerY = tent.y * co - tent.x * si
+                        val depth = tent.depth
+                        fun at(x: Float, y: Float, z: Float): Offset {
+                            val a = x * width
+                            val b = y * depth
+                            return project(centerX + u * a - v * b, centerY + v * a + u * b, z * early)
+                        }
+                        val rope = granite.copy(alpha = early * .85f)
+                        val inside = recess.copy(alpha = early)
+                        val wool = lerp(granite, recess, .51f)
+                        val light = lerp(granite, limestone, .32f)
+                        val shade = recess.copy(alpha = early * .56f)
+                        // Fabric hangs between supports. The front edge is held high
+                        // for an open entrance, while the rear cloth falls almost to the sand.
+                        fun roof(x: Float, y: Float): Offset {
+                            val span = ((x + 1f) * .5f * tent.spans) % 1f
+                            val slack = 4f * span * (1f - span)
+                            val ridge = 2.71f - .17f * abs(x) - .42f * slack + x * tent.bearing * .36f
+                            val drop = if (y < 0f) .74f else 1.95f
+                            val z = ridge - drop * abs(y) - .21f * abs(y) * (1f - abs(y))
+                            return at(x, y * (1f - .08f * slack), z * tent.height / 2.71f)
+                        }
+                        val left = at(-1f, -1f, 0f)
+                        val cast = Offset(scale * 1.46f, scale * .68f)
+                        path.rewind()
+                        path.segment(left, left + cast * .72f)
+                        for (i in -7..8) {
+                            val x = i / 8f
+                            val p = at(x, -1f, 0f) + cast * (.84f + .12f * cos(x * 6f))
+                            path.lineTo(p.x, p.y)
+                        }
+                        val tip = at(1f, 0f, 0f) + cast * 1.25f
+                        path.lineTo(tip.x, tip.y)
+                        val rearRight = at(1f, 1f, 0f)
+                        val rearLeft = at(-1f, 1f, 0f)
+                        path.lineTo(rearRight.x, rearRight.y)
+                        path.lineTo(rearLeft.x, rearLeft.y)
+                        path.close()
+                        drawPath(path, shade)
+                        // The back curtain follows the ridge so it cannot poke through a low span.
+                        for (i in -8 until 8) {
+                            val a = i / 8f
+                            val b = (i + 1) / 8f
+                            quad(at(a, .14f, 0f), at(b, .14f, 0f), roof(b, 0f), roof(a, 0f), inside)
+                        }
+                        for (side in listOf(-1f, 1f)) {
+                            val bottom = at(side, 0f, 0f)
+                            quad(bottom, at(side, 1f, 0f), roof(side, 1f), roof(side, 0f), inside)
+                            quad(bottom, at(side, -.84f, 0f), roof(side, -1f), roof(side, 0f),
+                                wool.copy(alpha = early))
+                            val peg = at(side * 1.34f, -.31f, 0f)
+                            drawLine(rope, roof(side, 0f), peg, scale * .048f)
+                            drawLine(rope, peg, peg - Offset(0f, .21f * scale), scale * .1f)
+                        }
+                        // Shade broad bands across the roof, following the drape of the cloth.
+                        for (row in 8 downTo -7) {
+                            val y = row * .125f
+                            val color = lerp(wool, light, if (row > 0) .18f else .93f + .103f * row)
+                            path.rewind()
+                            val start = roof(-1f, y)
+                            path.moveTo(start.x, start.y)
+                            for (i in -7..8) {
+                                val point = roof(i / 8f, y)
+                                path.lineTo(point.x, point.y)
                             }
+                            for (i in 8 downTo -8) {
+                                val point = roof(i / 8f, y - .125f)
+                                path.lineTo(point.x, point.y)
+                            }
+                            path.close()
+                            drawPath(path, color.copy(alpha = early))
+                            drawPath(path, color.copy(alpha = early), style = Stroke(scale * .065f))
                         }
-                        for (side in -1..1 step 2) {
-                            val a = width * side
-                            drawLine(wool, at(a,0f,0f), at(a,0f,2.65f), scale * .13f)
-                            drawLine(wool, at(a,0f,2.4f), at(a*1.55f,-2.7f,0f), scale * .06f)
-                            drawLine(wool, at(a,-2.5f,1.12f), at(a*.9f,-3.3f,0f), scale * .06f)
+                        for (i in -8 until 8) {
+                            val a = roof(i / 8f, -1f)
+                            val b = roof((i + 1) / 8f, -1f)
+                            val hem = Offset(0f, .2f * scale * early)
+                            quad(a, b, b + hem, a + hem, wool.copy(alpha = early))
+                        }
+                        for (pole in 0..tent.spans) {
+                            val x = 2f * pole / tent.spans - 1f
+                            val top = roof(x, -1f)
+                            drawLine(inside, at(x, -1f, 0f), top, scale * .12f)
+                            if (pole != 0 && pole != tent.spans) continue
+                            val peg = at(x * 1.22f, -1.53f, 0f)
+                            drawLine(rope, top, peg, scale * .05f)
+                            drawLine(rope, peg, peg - Offset(0f, .22f * scale), scale * .1f)
                         }
                     }
-                    // The distant camp belongs to the baked riverbank. Keep it behind the
-                    // sanctuary and on the sand even when the user orbits the stone walls.
-                    fun shelter(across: Float, along: Float, width: Float, bearing: Float) {
-                        tent(across*co + along*si, along*co - across*si, width, bearing - angle)
-                    }
-                    shelter(-12.8f, 24f, 3.1f, .22f)
-                    shelter(9.5f, 31f, 3.7f, -.26f)
+                    for (tent in camp) shelter(tent)
                 }
                 val cranes = progress(t - 23f) * (1f - progress((t - 29f) / 2f))
                 if (cranes > 0f) {
@@ -547,12 +682,37 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     }
                 }
             }
-            val people = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
+            val regular = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
                 - modern * 90 + progress((t - 26f) / 3.2f) * 550).toInt()
             val walking = timeline.walkingSeconds
-            for (i in 0 until people) {
+            val extra = (sky.value.prayerActivity * progress((t - 2f) / 2f) *
+                (28f + 44f * town + 40f * court + 80f * modern)).toInt()
+            val people = regular + extra
+            for (i in 0 until regular) {
                 val point = pilgrimPosition(i, walking, modern, ottoman)
                 feet[i] = if (point.isSpecified) project(point.x, point.y).packedValue else Offset.Unspecified.packedValue
+            }
+            for (j in 0 until extra) {
+                val door = camp[j % camp.size].door
+                val index = 1000 + j
+                val gate = index % 4
+                val house = oldHomes[gate] + (newHomes[gate] - oldHomes[gate]) * modern
+                val campWeight = 1f - progress((t - 6.25f) / 1.75f)
+                val point = pilgrimPosition(index, walking, modern, ottoman, house, door.getDistance(), campWeight)
+                if (!point.isSpecified) {
+                    feet[regular + j] = Offset.Unspecified.packedValue
+                    continue
+                }
+                // Align each approach to its tent entrance before the streets appear.
+                val turn = (atan2(door.y, door.x) - angle - gate * PI.toFloat() * .5f) * campWeight
+                val x = point.x * cos(turn) - point.y * sin(turn)
+                val y = point.x * sin(turn) + point.y * cos(turn)
+                val depth = (x * si + y * co) * up * scale
+                val limit = (center.y - h * (.60f - liftAtTown)).coerceAtLeast(1f)
+                val d = max(0f, depth) / limit
+                val outside = progress((point.getDistance() - 36f - 7f * modern) / 16f) * (1f - campWeight)
+                val perspective = 1f + outside * (1f / sqrt(1f + d * d) - 1f)
+                feet[regular + j] = project(x * perspective, y * perspective).packedValue
             }
             val zoom = camera.zoom
             val offset = Offset(camera.offsetX * w, camera.offsetY * h)
@@ -1274,14 +1434,18 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             if (t in 2.8f..8.2f) {
                 val crossing = (t - 2.8f) / 5.4f
                 val visibility = progress(crossing * 6f) * progress((1f - crossing) * 6f)
-                for (i in 0..2) {
-                    val x = 3.65f - 14f * crossing + 5.8f * i
-                    val foot = center + Offset(x, up * (18.5f + sin(x * .25f + i))) * scale
+                for (visitor in 0 until 6) {
+                    val i = visitor % 3
+                    val position = caravanPosition(visitor, walking)
+                    val alpha = visibility * progress((36f - abs(position.x)) / 6f)
+                    if (alpha <= 0f) continue
+                    val foot = center + Offset(position.x, up * position.y) * scale
+                    if (abs(foot.x * zoom + offset.x - w * .5f) > w * .5f + 3f * scale * zoom) continue
                     translate(foot.x, foot.y) {
                         val size = scale * (1.16f - .07f * i)
                         scale(size, size, Offset.Zero) {
-                            drawCamel(t * (5.6f + .3f * i) - i * 1.7f, granite,
-                                lerp(granite, limestone, .67f - .12f * i), visibility)
+                            drawCamel(walking * (5.6f + .3f * i) - visitor * 1.7f, granite,
+                                lerp(granite, limestone, .67f - .12f * i), alpha)
                         }
                     }
                 }
@@ -1400,6 +1564,17 @@ private fun DrawScope.clockTower(
     val top = base + vertical * 93f - Offset(0f, radius)
     drawArc(bronze, -42f, 264f, false, top - Offset(radius, radius),
         Size(2f * radius, 2f * radius), style = Stroke(radius * .42f))
+}
+
+// The history clock controls when the caravan is visible. Its travel and gait
+// use elapsed walking time so pausing or reversing construction cannot reverse a stride.
+internal fun caravanPosition(visitor: Int, walkingSeconds: Float): Offset {
+    val group = visitor / 3
+    val index = visitor % 3
+    val distance = walkingSeconds * 2.6f + 36f - 36f * group - 5.8f * index
+    val x = 36f - distance.mod(72f)
+    val y = 18.5f + 2.4f * group + sin(x * .25f + index)
+    return Offset(x, y)
 }
 
 private fun DrawScope.drawCamel(phase: Float, shade: Color, coat: Color, opacity: Float) {

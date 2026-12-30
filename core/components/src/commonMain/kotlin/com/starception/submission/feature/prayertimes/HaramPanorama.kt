@@ -68,7 +68,7 @@ class HaramPanorama {
     // Coordinates are fractions of the cover so resizing preserves the focal point.
     internal fun zoomBy(factor: Float, from: Offset, to: Offset = from) {
         transition?.cancel()
-        val next = (zoom * factor).coerceIn(1f, if (showingCity) 6f else 3f)
+        val next = (zoom * factor).coerceIn(1f, if (showingCity) 10f else 3f)
         val ratio = next / zoom
         offsetX = (to.x - (from.x - offsetX) * ratio).coerceIn(1f - next, 0f)
         offsetY = (to.y - (from.y - offsetY) * ratio).coerceIn((1f - next) * .8f, (1f - next) * .25f)

@@ -7,6 +7,48 @@ import kotlin.math.atan2
 import kotlin.test.*
 
 class MakkahMotionTest {
+    @Test fun prayerArrivalsUseOnlyFiveScheduledTimesAndWrapAtMidnight() {
+        fun activity(now: Int) = valleySky(now).withPrayerActivity(now,
+            18000, 43200, 54000, 64800, 86340).prayerActivity
+        for (start in listOf(18000, 43200, 54000, 64800, 86340)) {
+            assertEquals(0f, activity(start - 300))
+            assertEquals(.5f, activity(start - 150))
+            assertEquals(1f, activity(start))
+            assertEquals(.5f, activity((start + 450) % 86400))
+            assertEquals(0f, activity((start + 900) % 86400))
+        }
+        assertEquals(0f, activity(6 * 3600))
+        assertEquals(0f, valleySky(0).withPrayerActivity(0, null, null, null, null, null).prayerActivity)
+    }
+
+    @Test fun residentStartsAtHomeAndReachesTheGateBeforeTawaf() {
+        val home = Offset(63f, 6f)
+        val start = 10f - (1040 * 17 % 41)
+        fun location(seconds: Float) = pilgrimPosition(1040, start + seconds, 0f, 0f, home)
+        assertEquals(home, location(0f))
+        assertEquals(36f, location(36f).x, .001f)
+        assertEquals(0f, location(36f).y, .001f)
+        assertTrue(location(60f).getDistance() < 36f)
+        assertTrue(location(60f).y > 0f)
+        val camp = pilgrimPosition(1040, start, 0f, 0f, home, 31f, 1f)
+        assertEquals(31f, camp.x, .001f)
+    }
+
+    @Test fun caravanKeepsWalkingWhenAncientChapterIsSelected() {
+        val time = CityTimeline()
+        time.buildings = listOf(Landmark('K', 0f, 0f, 16f, 14f, 16f, 0f, 0))
+        time.seek(0)
+        val start = caravanPosition(0, time.walkingSeconds)
+        time.advance(1f)
+        assertEquals(5f, time.seconds)
+        assertEquals(start.x - 2.6f, caravanPosition(0, time.walkingSeconds).x, .001f)
+        for (second in 0..75) {
+            val positions = (0 until 6).map { caravanPosition(it, second.toFloat()) }
+            assertTrue(positions.any { it.x in -15f..15f })
+            assertTrue(positions.all { it.y > 16f })
+        }
+    }
+
     @Test fun walkersContinueThroughPauseSeekAndEnd() {
         val time = CityTimeline()
         time.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
@@ -107,7 +149,7 @@ class MakkahMotionTest {
         assertEquals(3f, camera.zoom)
         camera.timeline.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
         camera.zoomBy(10f, focus)
-        assertEquals(6f, camera.zoom)
+        assertEquals(10f, camera.zoom)
         assertEquals(focus.x, camera.offsetX + focus.x * camera.zoom, .001f)
         assertEquals(focus.y, camera.offsetY + focus.y * camera.zoom, .001f)
         camera.resetZoom()

@@ -2196,7 +2196,7 @@ internal fun SwipeableBigTiles(
                     }
                     val landscapeArtwork: (@Composable () -> Unit)? = if (isLandscape) {
                         {
-                            val sky = prayerValleySky(currentTime, prayerTimes)
+                            val sky = prayerValleySky(currentTime, prayerTimes, timeOffsets)
                             val lake = if (logicalPage == 3) rememberPrayerLake() else null
                             Box(Modifier.fillMaxSize().prayerLakeGestures(lake, sky)) {
                                 PrayerValley(sky, isFocused, logicalPage.toFloat(), lake = lake)
@@ -2205,7 +2205,7 @@ internal fun SwipeableBigTiles(
                     } else null
                     when (logicalPage) {
                         0 -> if (isLandscape) {
-                            val sky = prayerValleySky(currentTime, prayerTimes)
+                            val sky = prayerValleySky(currentTime, prayerTimes, timeOffsets)
                             val panorama = rememberMakkahPanorama()
                             BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
                                 .haramPinch(panorama)

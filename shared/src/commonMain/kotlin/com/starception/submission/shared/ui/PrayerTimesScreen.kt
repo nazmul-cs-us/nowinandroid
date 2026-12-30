@@ -16,6 +16,7 @@
 
 package com.starception.submission.shared.ui
 
+import com.starception.submission.feature.prayertimes.withPrayerActivity
 import com.starception.submission.core.model.data.BukhariSearchReference
 import com.starception.submission.feature.prayertimes.withSkyPreview
 import com.starception.submission.settings.components.GuideSection
@@ -393,6 +394,8 @@ fun PrayerTimesScreen(
         com.starception.submission.feature.prayertimes.valleySky(
             day.nowMinute * 60, seconds("Sunrise"), seconds("Dhuhr"), seconds("Asr"), seconds("Maghrib"),
             season = com.starception.submission.feature.prayertimes.valleySeason(today.month.ordinal + 1, latitude),
+        ).withPrayerActivity(
+            day.nowMinute * 60, seconds("Fajr"), seconds("Dhuhr"), seconds("Asr"), seconds("Maghrib"), seconds("Isha"),
         )
     }
     var previewSky by rememberSaveable(automaticSky.night) { mutableStateOf(false) }
