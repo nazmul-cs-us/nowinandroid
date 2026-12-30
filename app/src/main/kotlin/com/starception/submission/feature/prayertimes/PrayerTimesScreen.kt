@@ -513,6 +513,7 @@ fun PrayerTimesScreen(
     onPrayerAlertChanged: (com.starception.submission.feature.prayertimes.wobble.PrayerAlertState) -> Unit = {},
     prayerAlertOverride: com.starception.submission.feature.prayertimes.wobble.PrayerAlertState = com.starception.submission.feature.prayertimes.wobble.PrayerAlertState(),
     forbiddenPrayerTimeState: com.starception.submission.feature.prayertimes.wobble.ForbiddenPrayerTimeState = com.starception.submission.feature.prayertimes.wobble.ForbiddenPrayerTimeState(),
+    autoMarkedPrayerFeedback: com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback? = null,
     onSearchSubmit: (query: String) -> Unit = {},
     isSyncingExternal: Boolean = false,
     onSetSyncing: (Boolean) -> Unit = {},
@@ -2943,7 +2944,7 @@ fun PrayerTimesScreen(
                             { com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch() }
                         } else null,
                     )
-                },
+                } ?: autoMarkedPrayerFeedback,
                 idleContainerColor = Color.Transparent,
                 idleContainerBrush = mainPageBackgroundBrush(),
                 downloadProgress = downloadProgress,

@@ -28,10 +28,12 @@ class SalahExperimentOptionsTest {
     private val status = SalahModelStatus(3, 2, true, 9, "experiment-v3", "sha", .42)
     @Before fun reset() { context.getSharedPreferences(SalahExperimentalSettings.PREFERENCES, 0).edit().clear().commit() }
 
-    @Test fun explicitDebugOptInsEnableEffectsWithoutChangingTheModelsExperimentalStatusOrVersion() {
+    @Test fun debugDndIsEnabledByDefaultAndCanBeDisabledWithoutChangingTheModelStatus() {
         assertTrue(SalahExperimentalSettings.detectionAllowed(context, status))
-        assertFalse(SalahExperimentalSettings.dndAllowed(context, status))
+        assertTrue(SalahExperimentalSettings.dndAllowed(context, status))
         assertFalse(SalahExperimentalSettings.announcementsAllowed(context, status))
+        SalahExperimentalSettings.setDnd(context, false)
+        assertFalse(SalahExperimentalSettings.dndAllowed(context, status))
         SalahExperimentalSettings.setDnd(context, true)
         SalahExperimentalSettings.setAnnouncements(context, true)
         assertTrue(SalahExperimentalSettings.dndAllowed(context, status))
@@ -70,7 +72,7 @@ class SalahExperimentOptionsTest {
     }
 
     @Test fun controlsExposePermissionRequirementsAndHaveAOneTapStopAction() {
-        val options = mutableStateOf(SalahTestOptions())
+        val options = mutableStateOf(SalahTestOptions(dnd = false))
         var permissionRequests = 0
         compose.setContent { MaterialTheme {
             SalahExperimentControls(options.value, false,

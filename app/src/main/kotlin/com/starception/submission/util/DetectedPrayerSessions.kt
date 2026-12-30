@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 enum class PrayerDetectionMethod { MOTION_PATTERN, AI_MODEL }
-internal enum class DetectedPrayerReviewState { PENDING, CONFIRMED, DISMISSED }
+internal enum class DetectedPrayerReviewState { PENDING, CONFIRMED, AUTO_MARKED, ALREADY_MARKED, DISMISSED }
 
 /** A detection suggestion, never proof of prayer completion or reviewed sensor labels. */
 internal data class DetectedPrayerSession(
@@ -41,7 +41,7 @@ internal data class DetectedPrayerSession(
     }
 }
 
-/** User-confirmed bookkeeping provenance, deliberately separate from ML label review. */
+/** Detection bookkeeping provenance, including whether the user confirmed the automatic estimate. */
 data class DetectedPrayerCompletion(
     val sessionId: String,
     val method: PrayerDetectionMethod,
@@ -49,19 +49,20 @@ data class DetectedPrayerCompletion(
     val estimatedRakahs: Int,
     val detectedAtMillis: Long,
     val confirmedAtMillis: Long,
+    val completionConfirmedByUser: Boolean = true,
 ) {
     fun toJson(): String = JSONObject().put("session_id", sessionId).put("method", method.name)
         .put("experimental", experimental).put("estimated_rakahs", estimatedRakahs)
         .put("detected_at", detectedAtMillis).put("confirmed_at", confirmedAtMillis)
-        .put("completion_confirmed_by_user", true).toString()
+        .put("completion_confirmed_by_user", completionConfirmedByUser).toString()
 
     companion object {
         fun parse(text: String?): DetectedPrayerCompletion? = runCatching {
             val value = JSONObject(requireNotNull(text))
-            require(value.getBoolean("completion_confirmed_by_user"))
             DetectedPrayerCompletion(value.getString("session_id"), PrayerDetectionMethod.valueOf(value.getString("method")),
                 value.getBoolean("experimental"), value.getInt("estimated_rakahs"),
-                value.getLong("detected_at"), value.getLong("confirmed_at"))
+                value.getLong("detected_at"), value.getLong("confirmed_at"),
+                value.optBoolean("completion_confirmed_by_user", true))
         }.getOrNull()
     }
 }
@@ -96,7 +97,7 @@ internal class DetectedPrayerSessions(
         save(rows.map { if (it.id == id) it.copy(reviewState = DetectedPrayerReviewState.DISMISSED) else it })
     }
 
-    /** Only this explicit user action connects an estimate to daily prayer completion. */
+    /** User-confirmed path for selecting a prayer/date when schedule resolution is unavailable. */
     fun confirm(id: String, prayerName: String, date: LocalDate): DetectedPrayerConfirmationResult = synchronized(lock) {
         val currentDate = today()
         if (prayerName !in DAILY_PRAYERS || date > currentDate || date < currentDate.minusDays(7)) return@synchronized DetectedPrayerConfirmationResult.INVALID
@@ -112,6 +113,45 @@ internal class DetectedPrayerSessions(
             // write fails, a retry sees ALREADY_MARKED and cannot double-count or
             // overwrite an existing manual completion's origin.
             save(rows.map { if (it.id == id) it.copy(reviewState = DetectedPrayerReviewState.CONFIRMED) else it })
+        }
+        result
+    }
+
+    /** Auto-mark a completed detector session when its start falls in a unique scheduled prayer window. */
+    fun markAutomatically(
+        id: String,
+        prayerName: String,
+        date: LocalDate,
+    ): DetectedPrayerConfirmationResult = synchronized(lock) {
+        val currentDate = today()
+        if (prayerName !in DAILY_PRAYERS || date > currentDate || date < currentDate.minusDays(7)) {
+            return@synchronized DetectedPrayerConfirmationResult.INVALID
+        }
+        val rows = read()
+        val session = rows.firstOrNull { it.id == id } ?: return@synchronized DetectedPrayerConfirmationResult.INVALID
+        if (session.reviewState != DetectedPrayerReviewState.PENDING) {
+            return@synchronized DetectedPrayerConfirmationResult.ALREADY_REVIEWED
+        }
+        PrayerTracker.initialize(context)
+        val completion = DetectedPrayerCompletion(
+            sessionId = id,
+            method = session.method,
+            experimental = session.experimental,
+            estimatedRakahs = session.estimatedRakahs,
+            detectedAtMillis = session.startedAtMillis,
+            confirmedAtMillis = wallTime(),
+            completionConfirmedByUser = false,
+        )
+        val result = PrayerTracker.markDetectedPrayerAsPrayed(prayerName, date, completion)
+        if (result == DetectedPrayerConfirmationResult.MARKED || result == DetectedPrayerConfirmationResult.ALREADY_MARKED) {
+            val state = if (result == DetectedPrayerConfirmationResult.MARKED) {
+                DetectedPrayerReviewState.AUTO_MARKED
+            } else {
+                DetectedPrayerReviewState.ALREADY_MARKED
+            }
+            // The prayer mark is committed first. A retry after a failed session-state
+            // write gets ALREADY_MARKED and can finish consuming the pending suggestion.
+            save(rows.map { if (it.id == id) it.copy(reviewState = state) else it })
         }
         result
     }

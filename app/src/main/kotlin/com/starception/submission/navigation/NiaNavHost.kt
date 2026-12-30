@@ -207,6 +207,12 @@ fun NiaNavHost(
     } else {
         com.starception.submission.feature.prayertimes.wobble.ForbiddenPrayerTimeState()
     }
+    val homeAutoMarkedPrayerFeedback = if (mainViewModel != null) {
+        val feedback by mainViewModel.autoMarkedPrayerFeedback.collectAsStateWithLifecycle()
+        feedback
+    } else {
+        null
+    }
     val homeIsSyncing = if (mainViewModel != null) {
         val s by mainViewModel.isSyncing.collectAsStateWithLifecycle()
         s
@@ -603,6 +609,7 @@ fun NiaNavHost(
                 onPrayerAlertChanged = { state -> mainViewModel?.updatePrayerAlert(state) },
                 prayerAlertOverride = homePrayerAlertOverride,
                 forbiddenPrayerTimeState = homeForbiddenPrayerTime,
+                autoMarkedPrayerFeedback = homeAutoMarkedPrayerFeedback,
                 isSyncingExternal = homeIsSyncing,
                 onSetSyncing = { syncing -> mainViewModel?.setSyncing(syncing) },
                 isOffline = homeIsOffline,

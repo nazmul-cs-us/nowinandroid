@@ -74,6 +74,10 @@
     <item quantity="one">%d estimated rak’ah</item>
     <item quantity="other">%d estimated rak’ahs</item>
   </plurals>
+  <plurals name="detected_prayer_auto_marked_banner">
+    <item quantity="one">Prayer complete · %1$d rak’ah counted as %2$s.</item>
+    <item quantity="other">Prayer complete · %1$d rak’ahs counted as %2$s.</item>
+  </plurals>
   <string name="detected_prayer_review_question">Did you complete a daily prayer?</string>
   <string name="detected_prayer_review_explanation">Detection can be wrong and cannot identify which prayer you performed. Nothing is marked until you confirm.</string>
   <string name="detected_prayer_review_date">Prayer date: %1$s</string>

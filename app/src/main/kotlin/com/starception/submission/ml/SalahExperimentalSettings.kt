@@ -5,10 +5,10 @@ import com.starception.submission.BuildConfig
 
 enum class SalahTestAnnouncementMode { SPEAK, VIBRATE }
 
-data class SalahTestOptions(val detection: Boolean = true, val dnd: Boolean = false,
+data class SalahTestOptions(val detection: Boolean = true, val dnd: Boolean = BuildConfig.DEBUG,
     val announcements: Boolean = false, val announcementMode: SalahTestAnnouncementMode = SalahTestAnnouncementMode.SPEAK)
 
-/** Explicit local opt-ins for a debug experiment; never change the model's validation status. */
+/** Local controls for a debug experiment; never change the model's validation status. */
 object SalahExperimentalSettings {
     const val PREFERENCES = "salah_experimental_testing"
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -17,7 +17,7 @@ object SalahExperimentalSettings {
         val prefs = prefs(context)
         val mode = runCatching { SalahTestAnnouncementMode.valueOf(prefs.getString("announcement_mode", "SPEAK")!!) }
             .getOrDefault(SalahTestAnnouncementMode.SPEAK)
-        return SalahTestOptions(prefs.getBoolean("detection", true), prefs.getBoolean("dnd", false),
+        return SalahTestOptions(prefs.getBoolean("detection", true), prefs.getBoolean("dnd", BuildConfig.DEBUG),
             prefs.getBoolean("announcements", false), mode)
     }
 

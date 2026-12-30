@@ -48,10 +48,36 @@ class DetectedPrayerSessionsTest {
         assertEquals(PrayerDetectionMethod.MOTION_PATTERN, origin.method)
         assertTrue(origin.experimental)
         assertEquals(4, origin.estimatedRakahs)
+        assertTrue(origin.completionConfirmedByUser)
         assertTrue(origin.toJson().contains("completion_confirmed_by_user"))
         assertFalse(origin.toJson().contains("human_reviewed"))
         assertTrue(store.pending().isEmpty())
         assertEquals(DetectedPrayerReviewState.CONFIRMED, store.find(row.id)?.reviewState)
+    }
+
+    @Test fun automaticDetectionMarkIsRecordedAsAutomaticNotAsUserConfirmation() {
+        val row = session()
+        store.addEnded(row)
+
+        assertEquals(DetectedPrayerConfirmationResult.MARKED, store.markAutomatically(row.id, "Maghrib", today))
+        assertEquals(setOf("Maghrib"), PrayerTracker.getPrayedPrayersToday())
+        val completion = requireNotNull(PrayerTracker.detectedCompletionsToday.value["Maghrib"])
+        assertEquals(row.id, completion.sessionId)
+        assertFalse(completion.completionConfirmedByUser)
+        assertEquals(DetectedPrayerReviewState.AUTO_MARKED, store.find(row.id)?.reviewState)
+        assertTrue(store.pending().isEmpty())
+    }
+
+    @Test fun automaticDetectionNeverReplacesAnExistingManualMarkOrItsProvenance() {
+        PrayerTracker.markPrayerAsPrayed("Dhuhr")
+        val row = session()
+        store.addEnded(row)
+
+        assertEquals(DetectedPrayerConfirmationResult.ALREADY_MARKED, store.markAutomatically(row.id, "Dhuhr", today))
+        assertEquals(setOf("Dhuhr"), PrayerTracker.getPrayedPrayersToday())
+        assertTrue(PrayerTracker.detectedCompletionsToday.value.isEmpty())
+        assertEquals(DetectedPrayerReviewState.ALREADY_MARKED, store.find(row.id)?.reviewState)
+        assertTrue(store.pending().isEmpty())
     }
 
     @Test fun reopeningOrDoubleConfirmingCannotMarkAnotherPrayer() {

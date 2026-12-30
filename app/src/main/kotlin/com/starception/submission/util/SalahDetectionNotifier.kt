@@ -18,18 +18,26 @@ import com.starception.submission.R
 import com.starception.submission.ml.SalahExperimentalSettings
 import com.starception.submission.ml.SalahSequenceValidator
 import com.starception.submission.prayer.util.FileLogger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-/** Visual confirmation only; independent of voice/DND choices and never bypasses Android controls. */
+/** Handles detection notices and completed-session bookkeeping without bypassing Android controls. */
 internal class SalahDetectionNotifier(
     context: Context,
+    private val prayerNameResolver: DetectedPrayerNameResolver = ScheduledDetectedPrayerNameResolver(context),
+    completionDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val wallTime: () -> Long = System::currentTimeMillis,
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val context = context.applicationContext
+    private val completionScope = CoroutineScope(SupervisorJob() + completionDispatcher)
     private var confirmedEpisode = false
     private var lastPostedAt: Long? = null
     private var candidateStartedAt: Long? = null
@@ -62,7 +70,32 @@ internal class SalahDetectionNotifier(
                 maxOf(0, ended.maximumCycles, rakahCount).coerceAtMost(100),
                 if (ended.experimental) PrayerDetectionMethod.MOTION_PATTERN else PrayerDetectionMethod.AI_MODEL, ended.experimental)
             if (!sessions.addEnded(session)) return false
-            return postReview(session)
+            completionScope.launch {
+                val prayerName = runCatching { prayerNameResolver.resolve(session.startedAtMillis) }.getOrNull()
+                val result = prayerName?.let { name ->
+                    runCatching { sessions.markAutomatically(session.id, name, session.prayerDate) }
+                        .getOrDefault(DetectedPrayerConfirmationResult.FAILED)
+                }
+                when (result) {
+                    DetectedPrayerConfirmationResult.MARKED -> {
+                        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+                        FileLogger.i(TAG, "AUTO_MARKED prayer=$prayerName cycles=${session.estimatedRakahs} experimental=${session.experimental}")
+                        PrayerAutoMarkFeedbackBus.publish(
+                            PrayerAutoMarkFeedback(
+                                sessionId = session.id,
+                                prayerName = requireNotNull(prayerName),
+                                estimatedRakahs = session.estimatedRakahs,
+                                markedAtMillis = wallTime(),
+                            ),
+                        )
+                    }
+                    DetectedPrayerConfirmationResult.ALREADY_MARKED,
+                    DetectedPrayerConfirmationResult.ALREADY_REVIEWED,
+                    -> NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+                    else -> postReview(session)
+                }
+            }
+            return true
         }
         if (state != SalahSequenceValidator.PrayerState.CONFIRMED) {
             confirmedEpisode = false
@@ -168,6 +201,7 @@ internal class SalahDetectionNotifier(
     }
 
     companion object {
+        private const val TAG = "SalahDetectionNotifier"
         internal const val CHANNEL_ID = "salah_detection_status"
         internal const val NOTIFICATION_ID = 42_041
         internal const val REVIEW_NOTIFICATION_ID = 42_042

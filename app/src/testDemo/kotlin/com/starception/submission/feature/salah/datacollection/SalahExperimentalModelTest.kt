@@ -66,7 +66,7 @@ class SalahExperimentalModelTest {
         compose.onNodeWithText("Measured local test accuracy: 24% · Below the >90% target").assertIsDisplayed()
         val options = com.starception.submission.ml.SalahExperimentalSettings.read(
             ApplicationProvider.getApplicationContext<Application>())
-        assertFalse(options.dnd)
+        assertTrue(options.dnd)
         assertFalse(options.announcements)
     }
 }

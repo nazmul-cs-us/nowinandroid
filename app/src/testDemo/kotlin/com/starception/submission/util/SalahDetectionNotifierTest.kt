@@ -10,6 +10,7 @@ import com.starception.submission.ml.SalahExperimentalSettings
 import com.starception.submission.ml.AutomaticSalahRecognition
 import com.starception.submission.ml.SalahDataSample
 import com.starception.submission.ml.SalahPosture
+import kotlinx.coroutines.Dispatchers
 import java.time.LocalDate
 import java.time.ZoneId
 import com.starception.submission.ml.SalahSequenceValidator.PrayerState
@@ -29,6 +30,17 @@ class SalahDetectionNotifierTest {
     private lateinit var notifier: SalahDetectionNotifier
     private var elapsed = 1_000L
 
+    private fun newNotifier(
+        prayerNameResolver: DetectedPrayerNameResolver = DetectedPrayerNameResolver { null },
+        wallTime: () -> Long = System::currentTimeMillis,
+    ) = SalahDetectionNotifier(
+        context = context,
+        prayerNameResolver = prayerNameResolver,
+        completionDispatcher = Dispatchers.Unconfined,
+        wallTime = wallTime,
+        elapsedRealtime = { elapsed },
+    )
+
     @Before fun setup() {
         context = ApplicationProvider.getApplicationContext()
         manager = context.getSystemService(NotificationManager::class.java)
@@ -36,10 +48,11 @@ class SalahDetectionNotifierTest {
         context.getSharedPreferences("prayer_tracker_prefs", 0).edit().clear().commit()
         context.getSharedPreferences(SalahExperimentalSettings.PREFERENCES, 0).edit().clear().commit()
         context.getSharedPreferences("salah_vehicle_context_v1", 0).edit().clear().commit()
+        PrayerAutoMarkFeedbackBus.state.value?.let { PrayerAutoMarkFeedbackBus.consume(it.sessionId) }
         PrayerTracker.initialize(context)
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(manager).setNotificationsEnabled(true)
-        notifier = SalahDetectionNotifier(context) { elapsed }
+        notifier = newNotifier()
     }
 
     @Test fun candidatesAndServiceStartupNeverPostNotifications() {
@@ -138,27 +151,48 @@ class SalahDetectionNotifierTest {
         assertEquals(1, shadowOf(manager).allNotifications.size)
     }
 
-    @Test fun sessionEndOffersReviewButNeverMarksTodaysSalahAutomatically() {
+    @Test fun completedDetectionAutomaticallyMarksResolvedPrayerAndStoresHonestProvenance() {
         PrayerTracker.initialize(context)
+        notifier = newNotifier(DetectedPrayerNameResolver { "Asr" })
         assertTrue(notifier.onState(PrayerState.CONFIRMED, 1, true))
         notifier.onState(PrayerState.CONFIRMED, 4, true)
         assertTrue(notifier.onState(PrayerState.COMPLETED, 4, true))
+        assertEquals(setOf("Asr"), PrayerTracker.getPrayedPrayersToday())
+        val completion = requireNotNull(PrayerTracker.detectedCompletionsToday.value["Asr"])
+        assertEquals(4, completion.estimatedRakahs)
+        assertFalse(completion.completionConfirmedByUser)
+        assertEquals(DetectedPrayerReviewState.AUTO_MARKED,
+            DetectedPrayerSessions(context).find(completion.sessionId)?.reviewState)
+        val banner = requireNotNull(PrayerAutoMarkFeedbackBus.state.value)
+        assertEquals(completion.sessionId, banner.sessionId)
+        assertEquals("Asr", banner.prayerName)
+        assertEquals(4, banner.estimatedRakahs)
+        assertTrue(DetectedPrayerSessions(context).pending().isEmpty())
+        assertNull(shadowOf(manager).getNotification(SalahDetectionNotifier.NOTIFICATION_ID))
+        assertNull(manager.activeNotifications.firstOrNull { it.id == SalahDetectionNotifier.REVIEW_NOTIFICATION_ID })
+        assertFalse(notifier.onState(PrayerState.COMPLETED, 4, true))
+        assertEquals(setOf("Asr"), PrayerTracker.getPrayedPrayersToday())
+    }
+
+    @Test fun unresolvedPrayerWindowFallsBackToTheExistingReviewFlow() {
+        notifier = newNotifier()
+        notifier.onState(PrayerState.CONFIRMED, 1, true)
+        assertTrue(notifier.onState(PrayerState.COMPLETED, 2, true))
         val pending = DetectedPrayerSessions(context).pending().single()
-        assertEquals(4, pending.estimatedRakahs)
+        assertEquals(2, pending.estimatedRakahs)
         assertTrue(PrayerTracker.getPrayedPrayersToday().isEmpty())
         val notification = manager.activeNotifications.single { it.id == SalahDetectionNotifier.REVIEW_NOTIFICATION_ID }.notification
         assertTrue(notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Not marked as prayed"))
         assertEquals("Confirm prayer completed", notification.actions.single().title.toString())
         assertEquals(pending.id, shadowOf(notification.actions.single().actionIntent).savedIntent
             .getStringExtra(PrayerDetectionReviewBus.EXTRA_SESSION))
-        assertFalse(notifier.onState(PrayerState.COMPLETED, 4, true))
-        assertEquals(1, DetectedPrayerSessions(context).pending().size)
     }
 
     @Test fun permissionDenialStillLeavesASuggestionAvailableForInAppReview() {
         shadowOf(context).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         assertFalse(notifier.onState(PrayerState.CONFIRMED, 1, true))
-        assertFalse(notifier.onState(PrayerState.COMPLETED, 2, true))
+        assertTrue(notifier.onState(PrayerState.COMPLETED, 2, true))
+        assertEquals(0, shadowOf(manager).allNotifications.size)
         assertEquals(1, DetectedPrayerSessions(context).pending().size)
     }
 
@@ -171,7 +205,7 @@ class SalahDetectionNotifierTest {
 
     @Test fun aSessionCrossingMidnightRetainsTheCandidateStartDate() {
         var now = LocalDate.now().minusDays(1).atTime(23, 59, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        notifier = SalahDetectionNotifier(context, wallTime = { now }, elapsedRealtime = { elapsed })
+        notifier = newNotifier(wallTime = { now })
         notifier.onState(PrayerState.DETECTING, 0, true)
         now += 60_000
         notifier.onState(PrayerState.CONFIRMED, 1, true)

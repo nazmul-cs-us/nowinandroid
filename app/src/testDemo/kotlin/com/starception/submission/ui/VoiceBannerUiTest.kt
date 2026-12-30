@@ -33,6 +33,22 @@ import org.robolectric.annotation.GraphicsMode
 class VoiceBannerUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun automaticallyMarkedPrayerConfirmationAppearsInTheTopBanner() {
+        val message = "Prayer complete · 4 rak’ahs counted as Asr."
+        compose.setContent { MaterialTheme {
+            Box(Modifier.width(360.dp).fillMaxSize()) {
+                PullToSyncContainer(
+                    isRefreshing = true,
+                    onRefresh = {},
+                    foregroundFeedback = SyncBarFeedback(message, episodeKey = "auto-prayer-mark:session-1"),
+                ) { Box(Modifier.fillMaxSize()) }
+            }
+        } }
+
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("Syncing your data").assertDoesNotExist()
+    }
+
     @Test fun voiceFeedbackTakesPriorityAndRetryNeverOpensThePlayingSurah() {
         var retries = 0
         var navigations = 0

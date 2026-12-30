@@ -28,14 +28,19 @@ import com.starception.submission.core.model.data.DarkThemeConfig
 import com.starception.submission.core.model.data.ThemeBrand
 import com.starception.submission.core.model.data.UserData
 import com.starception.submission.download.AssetDownloadManager
+import com.starception.submission.feature.prayertimes.wobble.SyncBarFeedback
 import com.starception.submission.feature.prayertimes.wobble.ForbiddenPrayerTimeState
 import com.starception.submission.feature.prayertimes.wobble.PrayerAlertState
 import com.starception.submission.media.GlobalMediaViewModel
+import com.starception.submission.util.PrayerAutoMarkFeedbackBus
+import com.starception.submission.util.remainingVisibleMillis
+import com.starception.submission.util.toSyncBarFeedback
 import com.starception.submission.voice.SherpaOnnxTtsService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,6 +132,30 @@ class MainActivityViewModel @Inject constructor(
     private val _forbiddenPrayerTimeState = MutableStateFlow(ForbiddenPrayerTimeState())
     val forbiddenPrayerTimeState: StateFlow<ForbiddenPrayerTimeState> =
         _forbiddenPrayerTimeState.asStateFlow()
+
+    private val _autoMarkedPrayerFeedback = MutableStateFlow<SyncBarFeedback?>(null)
+    val autoMarkedPrayerFeedback: StateFlow<SyncBarFeedback?> = _autoMarkedPrayerFeedback.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            PrayerAutoMarkFeedbackBus.state.collectLatest { event ->
+                if (event == null) return@collectLatest
+                val remainingMillis = event.remainingVisibleMillis(System.currentTimeMillis())
+                if (remainingMillis == 0L) {
+                    PrayerAutoMarkFeedbackBus.consume(event.sessionId)
+                    return@collectLatest
+                }
+
+                val feedback = event.toSyncBarFeedback(context)
+                _autoMarkedPrayerFeedback.value = feedback
+                delay(remainingMillis)
+                if (_autoMarkedPrayerFeedback.value?.episodeKey == feedback.episodeKey) {
+                    _autoMarkedPrayerFeedback.value = null
+                }
+                PrayerAutoMarkFeedbackBus.consume(event.sessionId)
+            }
+        }
+    }
 
     // Timestamp (elapsedRealtime) of the last push from the Home screen. Home holds the
     // freshest, live-recalculated prayer times, so while it's active (pushing every minute)

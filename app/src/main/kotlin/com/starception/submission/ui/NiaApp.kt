@@ -2528,6 +2528,13 @@ private fun NiaMainContent(
         val rawVoiceFeedback by com.starception.submission.ui.search.SearchPrefillBus.voiceFeedbackState
             .collectAsStateWithLifecycle()
         val appLevelVoiceFeedback = if (isOnHome) null else rawVoiceFeedback
+        val rawAutoMarkedPrayerFeedback = if (mainViewModel != null) {
+            val feedback by mainViewModel.autoMarkedPrayerFeedback.collectAsStateWithLifecycle()
+            feedback
+        } else {
+            null
+        }
+        val appLevelAutoMarkedPrayerFeedback = if (isOnHome) null else rawAutoMarkedPrayerFeedback
         val currentEntry by appState.navController.currentBackStackEntryAsState()
         val prayerResult = currentEntry
             ?.takeIf { it.destination.hasRoute<SalahLiveRecordingRoute>() }
@@ -2565,7 +2572,7 @@ private fun NiaMainContent(
                         { com.starception.submission.ui.search.SearchPrefillBus.requestVoiceSearch() }
                     } else null,
                 )
-            },
+            } ?: appLevelAutoMarkedPrayerFeedback,
             idleContainerColor = Color.Transparent,
             enabled = !isOnHome,
             downloadProgress = downloadProgress,

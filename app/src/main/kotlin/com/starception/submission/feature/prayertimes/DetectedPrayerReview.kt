@@ -152,7 +152,7 @@ private fun SuggestionSourceLabel(method: PrayerDetectionMethod) {
     }
 }
 
-/** Kept inside Today's Salah; no new tab, automatic check-off, or fabricated AI label. */
+/** Shows unresolved prayer-name/date suggestions and provenance without fabricating an AI label. */
 @Composable
 internal fun DetectedPrayerStatusSummary(onArtwork: Boolean = false) {
     val context = LocalContext.current
