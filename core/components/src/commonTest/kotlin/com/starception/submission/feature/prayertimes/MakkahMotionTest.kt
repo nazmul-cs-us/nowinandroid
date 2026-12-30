@@ -7,6 +7,19 @@ import kotlin.math.atan2
 import kotlin.test.*
 
 class MakkahMotionTest {
+    @Test fun valleyTracksTheWholeOrbitAcrossBothWrapPoints() {
+        val opening = .035f
+        assertEquals(.5f, valleyLongitude(opening, opening), .00001f)
+        var previous = valleyLongitude(opening, opening)
+        for (i in 1..128) {
+            val turn = (opening + i / 64f).mod(1f)
+            val next = valleyLongitude(turn, opening)
+            assertEquals(1f / 64f, (next - previous).mod(1f), .00001f)
+            previous = next
+        }
+        assertEquals(.5f, previous, .00001f)
+    }
+
     @Test fun prayerArrivalsUseOnlyFiveScheduledTimesAndWrapAtMidnight() {
         fun activity(now: Int) = valleySky(now).withPrayerActivity(now,
             18000, 43200, 54000, 64800, 86340).prayerActivity
@@ -156,6 +169,10 @@ class MakkahMotionTest {
         assertEquals(1f, camera.zoom)
         assertEquals(0f, camera.offsetX)
         assertEquals(0f, camera.offsetY)
+
+        val ridge = Offset(.5f, .1f)
+        camera.zoomBy(10f, ridge)
+        assertEquals(ridge.y, camera.offsetY + ridge.y * camera.zoom, .001f)
     }
 
     @Test fun clockFaceRunsClockwiseFromTwelve() {

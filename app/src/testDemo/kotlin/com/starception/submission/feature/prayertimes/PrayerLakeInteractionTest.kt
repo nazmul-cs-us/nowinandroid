@@ -138,6 +138,14 @@ class PrayerLakeInteractionTest {
             File(folder, "era$index.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             previous?.let { assertFalse(image.sameAs(it)) }
             if (index == 0) {
+                // Isolate the distant mountains above the camp and away from the clock.
+                fun ridge(frame: Bitmap) = Bitmap.createBitmap(frame, 0, 105, 84, 54)
+                compose.runOnIdle { camera.pan(.25f) }
+                val rotated = compose.runOnIdle { root.drawToBitmap() }
+                assertFalse("Mountains should pan with the city", ridge(image).sameAs(ridge(rotated)))
+                compose.runOnIdle { camera.pan(.75f) }
+                val restored = compose.runOnIdle { root.drawToBitmap() }
+                assertTrue("Full turn should restore the ridge", ridge(image).sameAs(ridge(restored)))
                 compose.runOnIdle {
                     camera.pan(.5f)
                     camera.lift(.42f)

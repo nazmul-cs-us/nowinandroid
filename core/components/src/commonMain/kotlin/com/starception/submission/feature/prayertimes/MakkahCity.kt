@@ -199,6 +199,11 @@ internal fun clockHand(turn: Float, length: Float): Offset {
     return Offset(sin(angle), cos(angle)) * length
 }
 
+// The Blender panorama is centered on the initial view down the wadi. Wrap
+// longitude rather than oscillating between the edges of a single photograph.
+internal fun valleyLongitude(turns: Float, opening: Float): Float =
+    (turns - opening + .5f).mod(1f)
+
 private data class CityView(val time: Float, val angle: Float, val elevation: Float, val minute: Int, val zoom: Float, val offset: Offset)
 
 // Orthographic projection of the Blender layout. Each building grows from its footprint.
@@ -221,6 +226,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val glow = tone(0xFFFFCC73, 0xFF4D3225)
         val valley = requireNotNull(timeline.valley)
         val banks = requireNotNull(timeline.banks)
+        val terrainBrush = ShaderBrush(ImageShader(valley, TileMode.Repeated, TileMode.Clamp))
         val masonryMap = requireNotNull(timeline.stone)
         val wallTransform = Matrix()
         val duskFilter = ColorFilter.tint(Color(0xFF182849), BlendMode.Modulate)
@@ -293,7 +299,8 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val darkness = 1f - day
             val dusk = modern * darkness
             val ottoman = progress((t - 16f) / 2.5f) * (1f - modern)
-            val angle = (camera.turns + shot.turn) * PI.toFloat() * 2
+            val turns = camera.turns + shot.turn
+            val angle = turns * PI.toFloat() * 2
             val co = cos(angle)
             val si = sin(angle)
             val elevation = min(1.54f, shot.elevation + camera.tilt * .97f)
@@ -319,37 +326,54 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 // The floor continues beneath both rocky banks. Move the near banks
                 // past the edges before the first house rises, even on wide screens.
                 val retreat = progress((t - .9f) / 5.2f)
-                val width = max(w, h * valley.width / valley.height) * (1.02f + .19f * approach)
-                val left = (w - width) * .5f - min(w * .05f, (width - w) * .45f) * si
-                // Leave sand behind the farthest tent even when the camera tilts up.
+                val circumference = max(w * 2.4f, h * 3.15f) * (1f + .14f * approach)
+                val longitude = valleyLongitude(turns, timeline.track.first().turn)
+                val left = w * .5f - longitude * circumference
                 val farCamp = center.y - (camp.first().y + 6f) * scale * up
                 val campLift = (.56f - farCamp / h).coerceIn(0f, .46f)
                 val lift = liftAtTown + max(0f, campLift - liftAtTown) * early
-                val horizon = h * (.55f - lift)
-                val seam = (valley.height * .55f).roundToInt()
-                val skyDust = day * (.62f - .38f * town)
-                drawRect(dust, alpha = skyDust)
-                fun terrain(image: ImageBitmap, src: IntOffset, dimensions: IntSize,
-                            x: Float, y: Float, span: Float, height: Float) {
-                    translate(x, y) {
-                        val target = IntSize(ceil(span).toInt(), ceil(height).toInt())
-                        drawImage(image, src, dimensions, IntOffset.Zero, target, filterQuality = FilterQuality.Low)
-                        if (darkness > 0f) drawImage(image, src, dimensions, IntOffset.Zero, target,
-                            colorFilter = duskFilter, alpha = darkness * .9f)
+                // Looking down raises the skyline and exposes more of the valley floor.
+                val horizon = h * (.55f - lift - .55f * (elevation - shot.elevation))
+                val top = horizon - h * (.55f - liftAtTown * .56f)
+                val seam = valley.height * .55f
+                drawRect(dust, alpha = day * (.62f - .38f * town))
+                // Sample only the visible arc. Repeat sampling interpolates across north
+                // even when the two ends of the texture meet in the middle of the tile.
+                fun drawBand(y: Float, bottom: Float, sourceTop: Float, sourceHeight: Float) {
+                    if (bottom <= 0f) return
+                    val sx = circumference / valley.width
+                    val sy = (bottom - y) / sourceHeight
+                    translate(left, y - sourceTop * sy) {
+                        scale(sx, sy, Offset.Zero) {
+                            val origin = Offset(-left / sx, sourceTop)
+                            val span = Size(w / sx, sourceHeight)
+                            drawRect(terrainBrush, origin, span)
+                            if (darkness > 0f) drawRect(terrainBrush, origin, span,
+                                colorFilter = duskFilter, alpha = darkness * .9f)
+                        }
                     }
                 }
-                // Keep the distant ridgeline high and expose progressively more foreground.
-                terrain(valley, IntOffset.Zero, IntSize(valley.width, seam),
-                    left, -h * lift * .44f, width, h * (.55f - lift * .56f) + 1f)
-                terrain(valley, IntOffset(0, seam), IntSize(valley.width, valley.height - seam),
-                    left, horizon, width, h - horizon)
+                drawBand(top, horizon + 1f, 0f, seam)
+                drawBand(horizon, h, seam, valley.height - seam)
                 if (retreat < 1f) {
                     val half = banks.width / 2
+                    val bankHeight = h - top
+                    val shift = retreat * retreat * (w * .56f + 2f)
                     for (side in 0..1) {
-                        val direction = if (side == 0) -1 else 1
-                        val shift = direction * retreat * retreat * (w * .56f + 2f)
-                        terrain(banks, IntOffset(side * half, 0), IntSize(half, banks.height),
-                            left + side * width * .5f + shift, -h * lift, width * .5f, h * (1f + lift))
+                        val x = left + circumference * side * .5f + (if (side == 0) -shift else shift)
+                        for (wrap in -1..1) {
+                            val start = x + wrap * circumference
+                            if (start >= w || start + circumference * .5f <= 0f) continue
+                            val src = IntOffset(side * half, 0)
+                            val dimensions = IntSize(half, banks.height)
+                            val target = IntSize(ceil(circumference * .5f).toInt(), ceil(bankHeight).toInt())
+                            translate(start, top) {
+                                val alpha = 1f - progress((retreat - .45f) / .55f)
+                                drawImage(banks, src, dimensions, IntOffset.Zero, target, alpha = alpha)
+                                if (darkness > 0f) drawImage(banks, src, dimensions, IntOffset.Zero, target,
+                                    colorFilter = duskFilter, alpha = darkness * .9f * alpha)
+                            }
+                        }
                     }
                 }
                 // The channel fills with windblown sand. Keep texture under the town

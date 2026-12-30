@@ -1,7 +1,7 @@
 """Blender 4.3: blender -b -t 2 -P tools/makkah/valley.py -- /absolute/output
 Bake the distant relief separately from the interactive sanctuary and skyline.
 """
-from math import sin, cos, exp, hypot
+from math import sin, cos, exp, hypot, tau, pi, atan2
 import random
 import sys
 from pathlib import Path
@@ -16,11 +16,11 @@ scene = bpy.context.scene
 rng = random.Random(630)
 noise.seed_set(630)
 scene.render.engine = 'CYCLES'
-scene.cycles.samples = 5
+scene.cycles.samples = 3
 scene.cycles.max_bounces = 2
 scene.cycles.use_denoising = False
-scene.render.resolution_x = 1440
-scene.render.resolution_y = 1280
+scene.render.resolution_x = 4096
+scene.render.resolution_y = 960
 scene.render.resolution_percentage = 100
 scene.render.film_transparent = True
 scene.render.image_settings.file_format = 'PNG'
@@ -36,8 +36,12 @@ sun.angle = .04
 sun.color = (1,.81,.6)
 bpy.ops.object.camera_add(location=(0,-140,82))
 camera = scene.camera = bpy.context.object
-camera.rotation_euler = Vector((0,140,-20)).to_track_quat('-Z','Y').to_euler()
-camera.data.lens = 32
+# Level panoramic camera. The image center looks along the original wadi.
+camera.rotation_euler = (pi/2, 0, 0)
+camera.data.type = 'PANO'
+camera.data.panorama_type = 'EQUIRECTANGULAR'
+camera.data.latitude_max = .47
+camera.data.latitude_min = -1.01
 camera.data.clip_end = 1600
 
 def stone(name, low, high):
@@ -69,7 +73,7 @@ def stone(name, low, high):
     haze.inputs['From Min'].default_value = 270
     haze.inputs['From Max'].default_value = 890
     haze.inputs['To Max'].default_value = .65
-    link(depth.outputs['View Z Depth'], haze.inputs[0])
+    link(depth.outputs['View Distance'], haze.inputs[0])
     air = nodes.new('ShaderNodeEmission')
     air.inputs[0].default_value = (.67,.62,.57,1)
     mix = nodes.new('ShaderNodeMixShader')
@@ -112,37 +116,39 @@ def relief(x, y):
     braid = abs(lateral + 3.4*sin(.18*y) + 1.7*rough)
     # An uninterrupted plain extends under the two nearer mountain meshes.
     # The high ranges start beyond the furthest street.
+    radius = hypot(x, y+140)
     mountain = 0.
-    if y > 145:
-        peaks = 0.
-        for px, py, height, width in spurs:
-            peaks += height * exp(-((x-px)**2 + .68*(y-py)**2)/(width*width))
-        # Long diagonal fans open a sight line through the pass. The village
-        # stops short of the nearest toe, even at the outer edges of the frame.
-        edge = 155 + 105*exp(-((x-8)/67)**2) + 14*sin(x*.038) + 16*noise.noise(p*2)
-        pass_gap = smooth((abs(x - 24*sin(y*.021)) + (y-435)*.42 + 18)/98)
-        mountain = smooth((y-edge)/164) * (.25 + .75*pass_gap) * (peaks + ridge(x,y)*1.34)
-    z = mountain + max(y,0)*.022 + 2.15*noise.noise(p*2) + .36*rough + .95*noise.noise(p*3)
+    if radius > 235:
+        a = atan2(x, y+140)
+        # Vary the distance to the foothills around the whole camera orbit.
+        edge = 308 + 25*cos(5*a) + 14*sin(11*a) + 16*noise.noise(p*2)
+        near = exp(-((radius-482-41*sin(8*a))/92)**2)
+        far = exp(-((radius-672-43*cos(7*a))/127)**2)
+        peaks = (near * (68 + 27*sin(9*a) + 21*cos(16*a) + 14*sin(25*a))
+                 + far * (91 + 34*cos(10*a) + 19*sin(18*a)))
+        gap = 1 - .78*exp(-(a/.14)**2) * near
+        mountain = smooth((radius-edge)/125) * gap * (peaks + 1.55*ridge(x,y))
+    z = mountain + radius*.016 + 2.15*noise.noise(p*2) + .36*rough + .95*noise.noise(p*3)
     z -= 1.65*(1-smooth((bank-4)/2)) + .32*(1-smooth((bank-8)/1.3))
     z -= .42*(1-smooth(braid/1.65)) * (1-smooth(bank/7))
     z += .24*noise.noise(p*16)
     return z, bank, mountain
 
 
-spurs = [(-114,345,95,64), (132,412,80,72), (-255,391,60,78),
-         (248,345,62,71), (36,585,72,115)]
 verts, faces, materials = [], [], []
-# Increase vertex spacing with distance from the camera.
-cols = 641
-for j in range(820):
-    y = -54 + j*.26 + .00086*j*j
+# A closed mesh so the two ends of the panorama share the same geometry.
+cols = 1600
+for j in range(410):
+    radius = 33 + 1.05*j + .00345*j*j
     for i in range(cols):
-        x = (i-cols//2)*(.285 + .00023*j + .00000155*j*j)
+        a = tau*i/cols
+        x, y = radius*sin(a), radius*cos(a)-140
         z, bank, mountain = relief(x, y)
         verts.append((x,y,z))
-        if i and j:
-            k = len(verts)-1
-            faces.append((k-cols-1,k-cols,k,k-1))
+        if j:
+            k = j*cols+i
+            n = j*cols+(i+1)%cols
+            faces.append((k-cols,n-cols,n,k))
             materials.append(0 if mountain>6+rng.random()*3 else
                              3 if mountain>1+rng.random()*3 else
                              2 if bank < 4.7+rng.random() else 1)
@@ -159,9 +165,12 @@ for f in mesh.polygons:
 
 # Broken fragments with irregular crowns and partly buried bases.
 verts, faces = [], []
-for _ in range(33000):
-    y = rng.uniform(-40,242)
-    x = rng.uniform(-124,124) if rng.random()<.7 else channel(y)+rng.choice((-1,1))*rng.uniform(2,10)
+for _ in range(59000):
+    a = rng.uniform(-pi, pi)
+    r = rng.uniform(46, 326)
+    x, y = r*sin(a), r*cos(a)-140
+    if rng.random() < .14:
+        x = channel(y)+rng.choice((-1,1))*rng.uniform(2,10)
     if hypot(x, y-84) < 12:
         continue
     z, bank, mountain = relief(x, y)

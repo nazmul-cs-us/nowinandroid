@@ -71,7 +71,9 @@ class HaramPanorama {
         val next = (zoom * factor).coerceIn(1f, if (showingCity) 10f else 3f)
         val ratio = next / zoom
         offsetX = (to.x - (from.x - offsetX) * ratio).coerceIn(1f - next, 0f)
-        offsetY = (to.y - (from.y - offsetY) * ratio).coerceIn((1f - next) * .8f, (1f - next) * .25f)
+        // The city panorama includes peaks above the legacy artwork's upper limit.
+        val top = if (showingCity) 0f else (1f - next) * .25f
+        offsetY = (to.y - (from.y - offsetY) * ratio).coerceIn((1f - next) * .8f, top)
         magnification.floatValue = next
     }
 
