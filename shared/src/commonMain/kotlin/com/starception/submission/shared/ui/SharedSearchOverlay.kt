@@ -193,7 +193,6 @@ fun SharedSearchOverlay(controller: SharedSearchController, onOpenProfile: () ->
     ) {
         Column(
             modifier = Modifier
-                .desktopPageWidth(desktopListWidth)
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(horizontal = if (LocalNativeDesktopNavigation.current) desktopGutter else 16.dp)

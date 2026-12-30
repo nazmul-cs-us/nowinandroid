@@ -98,7 +98,7 @@ private fun QiblaMaterialPage(
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .widthIn(max = 760.dp)
+                .widthIn(max = readerLimit(760.dp))
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .padding(horizontal = 16.dp),

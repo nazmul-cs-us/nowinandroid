@@ -752,7 +752,7 @@ internal fun QuranDetailScreen(
     }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val desktopReader = LocalNativeDesktopNavigation.current && hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)
-    val readerWidth = minOf(maxWidth, readerLimit(720.dp))
+    val readerWidth = minOf(maxWidth, readerLimit(720.dp, maxWidth))
     val headerCollapseOffset = remember { mutableFloatStateOf(0f) }
     // The ayah list drives the floating surah name and the play FAB's
     // hide-on-scroll behavior, matching Android's scrollState.
@@ -1274,7 +1274,7 @@ internal fun QuranDetailScreen(
     }
     if (desktopReader) {
         Column(
-            Modifier.align(Alignment.TopCenter).widthIn(max = desktopReaderWidth).fillMaxSize()
+            Modifier.align(Alignment.TopCenter).fillMaxSize()
                 .safeDrawingPadding().padding(horizontal = 24.dp),
         ) {
             DetailToolbar(
@@ -3518,7 +3518,7 @@ private fun HadithReaderLayout(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.desktopPageWidth(desktopReaderWidth).fillMaxSize().safeDrawingPadding()
+        Column(Modifier.fillMaxSize().safeDrawingPadding()
             .padding(horizontal = if (LocalNativeDesktopNavigation.current) desktopGutter else 0.dp)) {
             DetailToolbar(
                 onBack = onBack,
@@ -3595,7 +3595,7 @@ private fun HadithDetailPage(
                 }
             }
         }
-        Row(Modifier.widthIn(max = desktopReaderWidth).fillMaxSize(),
+        Row(Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(desktopPaneGap, Alignment.CenterHorizontally)) {
             if (split) {
                 Column(Modifier.fillMaxWidth(.33f).verticalScroll(rememberScrollState())
@@ -5816,7 +5816,7 @@ private fun TopicPageScaffold(
                 val expanded = maxWidth >= EXPANDED_WIDTH
                 Column(
                     modifier = Modifier
-                        .widthIn(max = if (LocalNativeDesktopNavigation.current) desktopListWidth else 900.dp)
+                        .widthIn(max = readerLimit(900.dp))
                         .fillMaxSize()
                         .align(Alignment.TopCenter)
                         .safeDrawingPadding(),
@@ -6295,11 +6295,7 @@ internal fun SharedDetailScaffold(
     AdaptiveSurface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val desktop = LocalNativeDesktopNavigation.current
-            val pageWidth = when {
-                !desktop -> maxContentWidth
-                maxContentWidth >= 900.dp -> desktopListWidth
-                else -> desktopFormWidth
-            }
+            val pageWidth = readerLimit(maxContentWidth, maxWidth)
             Column(
                 modifier = Modifier
                     .widthIn(max = pageWidth)
@@ -6343,7 +6339,7 @@ private fun TopLevelScaffold(
         modifier = Modifier.fillMaxSize().background(screenCanvasBrush()),
     ) {
         val page: @Composable () -> Unit = {
-            BoxWithConstraints(Modifier.desktopPageWidth(desktopReaderWidth).fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
                 // The native rail lives outside these bounds. Only an in-content
                 // Compose rail needs an additional leading gutter.
                 val desktop = LocalNativeDesktopNavigation.current

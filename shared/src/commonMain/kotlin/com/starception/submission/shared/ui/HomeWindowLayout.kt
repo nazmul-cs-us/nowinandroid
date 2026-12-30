@@ -15,7 +15,8 @@ internal data class HomeWindowLayout(
 internal fun homeWindowLayout(width: Float, fontScale: Float = 1f, desktop: Boolean = false): HomeWindowLayout {
     val available = width.coerceAtLeast(0f)
     val gutter = minOf(if (available >= 840f) 32f else 24f, available / 4f)
-    val content = (available - 2f * gutter).coerceIn(0f, if (desktop) 1200f else 960f)
+    val inner = available - 2f * gutter
+    val content = if (desktop) inner else minOf(inner, 960f)
     val columns = when {
         content / fontScale.coerceAtLeast(1f) >= 900f -> 3
         content / fontScale.coerceAtLeast(1f) >= 300f -> 2
@@ -49,7 +50,7 @@ internal fun dashboardLayout(width: Float, fontScale: Float, windowHeight: Float
     val sceneWidth = if (split) minOf(width * .45f, 760f, windowHeight * 1.35f) else width
     val height = if (split) windowHeight else (windowHeight * .48f).coerceIn(360f, 560f)
         .coerceAtMost(width * .67f).coerceAtLeast(348f * scale)
-    val feed = if (split) minOf(width - sceneWidth, desktopFeedLimit) else width
+    val feed = if (split) width - sceneWidth else width
     val content = (feed - 2 * gutter).coerceAtLeast(0f)
     val columns = when {
         content >= 3 * 168f * scale + 24f -> 3
@@ -59,5 +60,3 @@ internal fun dashboardLayout(width: Float, fontScale: Float, windowHeight: Float
     val readingColumns = if (content >= 2 * 320f * scale + 16f) 2 else 1
     return DashboardLayout(gutter, split, sceneWidth, height, columns, 110f * scale, readingColumns)
 }
-
-internal const val desktopFeedLimit = 1200f

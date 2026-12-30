@@ -127,11 +127,11 @@ internal fun ImmersiveDetailScaffold(
     AdaptiveSurface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val desktop = LocalNativeDesktopNavigation.current
-            val pageWidth = readerLimit(maxContentWidth)
+            val pageWidth = readerLimit(maxContentWidth, maxWidth)
             if (desktop && !collapsibleHeader && pinnedTopBar == null &&
                 hasRoomForReaderPanes(maxWidth.value, LocalDensity.current.fontScale)) {
                 Row(
-                    Modifier.align(Alignment.TopCenter).widthIn(max = desktopReaderWidth).fillMaxSize()
+                    Modifier.align(Alignment.TopCenter).fillMaxSize()
                         .safeDrawingPadding().padding(horizontal = desktopGutter, vertical = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(desktopPaneGap),
                 ) {

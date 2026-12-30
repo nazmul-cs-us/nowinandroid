@@ -28,10 +28,10 @@ class HomeWindowLayoutTest {
         assertEquals(1, homeWindowLayout(540f, 2f).prayerColumns)
     }
     @Test fun desktopContentUsesWideWindowsWithoutOverflowingNarrowOnes() {
-        assertEquals(1200f, homeWindowLayout(1600f, desktop = true).contentWidth)
+        assertEquals(1536f, homeWindowLayout(1600f, desktop = true).contentWidth)
         for (width in listOf(400f, 600f, 900f, 1440f, 2400f)) {
             val layout = homeWindowLayout(width, desktop = true)
-            assertTrue(layout.contentWidth + layout.gutter * 2 <= width)
+            assertEquals(width, layout.contentWidth + layout.gutter * 2)
             assertEquals(layout.contentWidth, layout.headerWidth)
         }
     }
@@ -78,7 +78,7 @@ class HomeWindowLayoutTest {
                 val layout = dashboardLayout(width.toFloat(), scale)
                 if (wasSplit) assertTrue(layout.sideBySide)
                 wasSplit = layout.sideBySide
-                val feed = if (layout.sideBySide) minOf(width - layout.artworkWidth, desktopFeedLimit) else width.toFloat()
+                val feed = if (layout.sideBySide) width - layout.artworkWidth else width.toFloat()
                 val available = feed - layout.gutter * 2
                 assertTrue(layout.prayerRowHeight >= 96f * scale)
                 if (layout.prayerColumns == 3) assertTrue((available - 24f) / 3 >= 168f * scale)

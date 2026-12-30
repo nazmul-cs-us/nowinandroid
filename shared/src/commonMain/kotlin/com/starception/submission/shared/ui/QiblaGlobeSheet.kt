@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.starception.submission.shared.qibla.HeadingProvider
 import com.starception.submission.shared.qibla.HeadingReading
@@ -66,7 +67,7 @@ internal fun QiblaGlobeSheet(latitude: Double, longitude: Double, onDismiss: () 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(
-        sheetMaxWidth = readerSheetWidth(),
+        sheetMaxWidth = if (LocalNativeDesktopNavigation.current) Dp.Unspecified else readerSheetWidth(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },

@@ -119,7 +119,7 @@ fun PrayerSettingsScreen(
             val split = desktop && hasRoomForSettingsColumns(maxWidth.value, LocalDensity.current.fontScale)
             Column(
                 modifier = Modifier
-                    .widthIn(max = if (split) desktopListWidth else if (desktop) desktopFormWidth else 760.dp)
+                    .widthIn(max = readerLimit(760.dp, maxWidth))
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .padding(horizontal = if (desktop) desktopGutter else 16.dp),

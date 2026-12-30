@@ -206,10 +206,8 @@ internal fun DesktopHome(
         if (layout.sideBySide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(layout.artworkWidth.dp).fillMaxHeight()) { artwork() }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = desktopFeedLimit.dp).fillMaxSize().verticalScroll(scrollState)) {
-                        feed()
-                    }
+                Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(scrollState)) {
+                    feed()
                 }
             }
         } else {

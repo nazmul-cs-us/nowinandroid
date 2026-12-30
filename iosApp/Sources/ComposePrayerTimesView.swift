@@ -927,7 +927,7 @@ private struct NativePrayerTabShell: View {
     private var usesPhoneDock: Bool { UIDevice.current.userInterfaceIdiom == .phone && !isDesktop }
     private var showsNavigation: Bool { !insightImmersive && destinationChrome[activeOwner] != true }
     private var showsVoice: Bool { showsNavigation && selectedTab != 7 }
-    private var usesRail: Bool { windowSize.width >= 600 && windowSize.height >= 360 }
+    private var usesRail: Bool { windowSize.width >= 600 }
     private var showsRail: Bool { usesRail && showsNavigation }
     private var hidesNativeTabBar: Bool { usesPhoneDock || usesRail || !showsNavigation }
 
@@ -1030,7 +1030,17 @@ private struct NativePrayerTabShell: View {
         }
     }
 
-    private var navigationRail: some View {
+    @ViewBuilder private var navigationRail: some View {
+        // Short Mac windows still have room for a wide page.
+        if windowSize.height < 360 {
+            ScrollView(.vertical, showsIndicators: false) { railControls }
+                .frame(width: railWidth)
+        } else {
+            railControls
+        }
+    }
+
+    private var railControls: some View {
         // Keep 44-point hit targets even in a short window.
         VStack(spacing: 8) {
             VStack(spacing: windowSize.height >= 392 ? 6 : 0) {
@@ -1399,8 +1409,10 @@ private struct MorePrayerTabsView: View {
         }
     }
 
+    private var includesForYou: Bool { FamilyRollout.shared.showForYou() }
+
     @ViewBuilder private var destinations: some View {
-        if FamilyRollout.shared.showForYou() {
+        if includesForYou {
             destination("For you", symbol: "shippingbox", index: 1)
         }
         destination("Course", symbol: "play.rectangle", index: 3)
@@ -1411,13 +1423,18 @@ private struct MorePrayerTabsView: View {
         NavigationStack(path: $path) {
             Group {
                 if usesRail {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 16)],
-                                  alignment: .leading, spacing: 16) {
-                            destinations
+                    GeometryReader { pane in
+                        // Count only visible destinations so there are no empty grid tracks.
+                        let capacity = max(1, Int((pane.size.width - 48 + 16) / (260 + 16)))
+                        let count = min(includesForYou ? 3 : 2, capacity)
+                        ScrollView {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: count),
+                                      alignment: .leading, spacing: 16) {
+                                destinations
+                            }
+                            .buttonStyle(.plain)
+                            .padding(24)
                         }
-                        .buttonStyle(.plain)
-                        .padding(24)
                     }
                 } else {
                     List { destinations }

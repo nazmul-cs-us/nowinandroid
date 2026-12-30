@@ -239,7 +239,6 @@ struct FamilyView: View {
                     }
                     .padding(.top, store.signedIn ? 12 : 24).padding(.bottom, 100)
                     .frame(minHeight: viewport.size.height, alignment: .top)
-                    .frame(maxWidth: store.signedIn ? .infinity : 520)
                     .frame(maxWidth: .infinity).background(store.signedIn ? colors.panel : colors.panel.opacity(0.78))
                     .clipShape(FamilyTopCorners(radius: 32, topRight: store.signedIn ? 0 : 32))
                 }
@@ -979,13 +978,13 @@ private struct FamilyCallView: View {
                     VStack(spacing: 12) {
                         outgoingVideoCaller(call, compact: true).frame(height: max(300, size.height * 0.55))
                         outgoingVideoControls
-                    }.frame(maxWidth: 960).frame(maxWidth: .infinity)
+                    }.frame(maxWidth: .infinity)
                 }
             } else {
                 VStack(spacing: 12) {
                     outgoingVideoCaller(call, compact: size.height < 700)
                     outgoingVideoControls.fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: 960).frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity)
             }
         }.padding(12).background(colors.panel.ignoresSafeArea())
             .tint(forest).accessibilityIdentifier("family-outgoing-video")
@@ -1080,13 +1079,13 @@ private struct FamilyCallView: View {
                     VStack(spacing: 12) {
                         voiceCallerCard(call, compact: true).frame(height: max(240, size.height * 0.42))
                         voiceControlShelf(call)
-                    }.frame(maxWidth: 960).frame(maxWidth: .infinity)
+                    }.frame(maxWidth: .infinity)
                 }
             } else {
                 VStack(spacing: 12) {
                     voiceCallerCard(call, compact: compact)
                     voiceControlShelf(call).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: 960).frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity)
             }
         }.padding(12).background(colors.panel.ignoresSafeArea())
             .accessibilityIdentifier("family-voice-call")
@@ -1500,7 +1499,6 @@ private struct FamilyChatView: View {
                     .accessibilityLabel("Send message")
             }.padding(16).background(colors.panel)
         }
-        .frame(maxWidth: inline ? 820 : .infinity)
         .frame(maxWidth: .infinity)
         .background(colors.panel.ignoresSafeArea())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)

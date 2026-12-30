@@ -222,7 +222,9 @@ internal fun preferredInsightExpansionExtent(
     return contentSizedInsightExtent(logicalPage, restingHeight, maximumHeight, measuredHeight)
 }
 
-private fun readingPaneWidth(window: Dp): Dp = (window - 44.dp).coerceIn(640.dp, 1120.dp)
+@Composable
+private fun readingPaneWidth(window: Dp): Dp =
+    (window - 44.dp).coerceIn(640.dp, readerLimit(1120.dp))
 
 /** The swipeable insight tiles at the top of the home page. */
 @Composable
@@ -1198,9 +1200,9 @@ fun InsightPager(
             // in the top-right control slot, instead of a separate heading row.
             if (immersiveHome && isExpanded) {
                 val readerWidth = when (expandedLogicalPage) {
-                    0 -> readerLimit(768.dp)
+                    0 -> readerLimit(768.dp, maxWidth)
                     2 -> readingPaneWidth(maxWidth) + 44.dp
-                    else -> readerLimit(640.dp) + 44.dp
+                    else -> readerLimit(640.dp, maxWidth) + 44.dp
                 }
                 val endInset = ((maxWidth - readerWidth) / 2)
                     .coerceAtLeast(0.dp)
@@ -2799,7 +2801,7 @@ private fun ArtworkTile(
                     },
                 ),
         ) {
-            val paneWidth = if (wideReading) readingPaneWidth(maxWidth) else readerLimit(640.dp)
+            val paneWidth = if (wideReading) readingPaneWidth(maxWidth) else readerLimit(640.dp, maxWidth)
             val controlInset = if (fluidFullBleed && isExpanded)
                 ((maxWidth - paneWidth - 44.dp) / 2).coerceAtLeast(0.dp) else 0.dp
             Image(

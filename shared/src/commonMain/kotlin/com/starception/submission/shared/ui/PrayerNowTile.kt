@@ -166,7 +166,7 @@ fun PrayerNowTile(
         ) {
         // The complete generated scene counter-scrolls as one layer, matching
         // Android's Prayer Now depth so the sky does not feel static mid-swipe.
-        val paneLimit = readerLimit(768.dp)
+        val paneLimit = readerLimit(768.dp, maxWidth)
         val controlInset = if (immersiveReader) ((maxWidth - paneLimit) / 2).coerceAtLeast(0.dp) else 0.dp
         val sceneBaseScale = 1.14f
         Box(

@@ -118,7 +118,7 @@ internal fun CourseDetailScreen(
 
     AdaptiveSurface(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.desktopPageWidth(desktopFormWidth).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 28.dp),
         ) {
             // Toolbar
