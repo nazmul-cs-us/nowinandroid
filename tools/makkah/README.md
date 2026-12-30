@@ -9,8 +9,9 @@ From the repository root with Blender 4.3 and a writable output directory, run
 ```sh
 out="$(mktemp -d)"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/valley.py -- "$out"
+blender -b -t 2 --python-exit-code 1 -P tools/makkah/masonry.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/build.py -- "$out"
-cp "$out/makkah-valley.png" "$out/makkah-banks.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
+cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-banks.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
 ```
 
 The output directory also contains two editable Blender projects. Valley.blend holds the mountain mesh, dry wadi, loose rock, and sunlight. The two 1440 × 1280 Cycles renders share a single camera. Keep the floor and distant peaks in `makkah-valley.png` and the foreground ridges in `makkah-banks.png`. The banks are split at the image midpoint. Keep the channel clear at that seam. The valley floor acts as a holdout for the second pass. Both passes leave the sky transparent. In valley.py, channel() sets the winding gravel bed, spurs sets the major peaks, and the camera depth controls the dust haze. Keep the central terrace open for the animated construction. Makkah-City.blend holds the layout and camera rig. The app uses the transparent terrain render, building footprints and construction times, and the 973 camera samples exported from the 24 fps rig.
