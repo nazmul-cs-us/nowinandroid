@@ -38,6 +38,9 @@ internal data class Landmark(
 )
 
 internal const val HISTORY_END = 40.5f
+private const val ERA_BREAK = 3.0
+// Blender times for the four historic scenes and the dated modern expansions.
+private val stops = doubleArrayOf(5.0, 10.0, 15.0, 19.5, 25.0, 27.5, 30.5, 33.5)
 
 internal data class CityShot(val turn: Float, val elevation: Float, val scale: Float)
 
@@ -62,7 +65,9 @@ internal class CityTimeline {
         private set
     var seconds by mutableFloatStateOf(0f)
         private set
-    private var phase = 0.0
+    private var position = 0.0
+    private var remainingBreak = 0.0
+    val holding get() = remainingBreak > 0.0
     val modern get() = chapter == 4
     var playing by mutableStateOf(true)
     val chapter by derivedStateOf {
@@ -78,15 +83,44 @@ internal class CityTimeline {
         if (buildings.isEmpty()) return
         walkingSeconds += walkingDelta
         if (!playing) return
-        // Fold an uninterrupted clock over both ends. Carry any partial frame into
-        // the return trip without reversing the independent Tawaf clock.
-        val period = HISTORY_END * 2.0
-        phase = (phase + delta) % period
-        seconds = minOf(phase, period - phase).toFloat()
+        var left = delta.toDouble()
+        while (left > 0.0) {
+            if (holding) {
+                val waited = minOf(left, remainingBreak)
+                remainingBreak -= waited
+                left -= waited
+                continue
+            }
+            val next = stops.firstOrNull { it > position } ?: HISTORY_END.toDouble()
+            val travel = next - position
+            if (left < travel) {
+                position += left
+                break
+            }
+            position = next
+            left -= travel
+            if (position >= HISTORY_END) {
+                playing = false
+                break
+            }
+            remainingBreak = ERA_BREAK
+        }
+        seconds = position.toFloat()
     }
+
+    fun togglePlayback() {
+        if (!playing && position >= HISTORY_END) {
+            position = 0.0
+            seconds = 0f
+            remainingBreak = 0.0
+        }
+        playing = !playing
+    }
+
     fun seek(index: Int) {
         seconds = when (index) { 0 -> 5f; 1 -> 10f; 2 -> 15f; 3 -> 19.5f; else -> HISTORY_END }
-        phase = seconds.toDouble()
+        position = seconds.toDouble()
+        remainingBreak = 0.0
         playing = false
     }
 }
@@ -165,13 +199,13 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
             Box(
                 Modifier.size(44.dp).clickable {
                     camera.choosingEra = false
-                    time.playing = !playing
+                    time.togglePlayback()
                 },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (playing) "Pause history" else "Play history",
+                    if (playing) "Pause history" else if (time.seconds == HISTORY_END) "Replay history" else "Play history",
                     tint = Color.White,
                     modifier = Modifier.size(29.dp).background(Color(0x66101D29), CircleShape).padding(6.dp),
                 )

@@ -47,6 +47,42 @@ class MakkahMotionTest {
         assertEquals(31f, camp.x, .001f)
     }
 
+    @Test fun residentsKeepTheirAppearanceWhenTheProcessionChangesSize() {
+        for (count in listOf(0, 11, 76, 181, 91, 641, 91, 11)) {
+            for (j in 0 until 192) assertEquals(1000 + j, walkerId(count + j, count))
+            for (i in 0 until count) assertEquals(i, walkerId(i, count))
+        }
+    }
+
+    @Test fun populationTransitionsAreGradualAndReversible() {
+        for (capacity in listOf(641, 192)) {
+            for (i in listOf(0, 8, 29, 64, capacity - 1)) {
+                var previous = 0f
+                var partial = false
+                for (step in 0..capacity * 10) {
+                    val alpha = walkerOpacity(i, step / 10f, capacity)
+                    assertTrue(alpha >= previous && alpha <= 1f)
+                    if (alpha > 0f && alpha < 1f) partial = true
+                    previous = alpha
+                }
+                assertTrue(partial)
+                assertEquals(1f, previous, .0001f)
+            }
+        }
+    }
+
+    @Test fun caravanCrossesTheEdgeBeforeEnteringOrLeavingTheEra() {
+        for (visitor in 0..5) {
+            fun foot(time: Float) = caravanFootY(visitor, time, 380f, 500f, 10f)
+            assertTrue(foot(0f) - 32f > 500f)
+            assertEquals(380f, foot(5f))
+            assertTrue(foot(8.2f) - 32f > 500f)
+            for (frame in 1..492) {
+                assertTrue(kotlin.math.abs(foot(frame / 60f) - foot((frame - 1) / 60f)) < 2f)
+            }
+        }
+    }
+
     @Test fun caravanKeepsWalkingWhenAncientChapterIsSelected() {
         val time = CityTimeline()
         time.buildings = listOf(Landmark('K', 0f, 0f, 16f, 14f, 16f, 0f, 0))
@@ -71,33 +107,42 @@ class MakkahMotionTest {
         assertEquals(19.5f, time.seconds)
         assertNotEquals(before, pilgrimPosition(4, time.walkingSeconds, 0f, 1f))
         time.playing = true
-        time.advance(21f)
-        assertTrue(time.playing)
+        time.advance(33f)
+        assertFalse(time.playing)
         assertEquals(HISTORY_END, time.seconds)
         time.advance(2f)
-        assertEquals(HISTORY_END - 2f, time.seconds)
+        assertEquals(HISTORY_END, time.seconds)
         time.seek(1)
-        assertEquals(24f, time.walkingSeconds)
+        assertEquals(36f, time.walkingSeconds)
     }
 
-    @Test fun reversePlaybackResumesAndLoopsAcrossBothBoundaries() {
+    @Test fun pausesBetweenErasAndReplaysOnlyOnRequest() {
         val timeline = CityTimeline()
         timeline.buildings = listOf(Landmark('K', 0f, 0f, 10f, 10f, 10f, 0f, 0))
-        timeline.seek(4)
-        timeline.playing = true
+        for (stop in listOf(5f, 10f, 15f, 19.5f, 25f, 27.5f, 30.5f, 33.5f)) {
+            timeline.advance(stop - timeline.seconds + .5f)
+            assertTrue(timeline.holding)
+            assertEquals(stop, timeline.seconds)
+            val walking = timeline.walkingSeconds
+            timeline.togglePlayback()
+            timeline.advance(4f)
+            timeline.togglePlayback()
+            timeline.advance(2f)
+            assertEquals(stop, timeline.seconds)
+            assertEquals(walking + 6f, timeline.walkingSeconds)
+            timeline.advance(.75f)
+            assertEquals(stop + .25f, timeline.seconds)
+        }
+        timeline.advance(100f)
+        assertFalse(timeline.playing)
+        assertEquals(HISTORY_END, timeline.seconds)
+        timeline.togglePlayback()
+        assertEquals(0f, timeline.seconds)
+        timeline.advance(5.5f)
+        timeline.seek(2)
+        timeline.togglePlayback()
         timeline.advance(.25f)
-        assertEquals(HISTORY_END - .25f, timeline.seconds)
-        timeline.playing = false
-        timeline.advance(3f)
-        assertEquals(HISTORY_END - .25f, timeline.seconds)
-        timeline.playing = true
-        timeline.advance(1f)
-        assertEquals(HISTORY_END - 1.25f, timeline.seconds)
-        timeline.advance(HISTORY_END - 1f)
-        assertEquals(.25f, timeline.seconds)
-        timeline.advance(4f * HISTORY_END + .5f)
-        assertEquals(.75f, timeline.seconds)
-        assertTrue(timeline.playing)
+        assertEquals(15.25f, timeline.seconds)
     }
 
     @Test fun visitorEntersCirclesSevenTimesAndLeaves() {

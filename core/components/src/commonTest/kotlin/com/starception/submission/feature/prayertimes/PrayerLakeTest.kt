@@ -23,24 +23,24 @@ class PrayerLakeTest {
         assertEquals(1f, state.zoom)
     }
 
-    @Test fun cityPausesAtSelectedEraAndReversesAtTheFinalEra() {
+    @Test fun cityPausesAtSelectedEraAndStopsAtTheFinalEra() {
         val camera = HaramPanorama()
         val timeline = camera.timeline
         timeline.advance(10f)
         assertEquals(0f, timeline.seconds)
         timeline.buildings = listOf(Landmark('K', 0f, 0f, 1f, 1f, 1f, 0f, 0))
-        timeline.advance(10f)
+        timeline.advance(13f)
         assertEquals(1, timeline.chapter)
         timeline.seek(2)
         timeline.advance(10f)
         assertEquals(2, timeline.chapter)
         assertFalse(timeline.playing)
         timeline.playing = true
-        timeline.advance(30f)
-        assertEquals(36f, timeline.seconds)
+        timeline.advance(45f)
+        assertEquals(HISTORY_END, timeline.seconds)
         assertTrue(timeline.modern)
         assertTrue(camera.showingCity)
-        assertTrue(timeline.playing)
+        assertFalse(timeline.playing)
         timeline.seek(3)
         assertFalse(timeline.modern)
         timeline.seek(4)

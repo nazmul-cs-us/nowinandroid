@@ -20,7 +20,7 @@ The shared Compose renderer in MakkahCity.kt projects each structure on the devi
 
 ## Timing
 
-The scene runs for 40.5 seconds each way in an 81-second loop. Tap the displayed year to reveal the chapter controls. Choosing a chapter pauses playback and reveals its caption on taller screens. The five chapter stops are at 5, 10, 15, 19.5, and 40.5 seconds. Playback from the last chapter runs backward. Pause and resume preserve direction. Camera samples store turns, elevation in radians, and projected scale relative to a 500-pixel tile. Keep the Kotlin duration and camera sample rate in sync with build.py.
+The 40.5-second animation holds for three seconds at each of eight dates before stopping at the present day. Visitors keep walking during each break. Tap the displayed year to reveal the chapter controls. Choosing a chapter pauses playback and reveals its caption on taller screens. The five chapter stops are at 5, 10, 15, 19.5, and 40.5 seconds. Play at the final chapter restarts the journey. Manual pause preserves the remaining break. Camera samples store turns, elevation in radians, and projected scale relative to a 500-pixel tile. Keep the Kotlin duration and camera sample rate in sync with build.py.
 
 ## Check changes
 

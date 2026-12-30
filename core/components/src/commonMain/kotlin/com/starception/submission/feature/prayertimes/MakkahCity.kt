@@ -138,6 +138,33 @@ private fun homesAlongStreets(layout: List<Landmark>, extent: Float): List<Offse
         }
     }
 
+// Keep the resident identities separate from the procession as each era fills.
+internal fun walkerId(slot: Int, regular: Int) =
+    if (slot < regular) slot else 1000 + (slot - regular)
+
+internal fun walkerOpacity(index: Int, count: Float, capacity: Int): Float {
+    // Stagger arrivals over a band of the population. At capacity even the
+    // last visitor is fully visible. Reversing the timeline retraces the fade.
+    val band = minOf(capacity * .25f, maxOf(1f, count * .16f))
+    return progress((count - index * (capacity - band) / capacity) / band)
+}
+
+private class WalkerPaths {
+    val shadows = Path()
+    val legs = Path()
+    val robes = List(3) { Path() }
+    val folds = Path()
+    val heads = Path()
+
+    fun clear() {
+        shadows.rewind()
+        legs.rewind()
+        robes.forEach { it.rewind() }
+        folds.rewind()
+        heads.rewind()
+    }
+}
+
 // Each visitor joins from an arcade, makes seven counterclockwise circuits,
 // then leaves through the next arcade. Keep the timing independent of era changes.
 internal fun pilgrimPosition(
@@ -274,11 +301,8 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val lightRobe = lerp(sand, Color.White, .68f)
         val brownRobe = lerp(granite, sand, .46f)
         // Batch the two halves of the procession independently. Each path has one paint.
-        val shadows = Path()
-        val legs = Path()
-        val robes = List(3) { Path() }
-        val folds = Path()
-        val heads = Path()
+        val batches = Array(12) { WalkerPaths() }
+        val opacity = IntArray(feet.size)
         val fabrics = listOf(dark, brownRobe, lightRobe)
         fun Path.segment(a: Offset, b: Offset) {
             moveTo(a.x, a.y)
@@ -706,17 +730,21 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     }
                 }
             }
-            val regular = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
-                - modern * 90 + progress((t - 26f) / 3.2f) * 550).toInt()
+            val regularCount = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
+                - modern * 90 + progress((t - 26f) / 3.2f) * 550)
             val walking = timeline.walkingSeconds
-            val extra = (sky.value.prayerActivity * progress((t - 2f) / 2f) *
-                (28f + 44f * town + 40f * court + 80f * modern)).toInt()
+            val extraCount = (sky.value.prayerActivity * progress((t - 2f) / 2f) *
+                (28f + 44f * town + 40f * court + 80f * modern))
+            val regular = ceil(regularCount * 1.2f).toInt().coerceAtMost(641)
+            val extra = ceil(extraCount * 1.2f).toInt().coerceAtMost(192)
             val people = regular + extra
             for (i in 0 until regular) {
+                opacity[i] = (walkerOpacity(i, regularCount, 641) * batches.size).roundToInt()
                 val point = pilgrimPosition(i, walking, modern, ottoman)
                 feet[i] = if (point.isSpecified) project(point.x, point.y).packedValue else Offset.Unspecified.packedValue
             }
             for (j in 0 until extra) {
+                opacity[regular + j] = (walkerOpacity(j, extraCount, 192) * batches.size).roundToInt()
                 val door = camp[j % camp.size].door
                 val index = 1000 + j
                 val gate = index % 4
@@ -742,15 +770,13 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val offset = Offset(camera.offsetX * w, camera.offsetY * h)
             fun drawWalkers(inFront: Boolean) {
                 if (people == 0) return
-                shadows.rewind()
-                legs.rewind()
-                robes.forEach { it.rewind() }
-                folds.rewind()
-                heads.rewind()
                 val detail = scale * zoom > 2.6f
-                for (i in 0 until people) {
-                    val foot = Offset(feet[i])
+                for (slot in 0 until people) {
+                    if (opacity[slot] == 0) continue
+                    val foot = Offset(feet[slot])
                     if (!foot.isSpecified || (foot.y > center.y) != inFront) continue
+                    val i = walkerId(slot, regular)
+                    val batch = batches[opacity[slot] - 1]
                     val height = scale * (1.46f + (i % 5) * .065f + .26f * early)
                     val gait = walking * (4.3f + (i % 13) * .12f) + i * 2.4f
                     val step = sin(gait)
@@ -758,29 +784,34 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         height * .78f * forward + abs(step) * scale * .052f)
                     val halfWidth = Offset(scale * (.23f + .07f * early), 0f)
                     val hem = foot - Offset(0f, height * .1f * forward)
-                    shadows.segment(foot, foot + Offset(height * (.68f - 1.48f * afternoon), height * (.32f - .18f * afternoon)))
+                    batch.shadows.segment(foot, foot + Offset(height * (.68f - 1.48f * afternoon), height * (.32f - .18f * afternoon)))
                     if (detail) {
                         // A tangent to the projected orbit keeps the stride aligned through camera turns.
                         val tangent = Offset(foot.y - center.y, -(foot.x - center.x) * up * up)
                         val stride = tangent * (step * scale * .21f / tangent.getDistance().coerceAtLeast(.01f))
                         val knee = foot - Offset(0f, height * .28f * forward)
-                        legs.segment(knee, foot - stride)
-                        legs.segment(knee, foot + stride)
-                        folds.segment(hem + halfWidth * .48f, shoulder + halfWidth * .4f)
+                        batch.legs.segment(knee, foot - stride)
+                        batch.legs.segment(knee, foot + stride)
+                        batch.folds.segment(hem + halfWidth * .48f, shoulder + halfWidth * .4f)
                     }
-                    val robe = robes[min(i % 4, 2)]
+                    val robe = batch.robes[min(i % 4, 2)]
                     robe.segment(hem - halfWidth, hem + halfWidth)
                     robe.lineTo(shoulder.x + halfWidth.x * .76f, shoulder.y)
                     robe.lineTo(shoulder.x - halfWidth.x * .76f, shoulder.y)
                     robe.close()
                     val head = shoulder - Offset(0f, scale * (.14f + .04f * early) * forward)
-                    heads.segment(head, head + Offset(0f, .02f * scale))
+                    batch.heads.segment(head, head + Offset(0f, .02f * scale))
                 }
-                drawPath(shadows, shadow, style = Stroke(scale * .42f, cap = StrokeCap.Round))
-                if (detail) drawPath(legs, recess, style = Stroke(scale * .13f, cap = StrokeCap.Round))
-                robes.forEachIndexed { i, robe -> drawPath(robe, fabrics[i]) }
-                if (detail) drawPath(folds, shadow, style = Stroke(scale * .16f))
-                drawPath(heads, granite, style = Stroke(scale * (.33f + early * .09f), cap = StrokeCap.Round))
+                batches.forEachIndexed { level, batch ->
+                    if (batch.heads.isEmpty) return@forEachIndexed
+                    val alpha = (level + 1f) / batches.size
+                    drawPath(batch.shadows, shadow, alpha, style = Stroke(scale * .42f, cap = StrokeCap.Round))
+                    if (detail) drawPath(batch.legs, recess, alpha, style = Stroke(scale * .13f, cap = StrokeCap.Round))
+                    batch.robes.forEachIndexed { i, robe -> drawPath(robe, fabrics[i], alpha) }
+                    if (detail) drawPath(batch.folds, shadow, alpha, style = Stroke(scale * .16f))
+                    drawPath(batch.heads, granite, alpha, style = Stroke(scale * (.33f + early * .09f), cap = StrokeCap.Round))
+                    batch.clear()
+                }
             }
             // The four walls share one expanded footprint. Each pass starts at
             // a corner and follows the two adjacent walls to the shared end posts.
@@ -1404,7 +1435,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             // A moving camera draws directly. Only rasterize once the same view
             // has been requested twice, so dragging never builds transient bitmaps.
             val view = CityView(t, angle, elevation, towerMinute.value, zoom, offset)
-            val stationary = !timeline.playing && previous == view
+            val stationary = (!timeline.playing || timeline.holding) && previous == view
             previous = view
             if (!stationary) {
                 planes.fill(null)
@@ -1455,21 +1486,21 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 if (co < 0f) hijr()
             }
             drawWalkers(inFront = true)
-            if (t in 2.8f..8.2f) {
-                val crossing = (t - 2.8f) / 5.4f
-                val visibility = progress(crossing * 6f) * progress((1f - crossing) * 6f)
+            if (t in 0f..8.2f) {
+                // The trail bends out of the foreground at both ends. Leave
+                // room for the neck and shadow before wrapping on wide screens.
+                val halfTrail = max(36f, w / (2f * scale) + 4f)
                 for (visitor in 0 until 6) {
                     val i = visitor % 3
-                    val position = caravanPosition(visitor, walking)
-                    val alpha = visibility * progress((36f - abs(position.x)) / 6f)
-                    if (alpha <= 0f) continue
-                    val foot = center + Offset(position.x, up * position.y) * scale
+                    val position = caravanPosition(visitor, walking, halfTrail)
+                    val foot = Offset(center.x + position.x * scale,
+                        caravanFootY(visitor, t, center.y + up * position.y * scale, h, scale))
                     if (abs(foot.x * zoom + offset.x - w * .5f) > w * .5f + 3f * scale * zoom) continue
                     translate(foot.x, foot.y) {
                         val size = scale * (1.16f - .07f * i)
                         scale(size, size, Offset.Zero) {
                             drawCamel(walking * (5.6f + .3f * i) - visitor * 1.7f, granite,
-                                lerp(granite, limestone, .67f - .12f * i), alpha)
+                                lerp(granite, limestone, .67f - .12f * i))
                         }
                     }
                 }
@@ -1590,23 +1621,31 @@ private fun DrawScope.clockTower(
         Size(2f * radius, 2f * radius), style = Stroke(radius * .42f))
 }
 
-// The history clock controls when the caravan is visible. Its travel and gait
-// use elapsed walking time so pausing or reversing construction cannot reverse a stride.
-internal fun caravanPosition(visitor: Int, walkingSeconds: Float): Offset {
+// Bring each animal in along the foreground trail, fully opaque from the
+// first visible hoof. The independent walking clock keeps running on pause.
+internal fun caravanFootY(visitor: Int, time: Float, trailY: Float, height: Float, scale: Float): Float {
+    val delay = (visitor % 3) * .24f
+    val arrival = progress((time - delay) / 3.8f)
+    val departure = progress((8.2f - time - (.48f - delay)) / 2.7f)
+    val edge = height + 4f * scale
+    return edge + (trailY - edge) * arrival * departure
+}
+
+internal fun caravanPosition(visitor: Int, walkingSeconds: Float, halfTrail: Float = 36f): Offset {
     val group = visitor / 3
     val index = visitor % 3
-    val distance = walkingSeconds * 2.6f + 36f - 36f * group - 5.8f * index
-    val x = 36f - distance.mod(72f)
+    val distance = walkingSeconds * 2.6f + halfTrail * (1 - group) - 5.8f * index
+    val x = halfTrail - distance.mod(2f * halfTrail)
     val y = 18.5f + 2.4f * group + sin(x * .25f + index)
     return Offset(x, y)
 }
 
-private fun DrawScope.drawCamel(phase: Float, shade: Color, coat: Color, opacity: Float) {
+private fun DrawScope.drawCamel(phase: Float, shade: Color, coat: Color) {
     val bob = .042f * sin(phase * 2f)
-    val dark = shade.copy(alpha = opacity)
-    val hide = coat.copy(alpha = opacity)
+    val dark = shade
+    val hide = coat
     val mid = lerp(dark, hide, .58f)
-    val shadow = shade.copy(alpha = opacity * .33f)
+    val shadow = shade.copy(alpha = .33f)
     drawOval(shadow, Offset(.04f, .16f), Size(2.14f, .62f))
     drawLine(shadow, Offset(.24f, .42f), Offset(-.52f, .64f), .18f, StrokeCap.Round)
     // A dromedary paces with both legs on one side advancing nearly together.
