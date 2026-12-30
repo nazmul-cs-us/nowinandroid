@@ -1,0 +1,18 @@
+{
+  "records": [
+    {
+      "local_id": 6069,
+      "book_id": 80,
+      "published_reference": "Sahih al-Bukhari 6306",
+      "title_english": "Afdal Al-Istighfar",
+      "title_arabic": "أَفْضَلِ الاِسْتِغْفَارِ",
+      "search_terms": [
+        "istigfar",
+        "istighfar",
+        "sayyid al-istighfar"
+      ],
+      "source_url": "https://sunnah.com/bukhari:6306",
+      "expected_arabic_key_sha256": "8d460849617f65c91ff971de092b09f6a7b09d9dc2101a6de479b13df877667c"
+    }
+  ]
+}

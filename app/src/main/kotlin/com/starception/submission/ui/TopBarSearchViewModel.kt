@@ -20,6 +20,7 @@ import com.starception.submission.core.model.data.BukhariSearchReference
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.sqlite.db.SimpleSQLiteQuery
 import com.starception.submission.core.data.model.RecentSearchQuery
 import com.starception.submission.core.data.repository.RecentSearchRepository
 import com.starception.submission.core.domain.GetRecentSearchQueriesUseCase
@@ -295,12 +296,7 @@ class TopBarSearchViewModel @Inject constructor(
                             )
                             numericId != null -> listOfNotNull(dao.getHadithById(numericId))
                             tokens.isEmpty() -> emptyList()
-                            else -> dao.searchHadithsMultiToken(
-                                t0 = tokens[0],
-                                t1 = tokens.getOrElse(1) { "" },
-                                t2 = tokens.getOrElse(2) { "" },
-                                limit = BUKHARI_RESULT_LIMIT,
-                            )
+                            else -> searchBukhariWithSearchTerms(dao, tokens)
                         }
                         emit(results)
                     }.catch { emit(emptyList()) }
@@ -312,6 +308,41 @@ class TopBarSearchViewModel @Inject constructor(
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = emptyList(),
             )
+
+    /** Search indexed book/chapter aliases when the downloaded Bukhari DB has them. */
+    private suspend fun searchBukhariWithSearchTerms(
+        dao: com.starception.submission.core.hadithdatabase.HadithDao,
+        tokens: List<String>,
+    ): List<HadithEntity> {
+        val slots = (0 until 3).map { tokens.getOrElse(it) { "" } }
+        val slotSql = slots.joinToString(" AND ") {
+            "(? = '' OR h.text_plain LIKE '%' || ? || '%' " +
+                "OR h.text_arabic LIKE '%' || ? || '%' OR EXISTS (" +
+                "SELECT 1 FROM hadith_search_terms s " +
+                "WHERE s.hadith_id = h.id AND s.term LIKE '%' || ? || '%'" +
+                "))"
+        }
+        val arguments = buildList<Any?> {
+            slots.forEach { token -> repeat(4) { add(token) } }
+            add(BUKHARI_RESULT_LIMIT)
+        }.toTypedArray()
+        val query = SimpleSQLiteQuery(
+            "SELECT h.* FROM hadiths h WHERE $slotSql ORDER BY h.id ASC LIMIT ?",
+            arguments,
+        )
+        return try {
+            dao.searchHadithsWithSearchTerms(query)
+        } catch (_: Exception) {
+            // Existing installations may still have the pre-metadata Room copy until the
+            // updated collection asset is downloaded. Keep ordinary text search working there.
+            dao.searchHadithsMultiToken(
+                t0 = slots[0],
+                t1 = slots[1],
+                t2 = slots[2],
+                limit = BUKHARI_RESULT_LIMIT,
+            )
+        }
+    }
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query

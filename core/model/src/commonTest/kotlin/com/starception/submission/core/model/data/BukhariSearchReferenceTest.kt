@@ -8,9 +8,11 @@ class BukhariSearchReferenceTest {
     @Test fun findsTheNamedSupplicationAndItsPublishedReference() {
         for (query in listOf(
             "Sayyid al-Istighfar", "sayyidul istighfar", "SAYYID AL‑ISTIGHFĀR",
-            "سَيِّدُ الِاسْتِغْفَارِ", "Sahih al-Bukhari 6306", "Bukhari:6306", "6306",
+            "سَيِّدُ الِاسْتِغْفَارِ", "Afdal Al-Istighfar", "Afdal Istighfār",
+            "أَفْضَلِ الاِسْتِغْفَارِ", "istigfar", "istighfar",
+            "Sahih al-Bukhari 6306", "Bukhari:6306", "6306",
         )) assertTrue(BukhariSearchReference.matchesQuery(query), query)
-        for (query in listOf("istighfar", "Muslim 6306", "Bukhari 6307", "Local record 6306")) {
+        for (query in listOf("Muslim 6306", "Bukhari 6307", "Local record 6306")) {
             assertFalse(BukhariSearchReference.matchesQuery(query), query)
         }
     }

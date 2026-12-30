@@ -98,6 +98,13 @@ interface HadithDao {
     ): List<HadithEntity>
 
     /**
+     * Search narration text plus optional per-record metadata in downloadable collections.
+     * The metadata table is deliberately not a Room entity because most collections predate it.
+     */
+    @RawQuery(observedEntities = [HadithEntity::class])
+    suspend fun searchHadithsWithSearchTerms(query: SupportSQLiteQuery): List<HadithEntity>
+
+    /**
      * Multi-token AND search where every token slot accepts up to two synonym
      * alternatives. Patterns arrive pre-wrapped with SQL wildcards
      * ('%prophet%'), so one query covers "prophet's favorite food" together

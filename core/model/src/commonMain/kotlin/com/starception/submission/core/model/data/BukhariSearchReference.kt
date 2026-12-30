@@ -23,11 +23,17 @@ object BukhariSearchReference {
         id == localId && arabic.filter { it.isLetter() && it != 'ـ' } == arabicLetters
 
     private val name = Regex("sayy?[ie]d(?:al|ul|il|u|el)?istigh?fa{1,2}r")
+    private val chapterName = Regex("afdal(?:al)?istigh?fa{1,2}r")
     private val reference = Regex("(?:(?:sahih)?(?:al)?bukh?ari)?(?:hadith|hadis|hadeeth)?(?:no|number)?6306")
+    private val chapterAliases = setOf("istigfar", "istighfar")
 
     fun matchesQuery(query: String): Boolean {
         val key = query.lowercase().filter { it.isLetterOrDigit() && it != 'ـ' }
             .replace('ā', 'a').replace('ī', 'i')
-        return name.matches(key) || reference.matches(key) || key == "سيدالاستغفار"
+        val normalizedArabic = key
+            .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ٱ', 'ا')
+            .replace('ى', 'ي')
+        return name.matches(key) || chapterName.matches(key) || key in chapterAliases ||
+            reference.matches(key) || normalizedArabic in setOf("سيدالاستغفار", "افضلالاستغفار")
     }
 }

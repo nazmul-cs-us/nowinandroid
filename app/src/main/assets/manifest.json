@@ -1,7 +1,7 @@
 {
   "version": 5,
   "base_url": "https://pub-aeff8de563e549db8ec4ee32f72790e4.r2.dev",
-  "total_size": 14766365772,
+  "total_size": 14767889484,
   "total_files": 8332,
   "categories": {
     "json_data": {
@@ -35,7 +35,7 @@
       "required": false
     },
     "hadith_sahih_bukhari": {
-      "total_size": 16850944,
+      "total_size": 18374656,
       "file_count": 1,
       "required": false
     },
@@ -354,8 +354,8 @@
       "required": false
     },
     "databases/hadith/sahih_bukhari.db": {
-      "size": 16850944,
-      "sha256": "bf63f2c6c6092c9ee66f6d4a2f7052598882ca5ee472a310f9c7d3cd93c41e2f",
+      "size": 18374656,
+      "sha256": "3f96afa2a8cb2ecd3a21d01ffe97ababec4b1262765638c566bf5ab68eba5486",
       "category": "hadith_sahih_bukhari",
       "required": false
     },
