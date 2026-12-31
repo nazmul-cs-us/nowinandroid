@@ -27,13 +27,13 @@ scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'
 scene.world = bpy.data.worlds.new('Skylight')
 scene.world.use_nodes = True
-scene.world.node_tree.nodes['Background'].inputs[0].default_value = (.33,.385,.46,1)
+scene.world.node_tree.nodes['Background'].inputs[0].default_value = (.39,.45,.56,1)
 scene.view_settings.look = 'AgX - Medium High Contrast'
-bpy.ops.object.light_add(type='SUN', rotation=(.12,1.01,-.13))
+bpy.ops.object.light_add(type='SUN', rotation=(.23,1.09,-.41))
 sun = bpy.context.object.data
 sun.energy = 7.4
-sun.angle = .04
-sun.color = (1,.81,.6)
+sun.angle = .085
+sun.color = (1,.79,.55)
 bpy.ops.object.camera_add(location=(0,-140,82))
 camera = scene.camera = bpy.context.object
 # Level panoramic camera. The image center looks along the original wadi.
@@ -52,7 +52,7 @@ def stone(name, low, high):
     bs = nodes['Principled BSDF']
     bs.inputs['Roughness'].default_value = .92
     tex = nodes.new('ShaderNodeTexNoise')
-    tex.inputs['Scale'].default_value = .56
+    tex.inputs['Scale'].default_value = .085 if name == 'Weathered granite' else .56
     tex.inputs['Detail'].default_value = 6
     tex.inputs['Roughness'].default_value = .72
     link(nodes.new('ShaderNodeTexCoord').outputs['Object'],tex.inputs[0])
@@ -63,19 +63,19 @@ def stone(name, low, high):
     link(tex.outputs[0],ramp.inputs[0])
     link(ramp.outputs[0],bs.inputs['Base Color'])
     bump = nodes.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value = .65
+    bump.inputs['Strength'].default_value = .42
     bump.inputs['Distance'].default_value = .32
     link(tex.outputs[0],bump.inputs['Height'])
     link(bump.outputs[0],bs.inputs['Normal'])
     # Dust softens the far ranges, preserving deep shadows in nearby gullies.
     depth = nodes.new('ShaderNodeCameraData')
     haze = nodes.new('ShaderNodeMapRange')
-    haze.inputs['From Min'].default_value = 270
-    haze.inputs['From Max'].default_value = 890
-    haze.inputs['To Max'].default_value = .65
+    haze.inputs['From Min'].default_value = 305
+    haze.inputs['From Max'].default_value = 1010
+    haze.inputs['To Max'].default_value = .72
     link(depth.outputs['View Distance'], haze.inputs[0])
     air = nodes.new('ShaderNodeEmission')
-    air.inputs[0].default_value = (.67,.62,.57,1)
+    air.inputs[0].default_value = (.64,.63,.65,1)
     mix = nodes.new('ShaderNodeMixShader')
     link(haze.outputs[0], mix.inputs[0])
     link(bs.outputs[0], mix.inputs[1])
@@ -84,7 +84,7 @@ def stone(name, low, high):
     return mat
 
 
-rock = stone('Weathered granite', (.015,.014,.015), (.175,.145,.125))
+rock = stone('Weathered granite', (.042,.031,.029), (.32,.21,.139))
 sand = stone('Alluvial fan', (.135,.09,.048), (.49,.33,.19))
 gravel = stone('Dry gravel bed', (.12,.09,.065), (.41,.31,.21))
 scree = stone('Broken shale', (.068,.047,.032), (.39,.30,.19))
@@ -118,16 +118,28 @@ def relief(x, y):
     # The high ranges start beyond the furthest street.
     radius = hypot(x, y+140)
     mountain = 0.
-    if radius > 235:
+    if radius > 236:
+        # Three overlapping ranges. Broad shoulders and broken spurs face
+        # into the basin. The highest peaks sit behind the lower passes.
         a = atan2(x, y+140)
-        # Vary the distance to the foothills around the whole camera orbit.
-        edge = 308 + 25*cos(5*a) + 14*sin(11*a) + 16*noise.noise(p*2)
-        near = exp(-((radius-482-41*sin(8*a))/92)**2)
-        far = exp(-((radius-672-43*cos(7*a))/127)**2)
-        peaks = (near * (68 + 27*sin(9*a) + 21*cos(16*a) + 14*sin(25*a))
-                 + far * (91 + 34*cos(10*a) + 19*sin(18*a)))
-        gap = 1 - .78*exp(-(a/.14)**2) * near
-        mountain = smooth((radius-edge)/125) * gap * (peaks + 1.55*ridge(x,y))
+        warp = noise.noise(Vector((x*.006, y*.006, 7.1)))
+        shift = 31*warp + 13*noise.noise(p*.75)
+        def range_profile(center, spread):
+            d = abs(radius - center + shift) / spread
+            return max(0., 1.-d)**1.35
+        front = range_profile(374 + 42*sin(4*a+.3) + 28*cos(9*a), 138)
+        middle = range_profile(575 + 66*cos(5*a-1) + 25*sin(11*a), 193)
+        back = range_profile(843 + 52*sin(7*a), 199)
+        shoulder = 57 + 29*sin(6*a+.36) + 21*cos(13*a) + 14*warp
+        crest = 119 + 42*cos(5*a+1) + 28*sin(12*a) + 32*warp
+        summit = 189 + 43*sin(4*a-.7) + 25*cos(14*a) + 29*warp
+        # Keep the winding wadi visible between the closer ridges.
+        pass_gap = 1 - .88*exp(-(a/.165)**2)
+        mass = max(front*shoulder*pass_gap, middle*crest, back*summit)
+        # Narrow drainage cuts follow the fall line down to the alluvial fans.
+        cuts = noise.ridged_multi_fractal(Vector((x*.011, y*.011, 1.7)), 1.08, 2.13, 6, 1, 2)
+        detail = .74*ridge(x,y) + 9*cuts - 15
+        mountain = smooth((radius-236)/86)*max(0.,mass + smooth(mass/35)*detail)
     z = mountain + radius*.016 + 2.15*noise.noise(p*2) + .36*rough + .95*noise.noise(p*3)
     z -= 1.65*(1-smooth((bank-4)/2)) + .32*(1-smooth((bank-8)/1.3))
     z -= .42*(1-smooth(braid/1.65)) * (1-smooth(bank/7))
@@ -137,8 +149,8 @@ def relief(x, y):
 
 verts, faces, materials = [], [], []
 # A closed mesh so the two ends of the panorama share the same geometry.
-cols = 1600
-for j in range(410):
+cols = 1920
+for j in range(460):
     radius = 33 + 1.05*j + .00345*j*j
     for i in range(cols):
         a = tau*i/cols
@@ -161,7 +173,7 @@ for mat in (rock, sand, gravel, scree):
     mesh.materials.append(mat)
 mesh.polygons.foreach_set("material_index", materials)
 for f in mesh.polygons:
-    f.use_smooth = f.material_index in (1,2)
+    f.use_smooth = True
 
 # Broken fragments with irregular crowns and partly buried bases.
 verts, faces = [], []

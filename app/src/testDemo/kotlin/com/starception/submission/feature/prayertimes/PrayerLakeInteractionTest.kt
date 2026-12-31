@@ -175,6 +175,12 @@ class PrayerLakeInteractionTest {
                 }
                 compose.runOnIdle { hour.value = 23 }
                 val night = compose.runOnIdle { root.drawToBitmap() }
+                // Check the unlit ridge separately so the sanctuary lights cannot
+                // hide a second dark overlay over the rest of the city.
+                val ridgeLight = (55 until 100 step 3).flatMap { y ->
+                    (0 until 84 step 3).map { x -> android.graphics.Color.green(night.getPixel(x, y)) }
+                }.average()
+                assertTrue("Night ridge lost its detail ($ridgeLight)", ridgeLight > 30)
                 assertTrue("The paused modern city should follow daylight", cityLight(image) > cityLight(night) + 35)
                 File(folder, "modern-night.png").outputStream().use {
                     night.compress(Bitmap.CompressFormat.PNG, 100, it)

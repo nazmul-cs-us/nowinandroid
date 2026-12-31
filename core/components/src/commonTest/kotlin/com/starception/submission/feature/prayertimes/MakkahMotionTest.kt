@@ -7,6 +7,64 @@ import kotlin.math.atan2
 import kotlin.test.*
 
 class MakkahMotionTest {
+    @Test fun clockTowerFitsOnBothSidesOfTheKaabaThroughoutTheOrbit() {
+        val tower = Landmark('C', 66f, -80f, 18f, 18f, 93f, 26.45f, 0)
+        for ((width, height) in listOf(320f to 600f, 630f to 835f, 744f to 480f, 1200f to 900f)) {
+            val requested = minOf(width / 390f, height / 500f) * 1.68f
+            assertEquals(requested, towerSafeScale(width, requested, 19.5f, tower))
+            assertEquals(requested, towerSafeScale(width, requested, HISTORY_END, null))
+            val scale = towerSafeScale(width, requested, HISTORY_END, tower)
+            if (width >= height) assertEquals(requested, scale)
+            for (degree in 0..360) {
+                val a = (degree * PI / 180).toFloat()
+                val x = width / 2 + scale * (tower.x * kotlin.math.cos(a) - tower.y * kotlin.math.sin(a))
+                val facing = a - .72f
+                val edge = 10.5f * 1.76f * scale *
+                    (kotlin.math.abs(kotlin.math.cos(facing)) + kotlin.math.abs(kotlin.math.sin(facing)))
+                assertTrue(x - edge >= width * .029f && x + edge <= width * .971f)
+            }
+        }
+    }
+
+
+    @Test fun nearbyHomesAndTentsOrbitTheSameFixedFoundation() {
+        val center = Offset(196f, 300f)
+        val tent = Offset(-18.6f, 44f)
+        val home = Offset(31f, -22f)
+        for (step in -72..72) {
+            val angle = step * PI.toFloat() / 36f
+            val camera = CityProjection(center, angle, 5f, .5f, .866f, 175f)
+            assertEquals(center, camera.project(0f, 0f))
+            fun ground(point: Offset): Offset {
+                val screen = camera.project(point.x, point.y) - center
+                return Offset(screen.x / 5f, -screen.y / 2.5f)
+            }
+            assertEquals(tent.getDistance(), ground(tent).getDistance(), .0001f)
+            assertEquals((tent - home).getDistance(), (ground(tent) - ground(home)).getDistance(), .0001f)
+        }
+    }
+
+    @Test fun sandUnderEachRoadBendStaysFixedDuringTheSwipe() {
+        val center = Offset(184f, 318f)
+        for (step in -72..72) {
+            val camera = CityProjection(center, step * PI.toFloat() / 36f, 4.7f, .45f, .89f, 165f)
+            for (bend in listOf(Offset(18f, -.5f), Offset(-2f, 52f), Offset(115f, 3f))) {
+                val screen = camera.project(bend.x, bend.y)
+                val sample = camera.groundAt(screen)
+                assertEquals(bend.x, sample.x, .002f)
+                assertEquals(bend.y, sample.y, .002f)
+            }
+        }
+    }
+
+    @Test fun farHomesKeepTheirStreetAlignmentBelowTheHorizon() {
+        val camera = CityProjection(Offset(200f, 300f), 0f, 5f, .5f, .866f, 160f)
+        val near = camera.project(15f, 38f)
+        val far = camera.project(15f, 110f)
+        assertEquals(near.x, far.x)
+        assertTrue(far.y in 140f..near.y)
+    }
+
     @Test fun valleyTracksTheWholeOrbitAcrossBothWrapPoints() {
         val opening = .035f
         assertEquals(.5f, valleyLongitude(opening, opening), .00001f)
@@ -71,30 +129,60 @@ class MakkahMotionTest {
         }
     }
 
-    @Test fun caravanCrossesTheEdgeBeforeEnteringOrLeavingTheEra() {
+    @Test fun caravanEntersAndLeavesBeyondTheEdgeOnBothTrails() {
+        val center = Offset(196f, 300f)
         for (visitor in 0..5) {
-            fun foot(time: Float) = caravanFootY(visitor, time, 380f, 500f, 10f)
-            assertTrue(foot(0f) - 32f > 500f)
-            assertEquals(380f, foot(5f))
-            assertTrue(foot(8.2f) - 32f > 500f)
-            for (frame in 1..492) {
-                assertTrue(kotlin.math.abs(foot(frame / 60f) - foot((frame - 1) / 60f)) < 2f)
+            val p = caravanMotion(visitor, 5f).position
+            for (step in 0..24) {
+                val camera = CityProjection(center, step * PI.toFloat() / 12f, 5f, .5f, .866f, 175f)
+                val anchor = camera.project(p.x, p.y)
+                fun foot(time: Float, x: Float = p.x) =
+                    caravanFoot(visitor, time, x, anchor, center, 392f, 500f, 5f)
+                assertEquals(anchor, foot(5f))
+                for (pt in listOf(foot(0f), foot(8.2f), foot(5f, -48f), foot(5f, 48f))) {
+                    assertTrue(pt.x !in -15f..407f || pt.y !in -15f..515f)
+                }
             }
         }
     }
 
-    @Test fun caravanKeepsWalkingWhenAncientChapterIsSelected() {
+    @Test fun caravansTravelInOppositeDirectionsDuringAnEraBreak() {
         val time = CityTimeline()
         time.buildings = listOf(Landmark('K', 0f, 0f, 16f, 14f, 16f, 0f, 0))
         time.seek(0)
-        val start = caravanPosition(0, time.walkingSeconds)
+        time.advance(5f)
+        val before = List(6) { caravanMotion(it, time.walkingSeconds) }
         time.advance(1f)
         assertEquals(5f, time.seconds)
-        assertEquals(start.x - 2.6f, caravanPosition(0, time.walkingSeconds).x, .001f)
-        for (second in 0..75) {
-            val positions = (0 until 6).map { caravanPosition(it, second.toFloat()) }
-            assertTrue(positions.any { it.x in -15f..15f })
-            assertTrue(positions.all { it.y > 16f })
+        for (i in before.indices) {
+            val step = caravanMotion(i, time.walkingSeconds).position - before[i].position
+            assertTrue(if (i < 3) step.x < 0 else step.x > 0)
+            assertTrue(kotlin.math.abs(step.x) in 1.9f..2.8f)
+        }
+    }
+
+    @Test fun caravansStopWithoutMarchingInPlaceAndWrapOutsideTheCamp() {
+        for (i in 0..5) {
+            var previous = caravanMotion(i, 0f)
+            var stopped = 0
+            var wraps = 0
+            for (frame in 1..3600) {
+                val now = caravanMotion(i, frame / 20f)
+                assertTrue(kotlin.math.abs(now.position.y) > 16f)
+                if (previous.stride == 0f && now.stride == 0f) {
+                    assertEquals(previous.position, now.position)
+                    assertEquals(previous.phase, now.phase)
+                    stopped++
+                }
+                if ((now.position - previous.position).getDistance() > .15f) {
+                    assertTrue(kotlin.math.abs(previous.position.x) >= 48f)
+                    assertTrue(kotlin.math.abs(now.position.x) >= 48f)
+                    wraps++
+                }
+                previous = now
+            }
+            assertTrue(stopped > 20)
+            assertTrue(wraps >= 2)
         }
     }
 
