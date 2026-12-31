@@ -72,6 +72,7 @@ class SalahSequenceValidator {
                 SalahPosture.QIYAM_RISING, // Model may alternate between QIYAM/QIYAM_RISING
             ),
             SalahPosture.RUKU to setOf(
+                SalahPosture.QIYAM,
                 SalahPosture.QIYAM_RISING,
                 SalahPosture.GOING_TO_SUJUD, // May go directly to sujud from ruku
             ),
@@ -239,7 +240,11 @@ class SalahSequenceValidator {
 
         // Check if transition is valid
         val allowedNext = VALID_TRANSITIONS[currentPosture] ?: emptySet()
-        if (detectedPosture !in allowedNext) {
+        // Both standing labels can occur during i’tidal. Allow descent from
+        // plain QIYAM only after an observed bow and stable upright return.
+        val descentAfterReturn = currentPosture == SalahPosture.QIYAM &&
+            returnedUprightAfterRuku && detectedPosture == SalahPosture.GOING_TO_SUJUD
+        if (detectedPosture !in allowedNext && !descentAfterReturn) {
             Log.d(TAG, "Invalid transition: ${currentPosture?.displayName} → ${detectedPosture.displayName}")
             // If we're in IDLE/DETECTING, reset and try as new start
             if (prayerState == PrayerState.IDLE || prayerState == PrayerState.DETECTING) {
@@ -371,6 +376,7 @@ class SalahSequenceValidator {
                 }
             }
             SalahPosture.QIYAM -> {
+                if (oldPosture == SalahPosture.RUKU) returnedUprightAfterRuku = true
                 // Backward-compatible fallback for the currently deployed seven-class
                 // model, which cannot yet emit RISING_TO_QIYAM.
                 if (oldPosture == SalahPosture.JALSA || oldPosture == SalahPosture.SUJUD) {

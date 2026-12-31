@@ -42,4 +42,16 @@ class RecordedSalahDetectorTest {
         hold(-55)
         assertTrue(detector.finish().isEmpty())
     }
+
+    @Test fun shallowBowAndDistinctReturnSurviveHoldMerging() {
+        repeat(2) { listOf(0, 5, 0, 28, -55, 28).forEach(::hold) }
+        hold(-55)
+        assertEquals(listOf(2), detector.finish().map { it.rakahs })
+    }
+
+    @Test fun smallStandingDriftIsNotABow() {
+        repeat(2) { listOf(0, 3, 0, 28, -55, 28).forEach(::hold) }
+        hold(-55)
+        assertTrue(detector.finish().isEmpty())
+    }
 }

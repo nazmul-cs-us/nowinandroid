@@ -53,9 +53,12 @@ internal class AutomaticSalahRecognition(
         }
         val evidence = when { motionOwnsSession -> pose != null; modelOwnsSession -> model?.accepted == true; else -> false }
         if (evidence) lastAcceptedEvidence = now
-        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > 10_000 &&
+        // Match Android during the possible middle sitting. Only tolerate
+        // unclassified windows here. Sensor outages still interrupt above.
+        val timeoutMs = if (completedRakahs >= 2) 60_000L else 10_000L
+        if ((motionOwnsSession || modelOwnsSession) && lastAcceptedEvidence != 0L && now - lastAcceptedEvidence > timeoutMs &&
             !(motionOwnsSession && floorIsSettling(now, lastAcceptedEvidence)))
-            return interrupt("No stable prayer evidence for 10 seconds", finished = true)
+            return interrupt("No stable prayer evidence for ${timeoutMs / 1000} seconds", finished = true)
         if (motionOwnsSession) { completedRakahs = motion.completedRakahs; return motionResult(pose, SalahSequenceValidator.PrayerState.CONFIRMED) }
         if (modelOwnsSession && model != null) {
             completedRakahs = model.rakahCount

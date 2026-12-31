@@ -198,4 +198,17 @@ class SalahSequenceValidatorTest {
             }
         }
     }
+
+    @Test
+    fun standingLabelsCanAlternateBetweenBowAndDescent() {
+        for (rise in listOf(SalahPosture.QIYAM, SalahPosture.QIYAM_RISING)) {
+            val validator = SalahSequenceValidator()
+            listOf(
+                SalahPosture.QIYAM, SalahPosture.RUKU, rise, SalahPosture.QIYAM,
+                SalahPosture.GOING_TO_SUJUD, SalahPosture.SUJUD, SalahPosture.JALSA,
+                SalahPosture.SUJUD, SalahPosture.TASHAHHUD,
+            ).forEach { validator.stabilize(it) }
+            assertEquals(1, validator.completedRakahs, rise.name)
+        }
+    }
 }

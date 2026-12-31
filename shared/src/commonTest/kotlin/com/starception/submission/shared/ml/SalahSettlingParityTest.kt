@@ -17,8 +17,14 @@ class SalahSettlingParityTest {
             }
         }
         fun bowAndReturn() { feed(-4.16f, -8.8f, .73f); feed(-3.21f, -9.22f, .26f); feed(-3.86f, -8.95f, .70f) }
+        fun cycle() {
+            bowAndReturn()
+            feed(.56f, -9.72f, -.81f)
+            feed(-8.56f, -2.51f, -3.9f)
+            feed(.33f, -9.64f, -1.52f)
+        }
         fun firstCycle() {
-            bowAndReturn(); feed(.56f, -9.72f, -.81f); feed(-8.56f, -2.51f, -3.9f); feed(.33f, -9.64f, -1.52f)
+            cycle()
             assertEquals(1, detector.completedRakahs)
         }
     }
@@ -46,5 +52,17 @@ class SalahSettlingParityTest {
         assertEquals(0, s.detector.completedRakahs)
         assertEquals(SalahSequenceValidator.PrayerState.IDLE, s.states.last())
         assertFalse(SalahSequenceValidator.PrayerState.COMPLETED in s.states)
+    }
+
+    @Test fun briefUnclassifiedMotionAfterTwoCyclesDoesNotSplitTheThird() {
+        val s = Session()
+        repeat(2) { s.cycle() }
+        assertEquals(2, s.detector.completedRakahs)
+        s.feed(-8.56f, -2.51f, -3.9f, 150, spin = 1f)
+        s.cycle()
+        assertEquals(3, s.detector.completedRakahs)
+        assertFalse(SalahSequenceValidator.PrayerState.COMPLETED in s.states)
+        s.feed(-8.56f, -2.51f, -3.9f, 620, spin = 1f)
+        assertTrue(SalahSequenceValidator.PrayerState.COMPLETED in s.states)
     }
 }

@@ -15,6 +15,9 @@ class RecordedSalahDetector {
         fun angle(other: Direction) =
             acos((x * other.x + y * other.y + z * other.z).coerceIn(-1.0, 1.0)) * 180 / PI
     }
+    // acos can turn an exact 5° hold into 4.999999999999992°.
+    private fun Double.belowDegrees(minimum: Double) = this < minimum - 1e-9
+
     private class Hold(val start: Long, var end: Long, val direction: Direction)
     private val holds = ArrayDeque<Hold>()
     private val estimates = mutableListOf<Estimate>()
@@ -67,7 +70,14 @@ class RecordedSalahDetector {
         candidate = null
         if (hold.end - hold.start < 800) return
         val prior = holds.lastOrNull()
-        if (prior != null && hold.start - prior.end < 2_500 && prior.direction.angle(hold.direction) < 6) {
+        // Preserve a 5° bow, or a 4° return toward a recent standing
+        // direction. Merge smaller pocket shifts within a single hold.
+        val earlier = holds.getOrNull(holds.size - 2)
+        val possibleReturn = earlier != null && earlier.direction.angle(hold.direction) <= 10 &&
+            !earlier.direction.angle(holds.last().direction).belowDegrees(5.0)
+        val mergeAngle = if (possibleReturn) 4.0 else 5.0
+        if (prior != null && hold.start - prior.end < 2_500 &&
+            prior.direction.angle(hold.direction).belowDegrees(mergeAngle)) {
             prior.end = hold.end
             return
         }
@@ -82,12 +92,8 @@ class RecordedSalahDetector {
         val (bow, rise, first, sit, second) = holds
         // Require an ordered bow and return, then matching floor positions
         // separated by a distinct seated hold. Relative angles tolerate pocket rotation.
-        val up = standing.direction
-        val bowAngle = up.angle(bow.direction)
-        if (bow.start - standing.end > 10_000 || second.start - bow.start !in 6_000..90_000 ||
-            bowAngle !in 5.0..40.0 || up.angle(rise.direction) > 10 ||
-            bow.direction.angle(rise.direction) < 4 ||
-            up.angle(first.direction) !in 12.0..60.0 || up.angle(sit.direction) < 35 ||
+        if (!startsCycle(standing, bow, rise, first) || second.start - bow.start !in 6_000..90_000 ||
+            standing.direction.angle(sit.direction) < 35 ||
             first.direction.angle(sit.direction) < 30 || second.direction.angle(sit.direction) < 30 ||
             first.direction.angle(second.direction) > 18) return
         if (floor != null && (bow.start - floor.end > 120_000 || floor.direction.angle(second.direction) > 25)) {
@@ -99,6 +105,14 @@ class RecordedSalahDetector {
         seat = sit.direction
         seated = false
         holds.clear()
+    }
+
+    private fun startsCycle(standing: Hold, bow: Hold, rise: Hold, first: Hold): Boolean {
+        val up = standing.direction
+        val bowAngle = up.angle(bow.direction)
+        return bow.start - standing.end <= 10_000 &&
+            !bowAngle.belowDegrees(5.0) && bowAngle <= 40.0 && up.angle(rise.direction) <= 10 &&
+            !bow.direction.angle(rise.direction).belowDegrees(4.0) && up.angle(first.direction) in 12.0..60.0
     }
 
     private fun finishSequence() {
