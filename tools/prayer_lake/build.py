@@ -12,13 +12,13 @@ triangles = []
 def color(hexcode):
     return tuple(bytes.fromhex(hexcode))
 
-def face(a,b,c,tint):
+def face(a,b,c,tint, relight=1.0):
     points = [Vector(p) for p in (a,b,c)]
     n = (points[1]-points[0]).cross(points[2]-points[0]).normalized()
     if n.y > 0:
         points.reverse()
         n.negate()
-    triangles.append((points, color(tint), n.x))
+    triangles.append((points, color(tint), n.x * relight))
 
 def finish(name, start):
     chunk = triangles[start:]
@@ -40,34 +40,77 @@ def finish(name, start):
     m.materials.append(material)
 
 # The drawing order is back to front, so the mobile renderer needs no depth buffer.
-for layer,(depth,peaks,rock) in enumerate([
-    (51,[(-.55,.14),(-.34,.08),(-.23,.157),(-.14,.107),(-.04,.137),(.1,.06),(.22,.14),(.5,.08)],['8da6bf','9cb3c8','748faa']),
-    (32,[(-.5,.06),(-.32,.105),(-.24,.074),(-.14,.11),(-.074,.194),(-.032,.148),(.008,.168),(.09,.09),(.156,.132),(.27,.04),(.4,.16)],['567896','6689a2','496988']),
-    (20,[(-.6,.22),(-.27,.09),(-.21,.118),(-.135,.065),(-.04,.04),(.05,.01),(.15,.076),(.255,.15),(.36,.062),(.6,.14)],['315972','3e6579','487681'])
-]):
-    start=len(triangles)
-    def ridge(x):
-        for (a,z),(b,w) in zip(peaks,peaks[1:]):
-            if a<=x<=b: return z+(w-z)*(x-a)/(b-a)
-        return .12
-    rows=[]
-    for j in range(6):
-        row=[]
-        for i in range(-43,44):
-            x=i*.016 + rng.uniform(-.006,.006)
-            y=depth*(1-j*.052+rng.uniform(-.019,.019))
-            h=(ridge(x+.007*j)+rng.uniform(-.013,.013))*(1-j/5)
-            row.append((x*y,y,max(0,h*y+1.35*(1-j/5))))
+# Broken ridgelines in projected space. Keep the high point just below the
+# compass hint. Each ridge has its own depth so the passes open during a pan.
+def mix(a, b, t):
+    t = max(0, min(1, t))
+    return bytes(round(x+(y-x)*t) for x,y in zip(color(a), color(b))).hex()
+
+def profile(peaks, x):
+    for (a,z),(b,w) in zip(peaks, peaks[1:]):
+        if a <= x <= b:
+            return z+(w-z)*(x-a)/(b-a)
+    return peaks[0 if x < peaks[0][0] else -1][1]
+
+def crags(x):
+    return (.006*math.sin(126*x)+.004*math.sin(251*x+.7)
+            +.003*math.sin(419*x)+.002*math.cos(619*x))
+
+ranges = [
+    ('Glacial divide', 51, [(-.62,.12),(-.43,.18),(-.31,.109),(-.25,.16),
+        (-.213,.135),(-.17,.146),(-.045,.064),(.135,.12),(.205,.17),
+        (.25,.145),(.29,.18),(.36,.097),(.52,.16),(.65,.095)]),
+    ('Granite summit', 32, [(-.62,.09),(-.36,.067),(-.26,.106),(-.215,.093),
+        (-.125,.16),(-.097,.157),(-.082,.193),(-.067,.202),(-.04,.191),(-.019,.192),(.003,.168),
+        (.038,.143),(.063,.165),(.096,.149),(.118,.111),(.25,.055),(.62,.10)]),
+    ('Moraine', 23, [(-.64,.135),(-.34,.156),(-.27,.095),(-.16,.072),
+        (-.08,.031),(.028,.067),(.075,.069),(.25,.123),(.34,.115),(.6,.17)]),
+    ('Blue foothills', 18, [(-.62,.15),(-.41,.132),(-.34,.098),(-.285,.098),
+        (-.18,.049),(-.1,.045),(.015,.004),(.19,.05),(.37,.118),(.63,.145)])
+]
+for layer,(name,depth,peaks) in enumerate(ranges):
+    start = len(triangles)
+    # Follow the same rock ribs from summit to scree. The snowy gullies
+    # taper into blue atmospheric haze at the foot of the mountain.
+    cols, steps = [(180,4),(260,9),(140,2),(140,2)][layer]
+    rows = []
+    for j in range(steps+1):
+        row = []
+        t = j/steps
+        y = depth*(1-.14*t)
+        for i in range(cols+1):
+            u = 1.3*(i/cols-.5)
+            drift = .084*math.tanh((u+.045)*22) + .009*math.sin(49*u)
+            drift += .032*math.sin(6*t+9*u)
+            x = u + t*drift + rng.uniform(-.0009,.0009)
+            crest = profile(peaks,u) + crags(u+layer)*(.6 if layer>=2 else 1)
+            z = (1.35+depth*crest)*(1-t)
+            if layer < 2:
+                z += depth*.013*math.sin(t*math.pi)*math.cos(73*u+9*t)
+            row.append((x*y, y, z))
         if j:
-            for i in range(86):
-                a,b=rows[-1][i:i+2];c,d=row[i:i+2]
-                for tri in ([(a,b,c),(c,b,d)] if rng.random()<.5 else [(a,b,d),(a,d,c)]):
-                    altitude=sum((p[2]-1.35)/p[1] for p in tri)/3
-                    snow=layer<2 and altitude > .082+layer*.014+rng.uniform(-.023,.022)
-                    tint=rng.choice(['fbf2de','d7e4ec','b6cfe3','f2f6f8'] if snow else rock)
-                    face(*tri,tint)
+            for i in range(cols):
+                a,b = rows[-1][i:i+2]
+                c,d = row[i:i+2]
+                u = 1.3*((i+.5)/cols-.5)
+                # Broad sun-facing planes and fine rock flutes share one light.
+                slope = (profile(peaks,u+.009)-profile(peaks,u-.009))/.018
+                flute = math.sin(185*u)+.55*math.cos(420*u)
+                light = .47+.39*slope+.21*flute
+                for tri in [(a,b,c),(c,b,d)]:
+                    h = sum((p[2]-1.35)/p[1] for p in tri)/3
+                    if layer < 2:
+                        lit = light+rng.uniform(-.08,.08)
+                        snow = h > .114+.023*flute+.017*math.sin(91*u+8*t)-.027*lit
+                        tint = mix('809fbc','fff5e5',lit) if snow else mix('374e70','cd9981',lit)
+                        tint = mix(tint,'bdd6df',(.49 if layer==0 else .035)+.74*t*t)
+                    else:
+                        tint = mix('7797ae','b5ced4',t) if layer==2 else mix('426c84','85adbb',t)
+                    # Distant haze diffuses the moving sun, particularly on
+                    # the low forested slopes below the snow line.
+                    face(*tri, tint, (.25, .52, .06, .06)[layer])
         rows.append(row)
-    finish(['Glacial divide','Granite summit','Blue foothills'][layer],start)
+    finish(name,start)
 
 for side in [-1,1]:
     start=len(triangles)
@@ -75,7 +118,7 @@ for side in [-1,1]:
         y=13-j*2.6
         tip=(.038+.058*j+(.034 if side<0 else 0))
         def bank(x):
-            return min(1.74, (x-tip)*5.3)+.05+.13*math.sin(x*54+j)
+            return min(1.64, (x-tip)*4.5)+.04+.07*math.sin(x*39+j)
         for i in range(32):
             x=tip+i*.02
             a=(side*x*y,y,0); b=(side*(x+.02)*y,y,0)
@@ -84,8 +127,8 @@ for side in [-1,1]:
         for i in range(96):
             x=tip+.006+i*.0068
             base=max(.02,bank(x)-.16)
-            h=rng.uniform(.18,.82)*min(1,(x-tip)*14)
-            w=h*rng.uniform(.13,.26)
+            h=rng.uniform(.09,.52)*min(1,(x-tip)*14)
+            w=h*rng.uniform(.10,.19)
             pos=side*x*y
             tint=rng.choice([['2e6062','1f5355'],['123b42','19454a'],['0a2936','0f333a']][j])
             for dy in (0,.32):
