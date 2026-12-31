@@ -147,23 +147,34 @@ class MakkahMotionTest {
     }
 
     @Test fun camelHoovesStayOnOnePatchOfGroundThroughoutStance() {
-        for (visitor in 0..5) {
-            var plantedAt: Float? = null
+        for (visitor in 0..5) for (side in listOf(-1, 1)) for (front in listOf(false, true)) {
+            val size = 1.16f - .07f * (visitor % 3)
+            var plantedAt: Offset? = null
             var contacts = 0
             for (frame in 0..500) {
                 val camel = caravanMotion(visitor, frame / 50f)
-                val pad = camelStep(camel.phase)
+                val pad = camel.pad(front, side, size)
                 if (pad.y > 0f) {
                     plantedAt = null
                     continue
                 }
-                val x = camel.position.x + camel.heading.x * pad.x
+                val point = camel.trailPoint(visitor, pad.x, side * .22f * size)
                 val previous = plantedAt
-                if (previous != null) assertEquals(previous, x, .0001f)
+                if (previous != null) assertTrue((point - previous).getDistance() < .0001f)
                 else contacts++
-                plantedAt = x
+                plantedAt = point
             }
             assertTrue(contacts >= 5)
+        }
+    }
+
+    @Test fun stoppedCamelsRestOnAllFourFeetUnderTheirShouldersAndHips() {
+        for (visitor in 0..5) {
+            val camel = (0..780).map { caravanMotion(visitor, it / 10f) }.first { it.stride == 0f }
+            for (side in listOf(-1, 1)) {
+                assertEquals(Offset(.78f, 0f), camel.pad(true, side, 1f))
+                assertEquals(Offset(-.73f, 0f), camel.pad(false, side, 1f))
+            }
         }
     }
 

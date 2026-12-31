@@ -1708,23 +1708,20 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     val opacity = caravanVisibility(visitor, t, p.x)
                     if (opacity <= 0f) continue
                     val foot = project(p.x, p.y)
-                    val heading = camel.heading.x * co - camel.heading.y * si
                     if ((foot.y > center.y) != inFront) continue
                     if (abs(foot.x * zoom + offset.x - w * .5f) > w * .5f + 3f * scale * zoom) continue
                     translate(foot.x, foot.y) {
                         val size = scale * (1.16f - .07f * i)
-                        val facing = if (heading > 0f) -1f else 1f
                         val canvas = drawContext.canvas
                         if (opacity < 1f) canvas.saveLayer(
                             androidx.compose.ui.geometry.Rect(-3f*size, -4f*size, 3f*size, 2f*size),
                             Paint().apply { alpha = opacity },
                         )
-                        scale(facing * size, size, Offset.Zero) {
-                            drawCamel(camel.phase, camel.stride, size / scale, granite,
+                        scale(size, size, Offset.Zero) {
+                            drawCamel(camel, size / scale, walking + visitor * 1.9f, forward, granite,
                                 lerp(granite, limestone, .67f - .12f * i)) { travel, lateral ->
-                                val x = p.x + travel * camel.heading.x
-                                val target = project(x, caravanLane(visitor, x) + facing * camel.heading.x * lateral)
-                                Offset((target.x - foot.x) * facing, target.y - foot.y) / size
+                                val point = camel.trailPoint(visitor, travel, lateral)
+                                (project(point.x, point.y) - foot) / size
                             }
                         }
                         if (opacity < 1f) canvas.restore()
@@ -1926,76 +1923,97 @@ internal fun camelStep(phase: Float): Offset {
     return Offset(travel, .19f * lift * lift)
 }
 
+// Evaluate the normal at the pad itself so it stays fixed even on a bend.
+internal fun CamelMotion.trailPoint(visitor: Int, travel: Float, lateral: Float): Offset {
+    val x = position.x + heading.x * travel
+    val slope = .135f * 1.35f * cos(laneBend(visitor, x))
+    val across = heading.x * lateral / sqrt(1f + slope * slope)
+    return Offset(x - slope * across, caravanLane(visitor, x) + across)
+}
+
+internal fun CamelMotion.pad(front: Boolean, side: Int, size: Float): Offset {
+    val step = camelStep(phase + (if (side > 0) 0f else PI.toFloat()) - (if (front) .66f else 0f))
+    val stance = (if (front) .78f else -.73f) * size
+    return Offset(stance + step.x * stride, step.y * stride)
+}
+
 private fun DrawScope.drawCamel(
-    phase: Float, stride: Float, bodySize: Float, shade: Color, coat: Color,
-    alongTrail: (Float, Float) -> Offset,
+    camel: CamelMotion, size: Float, time: Float, vertical: Float, dark: Color, hide: Color,
+    trail: (Float, Float) -> Offset,
 ) {
-    // A lateral walk starts with the hind foot, then the forefoot on
-    // that side. The trunk rolls toward the supporting pair.
+    val phase = camel.phase
+    val stride = camel.stride
+    val rest = 1f - stride
     val roll = sin(phase - .65f) * stride
-    val bob = .033f * cos(phase * 2f - .8f) * stride
-    val sway = .075f * roll
-    val dark = shade
-    val hide = coat
+    val bob = .033f * cos(phase * 2f - .8f) * stride + .018f * rest * sin(time * 2f)
+    val nod = .065f * sin(phase * 2f - 1.1f) * stride + .09f * rest * sin(time * 1.4f)
     val mid = lerp(dark, hide, .58f)
-    val shadow = shade.copy(alpha = .29f)
-    drawOval(shadow, Offset(-.36f, .08f), Size(2.52f, .65f))
-    drawLine(shadow, Offset(.24f, .42f), Offset(-.52f, .64f), .18f, StrokeCap.Round)
-    fun legs(near: Boolean) {
-        val side = if (near) 1f else -1f
-        val color = if (near) mid else dark
+    val shadow = dark.copy(alpha = .26f)
+    // Keep a physical left and right throughout the turn. Only depth sorting
+    // changes when the camera passes the nose or the tail.
+    val near = if (trail(0f, size).y > 0f) 1 else -1
+    val toward = trail(size, 0f).y > 0f
+    fun point(x: Float, height: Float, side: Float = 0f) =
+        trail(x * size, (side + .075f * roll) * size) - Offset(0f, (height + bob) * vertical)
+    val cast = Offset(.24f, .13f)
+    drawLine(shadow, trail(-.7f * size, 0f) + cast, trail(.7f * size, 0f) + cast, .58f, StrokeCap.Round)
+    fun legs(side: Int) {
+        val color = if (side == near) mid else dark
         for (leg in 0..1) {
-            val front = leg == 1
-            val step = camelStep(phase + (if (near) 0f else PI.toFloat()) - (if (front) .66f else 0f))
-            val lift = step.y * stride
-            val rootX = if (front) -.78f else .73f
-            val root = Offset(rootX + sway, -1.45f + bob + side * (.045f - roll*.045f))
-            val ground = alongTrail(step.x - rootX * bodySize, side * .22f)
-            val pad = ground - Offset(0f, .035f + lift)
-            // The carpus flexes forward and the hock projects backward.
-            // Fold the lower limb during recovery without moving a planted pad.
+            val front = (leg == 1) == toward
+            val step = camel.pad(front, side, size)
+            val ground = trail(step.x, side * .22f * size)
+            val pad = ground - Offset(0f, .04f + step.y * vertical)
+            val root = point(if (front) .78f else -.73f, 1.43f + side * roll * .045f, side * .20f)
             val reach = pad - root
-            val bend = if (front) -.08f - .85f * lift else .19f + .51f * lift
-            val upper = root + reach * .30f + Offset(if (front) .08f else -.15f, -.04f)
-            val joint = root + reach * .59f + Offset(bend, -.38f * lift)
-            val ankle = pad + Offset(.045f + lift * .32f, -.17f)
-            if (lift < .055f) drawOval(shadow, ground - Offset(.17f, .045f), Size(.28f, .105f))
+            val upper = root + reach * .30f + trail((if (front) -.08f else .15f) * size, 0f)
+            val bend = if (front) .08f + .85f * step.y else -.19f - .51f * step.y
+            val joint = root + reach * .59f + trail(bend * size, 0f) - Offset(0f, .38f * step.y)
+            val ankle = pad + trail(-.05f * size, 0f) - Offset(0f, .16f * vertical)
+            drawLine(shadow, ground, ground + cast, .08f, StrokeCap.Round)
+            drawOval(shadow.copy(alpha = .32f * (1f - step.y / .19f)), ground - Offset(.13f, .05f), Size(.26f, .10f))
             drawLine(color, root, upper, if (front) .22f else .28f, StrokeCap.Round)
             drawLine(color, upper, joint, .145f, StrokeCap.Round)
             drawCircle(color, .086f, joint)
             drawLine(color, joint, ankle, .09f, StrokeCap.Round)
             drawLine(color, ankle, pad, .104f, StrokeCap.Round)
-            drawOval(dark, pad - Offset(.16f, .06f), Size(.235f, .10f))
+            drawOval(dark, pad - Offset(.11f, .06f), Size(.22f, .10f))
         }
     }
-    legs(false)
-    translate(sway, bob) {
-        val tail = Path().apply {
-            moveTo(.81f, -1.64f)
-            quadraticTo(1.13f, -1.41f, 1.15f + .11f * sin(phase), -.75f)
-        }
-        drawPath(tail, dark, style = Stroke(.07f))
-        drawCircle(dark, .09f, Offset(1.15f + .11f * sin(phase), -.75f))
-        val nod = .065f * sin(phase * 2f - 1.1f) * stride
-        val body = Path().apply {
-            moveTo(-1.7f, -2.42f + nod)
-            cubicTo(-1.28f, -2.44f + nod, -1.52f, -1.58f, -.89f, -1.68f)
-            cubicTo(-.41f, -1.74f, -.39f, -2.29f, .01f, -2.29f)
-            cubicTo(.39f, -2.29f, .36f, -1.85f, .78f, -1.74f)
-            cubicTo(1.03f, -1.67f, .98f, -1.03f, .68f, -1.08f)
-            cubicTo(.15f, -.98f, -.6f, -.86f, -1.05f, -1.26f)
-            cubicTo(-1.55f, -1.54f, -1.44f, -2.16f, -1.75f, -2.18f + nod)
-            close()
-        }
-        drawPath(body, Brush.verticalGradient(listOf(hide, mid, dark), -2.24f, -1f))
-        translate(0f, nod) {
-            drawOval(mid, Offset(-1.95f, -2.53f), Size(.43f, .32f))
-            drawOval(mid, Offset(-2.15f, -2.4f), Size(.42f, .22f))
-            drawLine(mid, Offset(-1.64f, -2.43f), Offset(-1.56f, -2.61f), .093f, StrokeCap.Round)
-            drawCircle(dark, .045f, Offset(-1.84f, -2.42f))
-        }
+    fun tail() {
+        val tip = point(-1.1f, .76f, .14f * sin(time * 2.3f))
+        val base = point(-.79f, 1.61f)
+        val control = point(-1.17f, 1.45f)
+        drawPath(Path().apply {
+            moveTo(base.x, base.y)
+            quadraticTo(control.x, control.y, tip.x, tip.y)
+        }, dark, style = Stroke(.07f))
+        drawCircle(dark, .085f, tip)
     }
-    legs(true)
+    fun neck() {
+        val base = point(.76f, 1.44f)
+        val throat = point(1.28f, 1.45f)
+        val poll = point(1.6f, 2.42f + nod)
+        val head = point(1.75f, 2.37f + nod)
+        drawPath(Path().apply {
+            moveTo(base.x, base.y)
+            cubicTo(throat.x, throat.y, poll.x, poll.y, head.x, head.y)
+        }, mid, style = Stroke(.25f, cap = StrokeCap.Round))
+        for (side in listOf(-1, 1)) {
+            drawLine(mid, head, point(1.57f, 2.6f + nod, side * .13f), .085f, StrokeCap.Round)
+        }
+        drawCircle(mid, .18f, head)
+        drawLine(mid, head, point(2.04f, 2.28f + nod), .21f, StrokeCap.Round)
+        drawCircle(dark, .041f, point(1.83f, 2.43f + nod, near * .13f))
+    }
+    legs(-near)
+    if (toward) tail() else neck()
+    // Rounded volumes retain their width when viewed end-on.
+    val coat = Brush.verticalGradient(listOf(hide, mid, dark), -2.3f * vertical, -.93f * vertical)
+    drawLine(coat, point(-.61f, 1.43f), point(.62f, 1.43f), .8f, StrokeCap.Round)
+    drawCircle(coat, .48f, point(0f, 1.8f))
+    legs(near)
+    if (toward) neck() else tail()
 }
 
 // Two adjoining metal surfaces share a raised spine along the physical corner.
