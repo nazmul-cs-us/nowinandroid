@@ -162,6 +162,68 @@ class MakkahMotionTest {
         }
     }
 
+    @Test fun humanPrintsAlternateAndRemainFixedUntilTheyFade() {
+        val tracks = SandTracks()
+        for (frame in 0..120) {
+            if (tracks.begin(frame / 60f, true)) {
+                tracks.walker(0, 1f) { Offset(it, 3f) }
+                tracks.walker(1, 1f) { Offset(0f, 3f) }
+            }
+        }
+        assertEquals(3, tracks.prints.size)
+        val first = tracks.prints.first()
+        assertFalse(first.camel)
+        assertTrue(first.point.y > 3f && tracks.prints[1].point.y < 3f)
+        assertEquals(Offset(1f, 0f), first.direction)
+        assertFalse(tracks.begin(2f, true))
+        assertEquals(3, tracks.prints.size)
+        tracks.begin(8f, true)
+        assertEquals(first, tracks.prints.first())
+        tracks.begin(11f, true)
+        assertTrue(tracks.prints.isEmpty())
+    }
+
+    @Test fun restingCamelsLeaveNoNewImpressions() {
+        val tracks = SandTracks()
+        var checked = 0
+        for (frame in 0..600) {
+            val time = frame / 20f
+            if (!tracks.begin(time, true)) continue
+            val camel = caravanMotion(0, time)
+            tracks.caravan(0, 5f)
+            if (camel.stride == 0f) {
+                assertTrue(tracks.prints.none { it.time == time })
+                checked++
+            }
+        }
+        assertTrue(checked > 20)
+    }
+
+    @Test fun camelTracksMatchPlantedPadsAndClearOnPaving() {
+        for (id in listOf(0, 3)) {
+            val tracks = SandTracks()
+            for (frame in 0..240) {
+                val seconds = frame / 60f
+                if (tracks.begin(seconds, true)) tracks.caravan(id, 5f)
+            }
+            assertTrue(tracks.prints.size in 8..12)
+            for (mark in tracks.prints) {
+                assertTrue(mark.camel)
+                val camel = caravanMotion(id, mark.time)
+                val pads = listOf(-1, 1).flatMap { side ->
+                    listOf(false, true).map { front ->
+                        val pad = camel.pad(front, side, 1.16f)
+                        camel.trailPoint(id, pad.x, side * .22f * 1.16f)
+                    }
+                }
+                assertTrue(mark.point in pads)
+                assertTrue(mark.direction.x * camel.heading.x > 0f)
+            }
+            assertFalse(tracks.begin(4.1f, false))
+            assertTrue(tracks.prints.isEmpty())
+        }
+    }
+
     @Test fun camelHoovesStayOnOnePatchOfGroundThroughoutStance() {
         for (visitor in 0..5) for (side in listOf(-1, 1)) for (front in listOf(false, true)) {
             val size = 1.16f - .07f * (visitor % 3)
@@ -299,7 +361,7 @@ class MakkahMotionTest {
         var nearest = Float.MAX_VALUE
         var departed = false
         // Start before the next visitor enters, then follow one uninterrupted visit.
-        for (second in 0..1800) {
+        for (second in 0..2400) {
             val point = pilgrimPosition(0, second.toFloat(), 1f, 0f)
             if (!point.isSpecified) {
                 if (departed && previous.isSpecified) break
@@ -316,9 +378,38 @@ class MakkahMotionTest {
             nearest = minOf(nearest, point.getDistance())
             previous = point
         }
-        assertTrue(previous.y > 40f)
+        assertTrue(previous.y < -40f)
         assertEquals(13f, nearest, .001f)
-        assertEquals(7.25, rotation / (2 * PI), .04)
+        // From the east entrance to the south exit, approach and departure
+        // account for three quarters of a turn outside the counted circuits.
+        assertEquals(7.75, rotation / (2 * PI), .04)
+    }
+
+    @Test fun everyGateLeadsToSevenCompleteCircuitsBetweenLampCrossings() {
+        val lamp = tawafLampPosition(-33f)
+        assertEquals(-33f, lamp.x)
+        assertEquals(-28.875f, lamp.y)
+        for (gate in 0..3) {
+            var previous = Offset.Unspecified
+            var crossings = 0
+            var arrived = false
+            for (seconds in 0..4000) {
+                val p = pilgrimPosition(gate, seconds.toFloat(), 1f, 0f)
+                if (!p.isSpecified) {
+                    if (arrived && previous.isSpecified) break
+                    arrived = true
+                    continue
+                }
+                if (!arrived) continue
+                if (previous.isSpecified && p.x < 0f && p.y < 0f) {
+                    val before = lamp.x * previous.y - lamp.y * previous.x
+                    val after = lamp.x * p.y - lamp.y * p.x
+                    if (before < 0f && after >= 0f) crossings++
+                }
+                previous = p
+            }
+            assertEquals(8, crossings, "Gate $gate needs one start and seven returns")
+        }
     }
 
     @Test fun walkersChangePaceAndRadiusWithoutSpinningTogether() {

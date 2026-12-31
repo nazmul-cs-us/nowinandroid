@@ -50,6 +50,7 @@ private data class MakkahAssets(
 )
 
 internal class CityTimeline {
+    val tracks = SandTracks()
     var pass: PassTerrain? = null
     var valley: ImageBitmap? = null
     var stone: ImageBitmap? = null
