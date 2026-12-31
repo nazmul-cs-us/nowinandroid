@@ -351,7 +351,9 @@ internal class PassTerrain(bytes: ByteArray, val material: ImageBitmap) {
                 val depth = max(1f, x * si + y * co + distance)
                 val screenY = horizon + fy * (82f - z) / depth
                 points.add(Offset(w * .5f + fx * (x * co - y * si) / depth, screenY))
-                uv.add(texture[i])
+                // Unwrap across the last column so no triangle spans the entire atlas.
+                val shift = (first + column - start / rows) / columns
+                uv.add(if (shift == 0) texture[i] else texture[i] + Offset(shift * material.width.toFloat(), 0f))
                 val fade = progress((screenY - horizon - fy * .24f) / (fy * .34f))
                 colors.add(tint.copy(alpha = 1f - settled * fade))
             }
@@ -394,14 +396,28 @@ internal class CityProjection(
 }
 
 private const val TOWER_LEDGE = 10.5f
-private const val TOWER_MAGNIFICATION = .76f
+internal const val CLOCK_ERA = 28.5f
+
+// The opening is illustrative. Routine visits stop before the sanctuary expands.
+internal fun entryAccess(time: Float) =
+    progress((time - 3.4f) / .9f) * (1f - progress((time - 10.2f) / .6f))
+
+// A single approach, pause inside and return. The stair rises toward y = -7.
+internal fun doorwayVisitor(seconds: Float, step: Float): Offset {
+    val age = seconds.mod(21f)
+    val travel = min(age, 18f - age)
+    if (travel < 0f || travel >= 7f) return Offset.Unspecified
+    val y = -14f + travel
+    return Offset(y, step * ((y + 9.8f) / .56f).coerceIn(0f, 5f))
+}
+
 
 // Fit the entire orbit once per shot. Basing the limit on the current yaw
 // would make the city zoom in and out under the user's finger.
 internal fun towerSafeScale(width: Float, requested: Float, seconds: Float, tower: Landmark?): Float {
     if (tower == null || seconds <= tower.birth - 3f) return requested
     val radius = hypot(tower.x, tower.y)
-    val halfWidth = sqrt(2f) * TOWER_LEDGE * (1f + TOWER_MAGNIFICATION)
+    val halfWidth = sqrt(2f) * TOWER_LEDGE
     val limit = width * .47f / (radius + halfWidth)
     val blend = progress((seconds - tower.birth + 3f) / 3f)
     return requested + (min(requested, limit) - requested) * blend
@@ -429,7 +445,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val glow = tone(0xFFFFCC73, 0xFF4D3225)
         val valley = requireNotNull(timeline.valley)
         val terrain = requireNotNull(timeline.pass)
-        val rockPaint = Paint().apply { shader = ImageShader(terrain.material) }
+        val rockPaint = Paint().apply { shader = ImageShader(terrain.material, TileMode.Repeated, TileMode.Clamp) }
         // Only the remote sand patch from the original bake is used below the camp.
         val floor = ImageBitmap(448, 448)
         Canvas(floor).drawImageRect(valley, IntOffset(valley.width / 4, valley.height - 448),
@@ -482,7 +498,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         )
         val buildings = timeline.buildings.toMutableList()
         val clockLandmark = buildings.firstOrNull { it.kind == 'C' }
-        val marble = tone(0xFF9EACBC, 0xFFF7F5EC)
+        val marble = tone(0xFF9EACBC, 0xFFE6D9C4)
         val glass = tone(0xFF29435A, 0xFF40626A)
         val lightRobe = lerp(sand, Color.White, .68f)
         val brownRobe = lerp(granite, sand, .46f)
@@ -505,7 +521,6 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val t = timeline.seconds
             val shot = timeline.shotAt(t)
             val modern = progress((t - 22f) / 3f)
-            val finalApproach = progress((t - 33f) / 5.5f)
             val darkness = 1f - day
             val dusk = modern * darkness
             val ottoman = progress((t - 16f) / 2.5f) * (1f - modern)
@@ -568,7 +583,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     )
                 }
                 val longitude = valleyLongitude(turns, campTurn)
-                val tint = lerp(Color.White, Color(0xFF384C70), darkness)
+                val tint = lerp(Color.White, Color(0xFF53698A), darkness)
                 drawContext.canvas.drawVertices(
                     terrain.project(longitude, w, h, elevation - shot.elevation, settled, town, tint),
                     BlendMode.Modulate, rockPaint,
@@ -957,6 +972,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val regularCount = (progress((t - 2f) / 3f) * 11 + progress((t - 6) / 3) * 65 + court * 105
                 - modern * 90 + progress((t - 26f) / 3.2f) * 550)
             val walking = timeline.walkingSeconds
+            val access = entryAccess(t)
             val extraCount = (sky.value.prayerActivity * progress((t - 2f) / 2f) *
                 (28f + 44f * town + 40f * court + 80f * modern))
             val regular = ceil(regularCount * 1.2f).toInt().coerceAtMost(641)
@@ -1102,18 +1118,16 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         'H' -> progress((extent - 40f - 12f * ottoman - 29f * modern) / 6f)
                         else -> 1f
                     }
-                    val birth = if (house) max(6.25f + b.shade * .11f, b.birth) else b.birth
+                    val birth = when {
+                        b.kind == 'C' -> max(CLOCK_ERA, b.birth)
+                        house -> max(6.25f + b.shade * .11f, b.birth)
+                        else -> b.birth
+                    }
                     val grown = progress((t-birth)/1.8f) * visibility
                     if (grown<=0) continue
                     if (base.x !in -42f*unit..w+42f*unit) continue
                     val kaaba = b.kind=='K'
-                    // Lower nearby towers when they cross the sightline to the Kaaba.
-                    val clearance = if (tower && base.y > center.y) {
-                        progress((abs(base.x - center.x) / scale - 13f) / 12f)
-                    } else 1f
                     val roof = b.height * grown * when {
-                        b.kind == 'C' -> 93f / b.height * (.24f + .76f * clearance)
-                        tower -> .24f + .76f * clearance
                         kaaba -> 1f - .19f * early
                         arcade -> 1f + modern + .27f * ottoman
                         minaret -> 1f + .35f * modern - .12f * ottoman
@@ -1170,7 +1184,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         vertex(far)
                         vertex(sideB)
                         path.close()
-                        val width = contact * if (kaaba) 1.26f else .77f
+                        val width = contact * if (kaaba) 1.26f else 1.12f
                         val layers = if (kaaba) 7 else 3
                         for (layer in layers downTo 1) {
                             val f = layer.toFloat() / layers
@@ -1179,8 +1193,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         }
                     }
                     if (b.kind == 'C') {
-                        val closeUp = progress((base.y - center.y) / (scale * 26f)) * finalApproach
-                        clockTower(base, angle, elevation, scale * (1f + TOWER_MAGNIFICATION * closeUp), grown * (.24f + .76f * clearance), darkness, towerMinute.value)
+                        clockTower(base, angle, elevation, scale, grown, darkness, towerMinute.value)
                         continue
                     }
                     // Draw the two far spans first so the masonry hides their lower levels.
@@ -1189,7 +1202,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     val built = dressed * (1f - cloth)
                     val wall = when {
                         kaaba -> lerp(dark,Color(0xFF131419),cloth)
-                        tower -> lerp(glass, Color(0xFF314865), dusk)
+                        tower -> lerp(lerp(glass, limestone, .07f * b.shade), Color(0xFF314865), dusk)
                         arcade || minaret -> lerp(brown[b.shade], lit, modern)
                         else -> lerp(lerp(brown[b.shade], slate, modern * .48f), Color(0xFF605969), dusk)
                     }
@@ -1301,7 +1314,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                                 if (built > 0f) {
                                     fun wood(l: Float, r: Float, bottom: Float, top: Float, c: Color) {
                                         quad(point(l, bottom), point(r, bottom), point(r, top), point(l, top),
-                                            c.copy(alpha = built))
+                                            c.copy(alpha = built * (1f - access)))
                                     }
                                     for (plank in 0..5) {
                                         val x = .425f + .025f * plank
@@ -1311,7 +1324,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                                     wood(.42f, .58f, lintel - .53f, lintel - .32f, recess)
                                     wood(.49f, .5f, sill, lintel - .32f, granite)
                                     wood(.425f, .575f, sill + 2.6f, sill + 2.72f, granite)
-                                    drawCircle(trim.copy(alpha = built), .1f * scale, point(.52f, sill + 1.6f))
+                                    drawCircle(trim.copy(alpha = built * (1f - access)), .1f * scale, point(.52f, sill + 1.6f))
                                 }
                             }
                         }
@@ -1332,8 +1345,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                                 quad(door,door+edge*.18f,door+edge*.18f+rise*.39f,door+rise*.39f,gold)
                             }
                         } else if (tower) {
-                            for (j in 1..5) {
-                                val start = near + edge * (j / 6f)
+                            val bays = 3 + b.shade % 4
+                            for (j in 1 until bays) {
+                                val start = near + edge * (j.toFloat() / bays)
                                 drawLine(lerp(marble, slate, dusk), start, start + rise, .75f * unit)
                             }
                             for (j in 1..7) {
@@ -1369,10 +1383,11 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                             quad(slit, slit + edge * .18f, slit + edge * .18f + rise * .16f, slit + rise * .16f, recess)
                             drawLine(sand, near, near + rise, unit)
                         } else if (abs(edge.x)>unit*5) {
-                            val door = near + edge * .15f
+                            val door = near + edge * (.08f + .04f * b.shade)
                             quad(door, door+edge*.18f, door+edge*.18f+rise*.34f, door+rise*.34f, granite)
-                            for (j in 1..2) {
-                                val start = near+edge*(.32f*j)+rise*.44f
+                            val windowsPerWall = 1 + b.shade % 3
+                            for (j in 1..windowsPerWall) {
+                                val start = near + edge * (j.toFloat() / (windowsPerWall + 1)) + rise * .48f
                                 quad(start,start+edge*.13f,start+edge*.13f+rise*.26f,start+rise*.26f,windows)
                             }
                         }
@@ -1397,7 +1412,7 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     }
                     quad(near+rise,sideA+rise,far+rise,sideB+rise,if (kaaba) lerp(earth, marble, cloth) else wall)
                     if (house && !tower && grown > .5f) {
-                        val rim = rise * .09f
+                        val rim = rise * (.045f + .015f * b.shade)
                         val ledge = near + rise
                         quad(ledge, sideA+rise, sideA+rise+rim, ledge+rim, wall)
                         quad(ledge, sideB+rise, sideB+rise+rim, ledge+rim, lerp(wall, granite, .35f))
@@ -1733,6 +1748,26 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             plane(1) {
                 drawBuildings(0, split)
                 if (co < 0f) hijr()
+            }
+            // Draw moving visitors outside the cached architecture layer.
+            if (access > 0f && co > 0f) {
+                val age = (walking + 1.2f).mod(21f)
+                val visitor = doorwayVisitor(age, .21f + .24f * dressed)
+                if (visitor.isSpecified) {
+                    val alpha = access * progress(co * 7f) * progress((visitor.x + 14f) * 1.5f) *
+                        progress((-7f - visitor.x) * 2f)
+                    val foot = project(0f, visitor.x, visitor.y)
+                    val stride = sin(age * 5f)
+                    val head = foot - Offset(0f, scale * forward * (1.7f + .05f * abs(stride)))
+                    val knee = foot - Offset(0f, .42f * scale * forward)
+                    val step = (project(0f, visitor.x + stride * .22f, visitor.y) - foot)
+                    for (side in -1..1 step 2) {
+                        drawLine(recess, knee, foot + step * side.toFloat(), scale * .12f, alpha = alpha)
+                    }
+                    drawLine(lightRobe, knee, head + Offset(0f, .41f * scale * forward),
+                        scale * .51f, StrokeCap.Round, alpha = alpha)
+                    drawCircle(granite, .19f * scale, head, alpha = alpha)
+                }
             }
             drawWalkers(inFront = true)
             caravan(inFront = true)

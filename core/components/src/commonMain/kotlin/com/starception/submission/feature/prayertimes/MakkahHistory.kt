@@ -191,7 +191,7 @@ fun MakkahTimeline(camera: HaramPanorama, modifier: Modifier = Modifier, compact
             when {
                 time.seconds >= 34.5f -> "2026 CE"
                 time.seconds >= 32f -> "2022 CE"
-                time.seconds >= 28.5f -> "2010 CE"
+                time.seconds >= CLOCK_ERA -> "2010 CE"
                 time.seconds >= 26f -> "2003 CE"
                 time.modern -> "1990 CE"
                 else -> years[time.chapter]

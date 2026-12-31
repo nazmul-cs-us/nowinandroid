@@ -273,7 +273,7 @@ internal fun ImmersiveHomeCover(
         val indicatorBottom = maxHeight * .005f
         val copyBottom = (maxHeight * .048f).coerceAtLeast(23.dp)
         if (currentCover == 0 && panorama?.choosingEra != true) {
-            prayerClock(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .31f + homeCoverTextDrop)
+            prayerClock(Modifier.align(Alignment.TopCenter).padding(top = maxOf(maxHeight * .25f, maxHeight * .19f + 40.dp))
                 .height(maxHeight * .18f).graphicsLayer {
                     alpha = homeCoverCopyOpacity(homeSwipePageOffset(textPosition, 0) * 2)
                 })

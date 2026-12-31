@@ -273,7 +273,7 @@ internal fun ImmersiveHomeCover(
         val info = if (qiblaCoordinates != null) skyInformation.copy(qiblaHeading = liveQiblaHeading) else skyInformation
         if (valleyOffsets != null && currentCover == 0 && panorama?.choosingEra != true) {
             ValleyClock(valleyTimes, valleyOffsets, coverVisible,
-                Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .31f + homeCoverTextDrop)
+                Modifier.align(Alignment.TopCenter).padding(top = maxOf(maxHeight * .25f, maxHeight * .19f + 40.dp))
                     .height(maxHeight * .18f).graphicsLayer {
                         alpha = homeCoverCopyOpacity(homeSwipePageOffset(textPosition, 0) * 2)
                     })

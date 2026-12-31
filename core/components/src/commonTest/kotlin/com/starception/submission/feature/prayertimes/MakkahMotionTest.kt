@@ -7,8 +7,24 @@ import kotlin.math.atan2
 import kotlin.test.*
 
 class MakkahMotionTest {
+    @Test fun visitorsUseTheStepsOnlyDuringTheEarlyChapters() {
+        for (time in listOf(5f, 10f)) assertEquals(1f, entryAccess(time))
+        for (time in listOf(0f, 11f, 15f, 19.5f, 25f, CLOCK_ERA, HISTORY_END)) {
+            assertEquals(0f, entryAccess(time))
+        }
+        for (step in listOf(.21f, .45f)) {
+            assertEquals(0f, doorwayVisitor(4f, step).y)
+            val top = doorwayVisitor(6.99f, step)
+            assertEquals(-7.01f, top.x, .001f)
+            assertEquals(5f * step, top.y, .01f)
+            assertFalse(doorwayVisitor(8f, step).isSpecified)
+            assertEquals(doorwayVisitor(6f, step), doorwayVisitor(12f, step))
+            assertFalse(doorwayVisitor(20f, step).isSpecified)
+        }
+    }
+
     @Test fun clockTowerFitsOnBothSidesOfTheKaabaThroughoutTheOrbit() {
-        val tower = Landmark('C', 66f, -80f, 18f, 18f, 93f, 26.45f, 0)
+        val tower = Landmark('C', 66f, -80f, 18f, 18f, 93f, CLOCK_ERA, 0)
         for ((width, height) in listOf(320f to 600f, 630f to 835f, 744f to 480f, 1200f to 900f)) {
             val requested = minOf(width / 390f, height / 500f) * 1.68f
             assertEquals(requested, towerSafeScale(width, requested, 19.5f, tower))
@@ -19,7 +35,7 @@ class MakkahMotionTest {
                 val a = (degree * PI / 180).toFloat()
                 val x = width / 2 + scale * (tower.x * kotlin.math.cos(a) - tower.y * kotlin.math.sin(a))
                 val facing = a - .72f
-                val edge = 10.5f * 1.76f * scale *
+                val edge = 10.5f * scale *
                     (kotlin.math.abs(kotlin.math.cos(facing)) + kotlin.math.abs(kotlin.math.sin(facing)))
                 assertTrue(x - edge >= width * .029f && x + edge <= width * .971f)
             }

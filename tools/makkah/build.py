@@ -64,7 +64,7 @@ for i in range(24):
     house.scale.z=.001
     house.keyframe_insert('scale', index=2, frame=302)
 # Main tower with stepped wings and perimeter blocks beyond the sanctuary.
-add('C',66,-80,18,18,93,26.45,0)
+add('C',66,-80,18,18,93,28.5,0)
 for side in (-1,1):
     for step in (1,2):
         add('W',66+side*step*11,-80+side*step*9,13,13,59-step*9,25+step*.55,0)

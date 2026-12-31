@@ -12,10 +12,12 @@ blender -b -t 2 --python-exit-code 1 -P tools/makkah/pass.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/valley.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/masonry.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/build.py -- "$out"
-cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-pass.mesh" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
+cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-pass.mesh" "$out/makkah-pass.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
 ```
 
-Open `Hijaz-Pass.blend` to inspect the relief and the packed rock texture. The guide points in `pass.py` trace the visible ridge and estimate its distance and slope from one view. Unseen sides are an artistic reconstruction. The reference camera faces the valley at the five-second stop. The projected texture includes baked daylight. A different light source requires a new material.
+Open `Hijaz-Pass.blend` to inspect the generated relief and packed material. Blender's bundled NumPy builds a periodic field of spurs, gullies and sediment around the valley. The generator bakes directional shading and haze into the atlas and samples the same field for the vertices. Changing the relief requires regenerating both files. The app adds a night tint.
+
+The first two chapters illustrate occasional visits through the entrance. The dates represent narrative stops and do not establish a historical cutoff for permitted access. Routine entry is excluded from modern crowd paths. The clock tower begins construction at the 2010 chapter.
 
 The app reads the inward faces of this mesh from `makkah-pass.mesh`. WAD1 contains two little-endian unsigned 16-bit counts for columns and rows, followed by crest-to-floor columns. Each vertex stores signed 16-bit XYZ in decimetres and unsigned 16-bit UV normalized to the texture dimensions. The renderer projects the visible sector of the same ring throughout the orbit. It uses `makkah-pass.png` as the surface texture. The outer slopes are only visible in Blender.
 

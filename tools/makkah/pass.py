@@ -1,122 +1,107 @@
-"""Build the Hijaz pass from its reference view and export the orbit mesh."""
-from math import atan, cos, exp, pi, sin, tan, tau
+"""Generate a complete procedural Hijaz valley and export the orbit mesh."""
+from math import cos, pi, sin, tau
 from pathlib import Path
 import struct
 import sys
 
 import bpy
-from mathutils import Vector, noise
+import numpy as np
 
 out = Path(sys.argv[sys.argv.index('--') + 1])
 out.mkdir(parents=True, exist_ok=True)
-source = Path(__file__).resolve().parents[2] / 'core/images/src/commonMain/composeResources/files/makkah-pass.png'
 bpy.ops.wm.read_factory_settings(use_empty=True)
-noise.seed_set(630)
+
 scene = bpy.context.scene
 COLUMNS, ROWS = 1024, 26
 EYE, ORBIT, FOCAL, HORIZON = 82., 28., .68, .37
-# Skyline, summit range and foot of each slope. Coordinates measured on
-# a 768 x 512 reference. Range in metres is inferred from overlapping spurs.
-guide = [
-    (0,55,264,380),(20,66,271,369),(32,73,283,359),(43,73,290,354),
-    (50,81,300,350),(65,85,322,343),(73,93,336,340),(97,109,360,330),
-    (104,111,387,323),(115,138,444,311),(121,137,680,298),
-    (134,136,945,289),(144,137,1120,275),(162,132,1250,262),
-    (183,131,1320,255),(187,127,1330,253),(202,129,1350,249),
-    (211,126,1380,245),(232,125,1420,238),(261,131,1490,233),
-    (277,129,1500,228),(309,138,1600,218),(322,140,1530,216),
-    (346,135,1220,220),(370,131,990,228),(396,129,915,236),
-    (417,132,830,241),(431,134,765,245),(453,111,734,247),
-    (471,102,708,251),(487,99,684,254),(500,103,672,258),
-    (522,101,660,260),(546,86,634,265),(557,82,626,267),
-    (570,73,615,271),(593,70,608,277),(608,69,599,280),
-    (622,61,590,282),(633,67,582,285),(650,65,570,293),
-    (671,68,555,302),(688,63,540,309),(706,74,525,316),
-    (718,74,509,327),(735,88,483,332),(768,95,450,348),
-]
+# Bake the same periodic height field used for the mesh at higher resolution.
+# The horizontal coordinate wraps once, the vertical runs from summit to camp.
+W, H = 4096, 512
+rng = np.random.default_rng(630)
+u = np.arange(W)[None, :] / W
+v = np.linspace(0, 1, H)[:, None]
+a = tau * (u - .5)
 
 
-def sample(u):
-    x = u*768
-    for a,b in zip(guide, guide[1:]):
-        if x <= b[0]:
-            t = (x-a[0])/(b[0]-a[0])
-            return [p+(q-p)*t for p,q in zip(a[1:],b[1:])]
-    return guide[-1][1:]
+def field(nx, ny, x=u, y=v):
+    values = rng.standard_normal((ny+2, nx))
+    xx, yy = x*nx, y*ny
+    i, j = np.floor(xx).astype(int), np.floor(yy).astype(int)
+    def blend(t):
+        return t*t*(3-2*t)
+    s, t = blend(xx-i), blend(yy-j)
+    left, right = i % nx, (i+1) % nx
+    return ((1-t)*((1-s)*values[j,left]+s*values[j,right])
+            + t*((1-s)*values[j+1,left]+s*values[j+1,right]))
 
 
-def ray(angle):
-    # Camera-project the front pass. Continue around the far side with
-    # asymmetric spurs using the same rock material, closing at +/- pi.
-    edge = atan(.5/FOCAL)
-    if abs(angle) <= edge:
-        return .5 + FOCAL*tan(angle), 0.
-    t = (abs(angle)-edge)/(pi-edge)
-    u = abs(1-((2.5*t) % 2))
-    return (u if angle > 0 else 1-u), min(1., t*7)
+# Irregular spurs descend on either side of the main wadi. Secondary passes
+# have independent ranges and elevations, including across the UV seam.
+gap = np.exp(-((np.sin((a+.075)/2)/.091)**2))
+spur = .5+.5*np.cos(6*a+.9*np.sin(4*a)+.5)
+range_m = 630 + 660*gap + 220*(1-spur) + 80*np.sin(3*a)
+warp = u + .024*v*np.sin(8*a) + .012*field(24,3) + .0013*field(91,9)
+ribs = np.zeros((H,W))
+for k in range(7):
+    f = 40*2**k
+    ribs += (.62**k)*(.65-np.abs(field(f, 2**k*6, warp)))
+ridge = (.192 + .095*spur + .034*np.sin(13*a))*(1-.73*gap)
+ridge = np.maximum(ridge,.04)
+t = v * (ROWS-1)/16
+slope = np.maximum(0, 1-t)
+height = range_m * ridge * slope**2.6
+height += ribs * 16 * slope**1.5
+height = np.maximum(height, 0)
+toe = 280 + 400*gap + 65*(1-spur)
+radius = np.where(t<=1, toe + (range_m-toe)*slope, 59+(toe-59)*np.maximum(0,1-(t-1)*16/9)**2)
+height += .18*field(64,23)*np.minimum(1,t)
+# Normals from tangents of the cylindrical height field, with a low sun.
+dr = np.gradient(radius, axis=0)
+dz = np.gradient(height, axis=0)
+def azimuth(data):
+    return (np.roll(data,-1,1)-np.roll(data,1,1))*W/(2*tau)
+nr = -dz / dr
+nt = -(azimuth(height)+nr*azimuth(radius))/radius
+light = (nr*(-.78*np.cos(a)-.43*np.sin(a)) +
+         nt*(.78*np.sin(a)-.43*np.cos(a)) + .45)/np.sqrt(1+nr*nr+nt*nt)
+sand = np.clip((t-.58+.10*ribs)*2.85+gap*.45,0,1)
+grain = rng.standard_normal((H,W))*9 + field(800,130)*6 + ribs*7
+haze = np.clip((radius-460)/1130,0,1)**1.6
+# Work in metres on the flats so gravel remains round in the foreground.
+x = radius*np.sin(a)
+y = radius*np.cos(a)-ORBIT
+def gravel(freq):
+    return field(freq, freq, (x+1650)/3300, (y+1650)/3300)
 
-
+grit = gravel(280)
+pebbles = gravel(760)
+bank = np.abs(x-21*np.sin(y*.022)-9*np.sin(y*.049)+grit*1.1)
+width = 5+.023*np.abs(y)
+bed = bank / width
+channel = np.exp(-bed**3)*np.clip(y/65,0,1)
+debris = np.maximum(0, .63*grit+.52*pebbles+.5*gravel(92)-.42)
+stones = np.clip(debris*1.45,0,1)*(1-channel)
+grain += sand*(grit*5 + pebbles*7 - stones*49 + channel*23 - 18*np.exp(-((bed-1.35)/.34)**2))
+color = np.ones((H,W,4),dtype=np.float32)
+for c in range(3):
+    rock = (48,42,41)[c] + (132,108,81)[c]*np.maximum(0,light)
+    floor = (207,172,129)[c]+15*(light-.45)
+    value = rock*(1-sand)+floor*sand+grain
+    color[:,:,c] = np.clip((value*(1-haze)+(162,169,180)[c]*haze)/255,0,1)
+atlas = bpy.data.images.new('Baked granite', width=W, height=H)
+atlas.pixels.foreach_set(color[::-1].ravel())
+atlas.filepath_raw = str(out/'makkah-pass.png')
+atlas.file_format = 'PNG'
+atlas.save()
 vertices, tex = [], []
 for i in range(COLUMNS):
-    a = (i/COLUMNS-.5)*tau
-    u, hidden = ray(a)
-    ridge, distance, toe = sample(u)
-    base = Vector((sin(a)*4, cos(a)*4, .4))
-    rough = noise.fractal(base*3, 1, 2, 5)
-    ridge = (ridge + 3 + 2.6*rough + 5*exp(-((u-.422)/.027)**2))/512
-    toe /= 512
-    # Recover depth on each ray from the ground intersection and silhouette.
-    cosine = cos(atan((u-.5)/FOCAL))
-    # Beyond the pictured faces, separate the relief from the texture.
-    # Asymmetric saddles and fluted spurs have different heights and widths.
-    toe += hidden*(.58+.038*sin(a*5+.8)+.016*cos(a*9)+rough*.012-toe)
-    ridge += hidden*(.19+.047*sin(a*7)+.019*cos(a*16)+rough*.031-ridge)
-    cosine += hidden*(.925-cosine)
-    distance += hidden*(825+180*sin(4*a)+60*rough-distance)
-    foot = EYE*FOCAL*1.5/(toe-HORIZON)
-    distance = max(foot+38, distance)
+    col = i*W//COLUMNS
+    angle = a[0,col]
     for j in range(ROWS):
-        # More samples near the crest and ravines than on the valley floor.
-        t = j/16
-        if j <= 16:
-            v = ridge+(toe-ridge)*t
-            cut = noise.ridged_multi_fractal(base*2 + Vector((t, t*.7, t*.5)), 1, 2, 5, 1, 2)
-            depth = distance*(1-t) + foot*t
-            depth += sin(pi*t)*(distance-foot)*(.075*(cut-1)+.035*rough)
-            z = EYE+(HORIZON-v)*depth/(FOCAL*1.5)
-            z *= 1 + hidden*(.13*sin(7*a)+.09*cos(11*a)+.09*rough)
-            # Offset secondary ribs as they descend. Keep the photographed
-            # side registered to the reference camera.
-            z += hidden*(1-t)**2 * (14*sin(22*a+2*t)+18*sin(9*a+1)+11*rough)
-        elif j <= 23:
-            v = toe+(.997-toe)*(j-16)/7
-            depth = EYE*FOCAL*1.5/(v-HORIZON)
-            z = .6*sin(pi*(j-16)/7)*rough
-        else:
-            # Extend the gravel apron below the opening camera's field.
-            depth = 97 if j == 24 else 68
-            v = .935 if j == 24 else .84
-            z = 0
-        r = depth/cosine
-        vertices.append((sin(a)*r, cos(a)*r-ORBIT, z))
-        # Break up mirrored markings on the inferred slopes. Vary the
-        # texture azimuth with height while preserving the traced skyline.
-        edge = atan(.5/FOCAL)
-        phase = ((a % tau)-edge)*5/(tau-2*edge)
-        # A winding seam follows the gullies rather than the crest normal.
-        bend = min(t,1.) * (.14+.06*sin(a*4+t*2)) + .008*rough
-        angle_u = abs(1-((phase+bend) % 2))
-        side_u = .03 + .93*angle_u
-        side_u += (.5-side_u)*.38*max(0.,min(1.,(t-.66)*2.3))
-        sample_u = u + hidden*(side_u-u)
-        # Leave room for UV interpolation across steep saddles on the reverse.
-        crest = (sample(sample_u)[0]+4+12*hidden)/512
-        side_v = .24 + .04*sin(a*4) + .04*rough
-        side_v += (toe - side_v)*min(1., t)
-        if t > 1:
-            side_v = v
-        sample_v = max(crest,v + hidden*(side_v-v))
-        tex.append((sample_u, 1-sample_v))
+        row = round(j*(H-1)/(ROWS-1))
+        r = radius[row,col]
+        vertices.append((sin(angle)*r, cos(angle)*r-ORBIT, height[row,col]))
+        tex.append((i/COLUMNS, 1-(row+.5)/H))
 
 # Continue over the crest into a closed outer slope in the editable model.
 # The app views the ring from inside and needs only the inward faces.
@@ -135,15 +120,18 @@ mesh = bpy.data.meshes.new('Granite escarpments')
 mesh.from_pydata(vertices, [], faces)
 mesh.update()
 uv = mesh.uv_layers.new(name='Rock')
-for loop in mesh.loops:
-    uv.data[loop.index].uv = tex[loop.vertex_index]
+for face in mesh.polygons:
+    seam = face.index >= (COLUMNS-1)*ROWS
+    for index in face.loop_indices:
+        x, y = tex[mesh.loops[index].vertex_index]
+        uv.data[index].uv = (1. if seam and x == 0 else x, y)
 obj = bpy.data.objects.new('Hijaz pass', mesh)
 scene.collection.objects.link(obj)
 mat = bpy.data.materials.new('Sunlit granite')
 mat.use_nodes = True
 nodes = mat.node_tree.nodes
 texture = nodes.new('ShaderNodeTexImage')
-texture.image = bpy.data.images.load(str(source))
+texture.image = atlas
 texture.image.pack()
 emission = nodes.new('ShaderNodeEmission')
 mat.node_tree.links.new(texture.outputs[0], emission.inputs[0])
