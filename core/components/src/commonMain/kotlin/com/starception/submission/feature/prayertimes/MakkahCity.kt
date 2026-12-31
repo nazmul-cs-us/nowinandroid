@@ -296,8 +296,71 @@ internal fun clockHand(turn: Float, length: Float): Offset {
     return Offset(sin(angle), cos(angle)) * length
 }
 
-// The Blender panorama is centered on the initial view down the wadi. Wrap
-// longitude rather than oscillating between the edges of a single photograph.
+// WAD1 stores the inward slopes from tools/makkah/pass.py in crest-to-floor
+// columns. Keep the ring in world coordinates, with a moving camera inside it.
+internal class PassTerrain(bytes: ByteArray, val material: ImageBitmap) {
+    private val columns = 1024
+    private val rows = 26
+    private val halfView = 154
+    private val width = halfView * 2 + 1
+    private val positions: FloatArray
+    private val texture: List<Offset>
+    private val indices: List<Int>
+
+    init {
+        fun u16(i: Int) = (bytes[i].toInt() and 255) or ((bytes[i + 1].toInt() and 255) shl 8)
+        require(bytes.size == 8 + columns * rows * 10 && bytes.decodeToString(0, 4) == "WAD1")
+        require(u16(4) == columns && u16(6) == rows)
+        positions = FloatArray(columns * rows * 3) { i ->
+            u16(8 + i / 3 * 10 + i % 3 * 2).toShort() * .1f
+        }
+        texture = List(columns * rows) { i ->
+            Offset(u16(14 + i * 10) / 65535f * material.width, u16(16 + i * 10) / 65535f * material.height)
+        }
+        // Paint from the far ridge toward the viewer. Adjacent cells share
+        // their vertices, including across the north seam.
+        indices = buildList {
+            for (row in 0 until rows - 1) for (column in 0 until width - 1) {
+                val i = column * rows + row
+                add(i); add(i + rows); add(i + 1)
+                add(i + 1); add(i + rows); add(i + rows + 1)
+            }
+        }
+    }
+
+    fun project(
+        longitude: Float, w: Float, h: Float, tilt: Float, settled: Float, town: Float, tint: Color,
+    ): Vertices {
+        val angle = (longitude - .5f) * 2f * PI.toFloat()
+        val co = cos(angle)
+        val si = sin(angle)
+        val first = (longitude * columns).roundToInt() - halfView
+        val fx = max(.71f * w, .67f * h)
+        val fy = max(h, w * .77f) * (.925f - .36f * settled - .07f * town)
+        val horizon = h * (.354f - .126f * settled - .55f * tilt + .05f * town)
+        val distance = 28f + 32f * (1f - settled)
+        val points = ArrayList<Offset>(width * rows)
+        val uv = ArrayList<Offset>(width * rows)
+        val colors = ArrayList<Color>(width * rows)
+        for (column in 0 until width) {
+            val start = (first + column).mod(columns) * rows
+            for (i in start until start + rows) {
+                val x = positions[i * 3]
+                val y = positions[i * 3 + 1]
+                val z = positions[i * 3 + 2]
+                val depth = max(1f, x * si + y * co + distance)
+                val screenY = horizon + fy * (82f - z) / depth
+                points.add(Offset(w * .5f + fx * (x * co - y * si) / depth, screenY))
+                uv.add(texture[i])
+                val fade = progress((screenY - horizon - fy * .24f) / (fy * .34f))
+                colors.add(tint.copy(alpha = 1f - settled * fade))
+            }
+        }
+        return Vertices(VertexMode.Triangles, points, uv, colors, indices)
+    }
+}
+
+// The central ray faces the pass at the first camp stop.
 internal fun valleyLongitude(turns: Float, opening: Float): Float =
     (turns - opening + .5f).mod(1f)
 
@@ -365,13 +428,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val slate = tone(0xFF59708F, 0xFF748084)
         val glow = tone(0xFFFFCC73, 0xFF4D3225)
         val valley = requireNotNull(timeline.valley)
-        val banks = requireNotNull(timeline.banks)
-        val pass = timeline.pass
-        val passPaint = pass?.let { Paint().apply { shader = ImageShader(it) } }
-        val bankPaint = Paint().apply { shader = ImageShader(banks, TileMode.Repeated, TileMode.Clamp) }
-        val terrainBrush = ShaderBrush(ImageShader(valley, TileMode.Repeated, TileMode.Clamp))
-        // The panorama includes a winding channel. Once the camp appears,
-        // cover its entire floor with sand sampled away from the channel.
+        val terrain = requireNotNull(timeline.pass)
+        val rockPaint = Paint().apply { shader = ImageShader(terrain.material) }
+        // Only the remote sand patch from the original bake is used below the camp.
         val floor = ImageBitmap(448, 448)
         Canvas(floor).drawImageRect(valley, IntOffset(valley.width / 4, valley.height - 448),
             IntSize(448, 448), IntOffset.Zero, IntSize(448, 448), Paint())
@@ -383,7 +442,6 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         // Use the same moonlight on the panorama and the projected valley floor.
         // Keep the warm sanctuary lights independent of the surrounding terrain.
         val moonlight = Color(0xFF445F8B)
-        val duskFilter = ColorFilter.tint(moonlight, BlendMode.Modulate)
         val ground = Brush.verticalGradient(listOf(Color.Transparent, earth.copy(alpha=.47f), dark),
             h * .42f, h * 1.03f)
         val path = Path()
@@ -451,7 +509,11 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val darkness = 1f - day
             val dusk = modern * darkness
             val ottoman = progress((t - 16f) / 2.5f) * (1f - modern)
-            val turns = camera.turns + shot.turn
+            // Begin looking along the valley. Apply the same easing to the
+            // camp and terrain so they share one azimuth at every frame.
+            val campTurn = timeline.shotAt(5f).turn
+            val approachTurn = (campTurn - shot.turn) * .84f * (1f - progress(t / 4f))
+            val turns = camera.turns + shot.turn + approachTurn
             val angle = turns * PI.toFloat() * 2
             val co = cos(angle)
             val si = sin(angle)
@@ -482,37 +544,10 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             val afternoon = dressed * (1f - progress((t - 11f) / 2f))
             val work = progress((t - 10.8f) * 2f) * (1f - progress((t - 12.8f) * 2f))
             fun DrawScope.drawGround() {
-                // The floor continues beneath both rocky banks. Move the near banks
-                // past the edges before the first house rises, even on wide screens.
                 val retreat = progress((t - 5.25f) / 2.75f)
-                val circumference = max(w * 2.4f, h * 3.15f) * (1f + .14f * approach)
-                val longitude = valleyLongitude(turns, timeline.track.first().turn)
-                val left = w * .5f - longitude * circumference
-                // Bring the lower spurs down behind the streets as the valley
-                // opens. Keep the projection of the camp and roads independent.
                 val settled = progress((t - 1f) / 2.2f)
-                val foothills = horizon + h * (.092f + .074f * (1f - retreat)) * settled
-                val top = foothills - h * (.55f - liftAtTown * .56f)
-                val seam = valley.height * .55f
                 drawRect(dust, alpha = day * (.62f - .38f * town))
-                // Sample only the visible arc. Repeat sampling interpolates across north
-                // even when the two ends of the texture meet in the middle of the tile.
-                fun drawBand(y: Float, bottom: Float, sourceTop: Float, sourceHeight: Float) {
-                    if (bottom <= 0f) return
-                    val sx = circumference / valley.width
-                    val sy = (bottom - y) / sourceHeight
-                    translate(left, y - sourceTop * sy) {
-                        scale(sx, sy, Offset.Zero) {
-                            val origin = Offset(-left / sx, sourceTop)
-                            val span = Size(w / sx, sourceHeight)
-                            drawRect(terrainBrush, origin, span)
-                            if (darkness > 0f) drawRect(terrainBrush, origin, span,
-                                colorFilter = duskFilter, alpha = darkness * .9f)
-                        }
-                    }
-                }
-                drawBand(top, foothills + 1f, 0f, seam)
-                drawBand(foothills, h, seam, valley.height - seam)
+                drawRect(lerp(earth, moonlight, darkness), topLeft = Offset(0f, horizon))
                 if (settled > 0f) {
                     // Fade only at the foothills, never at the sides of the viewport.
                     val span = center.y - horizon
@@ -532,67 +567,12 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         BlendMode.Modulate, floorPaint,
                     )
                 }
-                // Keep the rocky banks in front of the sand at the camp.
-                // Feather their scree into the projected floor above the tents.
-                if (retreat < 1f) {
-                    val alignment = timeline.shotAt(5f).turn - timeline.track.first().turn
-                    val bankLeft = left + circumference * alignment * settled
-                    val bankTop = top + (horizon - .394f * h - top) * settled
-                    val bankHeight = (h - top) * (1f - settled) + .68f * h * settled
-                    val tint = lerp(Color.White, moonlight, darkness * .9f)
-                    val shift = retreat * w * .55f
-                    for (side in 0..1) {
-                        val start = bankLeft + (if (side == 0) -shift else shift)
-                        val edge = banks.width * side * .5f
-                        for (wrap in -1..1) {
-                            val x = start + circumference * (wrap + side * .5f)
-                            if (x >= w || x + circumference * .5f <= 0f) continue
-                            val rows = floatArrayOf(0f, .48f, .57f, .68f, .79f, 1f)
-                            val points = List(rows.size * 2) { i ->
-                                Offset(x + i % 2 * circumference * .5f, bankTop + rows[i/2] * bankHeight)
-                            }
-                            val uv = List(points.size) { i ->
-                                Offset(edge + i % 2 * banks.width * .5f, rows[i/2] * banks.height)
-                            }
-                            val colors = List(points.size) { i ->
-                                val fade = progress((rows[i/2] - .48f) / .31f)
-                                tint.copy(alpha = (1f - settled * fade) * (1f - retreat))
-                            }
-                            drawContext.canvas.drawVertices(
-                                Vertices(VertexMode.TriangleStrip, points, uv, colors, points.indices.toList()),
-                                BlendMode.Modulate, bankPaint,
-                            )
-                        }
-                    }
-                }
-                // Fade the entire pass before rotation can reveal a vertical
-                // edge. Only the bottom blends spatially into the gravel.
-                if (retreat < 1f && pass != null && passPaint != null) {
-                    val campTurn = timeline.shotAt(5f).turn
-                    val yaw = valleyLongitude(turns, campTurn) - .5f
-                    val width = max(w * 1.48f, h * 1.04f)
-                    val height = h * (.91f - .355f * settled)
-                    val y0 = min(0f, horizon - h * (.55f - .25f * settled))
-                    val shift = yaw * width * 1.5f
-                    val margin = (width - w) * .5f - abs(shift)
-                    if (margin > 0f) {
-                        val strength = progress(margin / (width * .056f)) * (1f - retreat)
-                        val tint = lerp(Color.White, Color(0xFF384C70), darkness)
-                        val rows = floatArrayOf(0f, .61f, .76f, .88f, 1f)
-                        val points = List(rows.size * 2) { i -> Offset(w * (i % 2), y0 + rows[i / 2] * height) }
-                        val uv = List(points.size) { i ->
-                            val u = .5f + (points[i].x - w * .5f + shift) / width
-                            Offset(u * pass.width, rows[i / 2] * pass.height)
-                        }
-                        val colors = List(points.size) { i ->
-                            tint.copy(alpha = strength * (1f - progress((rows[i / 2] - .61f) / .39f)))
-                        }
-                        drawContext.canvas.drawVertices(
-                            Vertices(VertexMode.TriangleStrip, points, uv, colors, points.indices.toList()),
-                            BlendMode.Modulate, passPaint,
-                        )
-                    }
-                }
+                val longitude = valleyLongitude(turns, campTurn)
+                val tint = lerp(Color.White, Color(0xFF384C70), darkness)
+                drawContext.canvas.drawVertices(
+                    terrain.project(longitude, w, h, elevation - shot.elevation, settled, town, tint),
+                    BlendMode.Modulate, rockPaint,
+                )
                 // The channel fills with windblown sand. Keep texture under the town
                 // and let the roads emerge before the adjacent houses.
                 if (approach > 0f) {

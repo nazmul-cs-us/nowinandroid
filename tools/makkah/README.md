@@ -8,17 +8,20 @@ From the repository root with Blender 4.3 and a writable output directory, run
 
 ```sh
 out="$(mktemp -d)"
+blender -b -t 2 --python-exit-code 1 -P tools/makkah/pass.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/valley.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/masonry.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/build.py -- "$out"
-cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-banks.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
+cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-pass.mesh" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
 ```
 
-The ancient camp also uses the separately generated landscape `makkah-pass.png`. Its central pass faces the five-second camera. The renderer blends the photograph-style backdrop into the Blender ridges during rotation, leaving the foreground trails and camp in world coordinates. Rebuilding the Blender assets preserves this file.
+Open `Hijaz-Pass.blend` to inspect the relief and the packed rock texture. The guide points in `pass.py` trace the visible ridge and estimate its distance and slope from one view. Unseen sides are an artistic reconstruction. The reference camera faces the valley at the five-second stop. The projected texture includes baked daylight. A different light source requires a new material.
 
-The output directory also contains two editable Blender projects. Valley.blend holds the mountain mesh, dry wadi, loose rock, and sunlight. The two 4096 × 960 Cycles renders share a panoramic camera. The middle of the panorama looks down the wadi and the left and right edges meet behind the camera. Keep the floor and distant peaks in `makkah-valley.png` and the foreground ridges in `makkah-banks.png`. The banks are split at the image midpoint. Keep the channel clear at that seam. A level holdout clips the buried rock in the second pass so the distant range cannot cut holes in the banks. Both passes leave the sky transparent. In valley.py, channel() sets the winding gravel bed, relief() layers foothills, middle ridges and distant summits around the valley, and distance from the camera controls the dust haze. Keep the central terrace open for the animated construction. Makkah-City.blend holds the layout and camera rig. The app uses the transparent terrain render, building footprints and construction times, and the 973 camera samples exported from the 24 fps rig.
+The app reads the inward faces of this mesh from `makkah-pass.mesh`. WAD1 contains two little-endian unsigned 16-bit counts for columns and rows, followed by crest-to-floor columns. Each vertex stores signed 16-bit XYZ in decimetres and unsigned 16-bit UV normalized to the texture dimensions. The renderer projects the visible sector of the same ring throughout the orbit. It uses `makkah-pass.png` as the surface texture. The outer slopes are only visible in Blender.
 
-The shared Compose renderer in MakkahCity.kt projects each structure on the device. It supplies the stonework, scaffolding, crowds, arcades, clock, and animated lighting. The Blender layout alone previews the volumes and camera path. The foreground banks frame the camp and recede as the town grows. The terrain uses the same turn angle as the buildings, relative to the first Blender camera sample. A repeating image shader samples the skyline and opening valley. As the camp appears, the ground mesh covers the panorama’s channel from edge to edge. Keep the 448-pixel square at the bottom of the panorama starting at one-quarter of its width free of roads. The mesh samples this sand patch using the inverse of the street projection. Check the bends against nearby tents throughout a swipe, including intermediate angles. Tilting the camera moves the horizon. Check a full horizontal turn and a vertical drag at normal and high magnification. Check the empty valley, the first dust plume at 1.5 seconds, the cleared terrace at 5.5 seconds, house foundations at 6–9 seconds, and the sanctuary expansion at 12–14 seconds.
+`Valley.blend` provides the sand used under the streets. Keep the 448-pixel square at the bottom of `makkah-valley.png` starting one quarter across its width free of roads. The renderer samples this patch using the inverse street projection. `Makkah-City.blend` holds the layout and the 24 fps camera rig. The app supplies the stonework, scaffolding, crowds, arcades, clock and time-of-day tint.
+
+Verify a full horizontal turn, a vertical drag and pinch zoom at the camp. Check the first dust plume at 1.5 seconds, the cleared terrace at 5 seconds, house foundations at 6–9 seconds, and the sanctuary expansion at 12–14 seconds.
 
 ## Timing
 

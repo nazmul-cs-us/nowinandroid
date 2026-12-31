@@ -46,13 +46,12 @@ internal data class CityShot(val turn: Float, val elevation: Float, val scale: F
 
 private data class MakkahAssets(
     val layout: List<Landmark>, val track: List<CityShot>, val valley: ImageBitmap,
-    val banks: ImageBitmap, val stone: ImageBitmap, val pass: ImageBitmap,
+    val stone: ImageBitmap, val pass: PassTerrain,
 )
 
 internal class CityTimeline {
-    var pass: ImageBitmap? = null
+    var pass: PassTerrain? = null
     var valley: ImageBitmap? = null
-    var banks: ImageBitmap? = null
     var stone: ImageBitmap? = null
     var track: List<CityShot> = emptyList()
 
@@ -149,15 +148,12 @@ fun rememberMakkahPanorama(): HaramPanorama {
                     Landmark(fields[0].single(), fields[1].toFloat(), fields[2].toFloat(), fields[3].toFloat(),
                         fields[4].toFloat(), fields[5].toFloat(), fields[6].toFloat(), fields[7].toInt())
                 }.toList()
-                val banks = Res.readBytes("files/makkah-banks.png").decodeToImageBitmap()
-                require(banks.width == valley.width && banks.height == valley.height)
                 val stone = Res.readBytes("files/makkah-stone.png").decodeToImageBitmap()
                 val pass = Res.readBytes("files/makkah-pass.png").decodeToImageBitmap()
-                MakkahAssets(layout, track, valley, banks, stone, pass)
+                MakkahAssets(layout, track, valley, stone, PassTerrain(Res.readBytes("files/makkah-pass.mesh"), pass))
             }
             camera.timeline.track = scene.track
             camera.timeline.valley = scene.valley
-            camera.timeline.banks = scene.banks
             camera.timeline.stone = scene.stone
             camera.timeline.pass = scene.pass
             camera.timeline.buildings = scene.layout
