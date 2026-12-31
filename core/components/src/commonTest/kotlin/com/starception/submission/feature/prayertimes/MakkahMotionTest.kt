@@ -129,19 +129,52 @@ class MakkahMotionTest {
         }
     }
 
-    @Test fun caravanEntersAndLeavesBeyondTheEdgeOnBothTrails() {
-        val center = Offset(196f, 300f)
+    @Test fun caravanFadesWithoutAPositionJumpAtEitherEnd() {
         for (visitor in 0..5) {
             val p = caravanMotion(visitor, 5f).position
-            for (step in 0..24) {
-                val camera = CityProjection(center, step * PI.toFloat() / 12f, 5f, .5f, .866f, 175f)
-                val anchor = camera.project(p.x, p.y)
-                fun foot(time: Float, x: Float = p.x) =
-                    caravanFoot(visitor, time, x, anchor, center, 392f, 500f, 5f)
-                assertEquals(anchor, foot(5f))
-                for (pt in listOf(foot(0f), foot(8.2f), foot(5f, -48f), foot(5f, 48f))) {
-                    assertTrue(pt.x !in -15f..407f || pt.y !in -15f..515f)
+            assertEquals(1f, caravanVisibility(visitor, 5f, p.x))
+            assertEquals(0f, caravanVisibility(visitor, 0f, p.x))
+            assertEquals(0f, caravanVisibility(visitor, 8.2f, p.x))
+            assertEquals(0f, caravanVisibility(visitor, 5f, -48f))
+            assertEquals(0f, caravanVisibility(visitor, 5f, 48f))
+            var previous = 1f
+            for (frame in 0..160) {
+                val alpha = caravanVisibility(visitor, 5f + frame / 50f, p.x)
+                assertTrue(previous - alpha in 0f..0.015f)
+                previous = alpha
+            }
+        }
+    }
+
+    @Test fun camelHoovesStayOnOnePatchOfGroundThroughoutStance() {
+        for (visitor in 0..5) {
+            var plantedAt: Float? = null
+            var contacts = 0
+            for (frame in 0..500) {
+                val camel = caravanMotion(visitor, frame / 50f)
+                val pad = camelStep(camel.phase)
+                if (pad.y > 0f) {
+                    plantedAt = null
+                    continue
                 }
+                val x = camel.position.x + camel.heading.x * pad.x
+                val previous = plantedAt
+                if (previous != null) assertEquals(previous, x, .0001f)
+                else contacts++
+                plantedAt = x
+            }
+            assertTrue(contacts >= 5)
+        }
+    }
+
+    @Test fun bothSidesOfTheCampHaveTwoWayTraffic() {
+        for (second in 4..7) {
+            val visible = List(6) { caravanMotion(it, second.toFloat()) }
+            for (near in listOf(true, false)) {
+                val group = visible.filter { (it.position.y < 0f) == near }
+                assertTrue(group.any { it.heading.x < 0f })
+                assertTrue(group.any { it.heading.x > 0f })
+                assertTrue(group.all { kotlin.math.abs(it.position.x) < 36f })
             }
         }
     }
@@ -157,7 +190,7 @@ class MakkahMotionTest {
         for (i in before.indices) {
             val step = caravanMotion(i, time.walkingSeconds).position - before[i].position
             assertTrue(if (i < 3) step.x < 0 else step.x > 0)
-            assertTrue(kotlin.math.abs(step.x) in 1.9f..2.8f)
+            assertTrue(kotlin.math.abs(step.x) in 1.4f..1.8f)
         }
     }
 

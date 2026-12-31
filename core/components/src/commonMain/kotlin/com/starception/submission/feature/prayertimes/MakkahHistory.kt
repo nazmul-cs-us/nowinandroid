@@ -44,7 +44,13 @@ private val stops = doubleArrayOf(5.0, 10.0, 15.0, 19.5, 25.0, 27.5, 30.5, 33.5)
 
 internal data class CityShot(val turn: Float, val elevation: Float, val scale: Float)
 
+private data class MakkahAssets(
+    val layout: List<Landmark>, val track: List<CityShot>, val valley: ImageBitmap,
+    val banks: ImageBitmap, val stone: ImageBitmap, val pass: ImageBitmap,
+)
+
 internal class CityTimeline {
+    var pass: ImageBitmap? = null
     var valley: ImageBitmap? = null
     var banks: ImageBitmap? = null
     var stone: ImageBitmap? = null
@@ -146,13 +152,15 @@ fun rememberMakkahPanorama(): HaramPanorama {
                 val banks = Res.readBytes("files/makkah-banks.png").decodeToImageBitmap()
                 require(banks.width == valley.width && banks.height == valley.height)
                 val stone = Res.readBytes("files/makkah-stone.png").decodeToImageBitmap()
-                Triple(layout, track, Triple(valley, banks, stone))
+                val pass = Res.readBytes("files/makkah-pass.png").decodeToImageBitmap()
+                MakkahAssets(layout, track, valley, banks, stone, pass)
             }
-            camera.timeline.track = scene.second
-            camera.timeline.valley = scene.third.first
-            camera.timeline.banks = scene.third.second
-            camera.timeline.stone = scene.third.third
-            camera.timeline.buildings = scene.first
+            camera.timeline.track = scene.track
+            camera.timeline.valley = scene.valley
+            camera.timeline.banks = scene.banks
+            camera.timeline.stone = scene.stone
+            camera.timeline.pass = scene.pass
+            camera.timeline.buildings = scene.layout
         } catch (e: CancellationException) {
             throw e
         } catch (failure: Exception) {

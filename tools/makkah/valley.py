@@ -243,6 +243,19 @@ for side in (-1, 1):
         face.material_index = int(face.center.z < 6+rng.random()*4)
     banks.append(bank)
 
+# Make the channel open out into the encampment, with a steep shoulder
+# beside each pass and a continuous apron of rubble below it.
+for name in ('West bank', 'East bank'):
+    mesh = bpy.data.objects[name].data
+    for v in mesh.vertices:
+        x, y, z = v.co
+        side = 1 if x > 0 else -1
+        near = max(0, min(1, (205-y)/238))
+        v.co.x += side * (near*near*58 + 6*sin(.033*y))
+        v.co.z += (12 if side < 0 else 17)*exp(-((y-40)/54)**2)*min(1, (v.index%300)/88)
+        v.co.z -= 26*max(0, min(1,(y-170)/90))
+    mesh.update()
+
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'Valley.blend'),compress=True)
 for bank in banks:
     bank.hide_render = True
@@ -250,7 +263,31 @@ scene.render.filepath = str(out/'makkah-valley.png')
 bpy.ops.render.render(write_still=True)
 for bank in banks:
     bank.hide_render = False
-floor.is_holdout = True
+# Only clip the buried rock. Using the whole mountain range as a holdout
+# cuts silhouettes out of the banks when the camera moves past the valley.
+floor.hide_render = True
 boulders.hide_render = True
+bpy.ops.mesh.primitive_plane_add(size=2000, location=(0, 0, -1))
+bpy.context.object.is_holdout = True
+# Feather the low scree into the projected gravel, including the inner
+# edges of the pass that are higher in the frame than the near slopes.
+for mat in bpy.data.objects['West bank'].data.materials:
+    nodes = mat.node_tree.nodes
+    link = mat.node_tree.links.new
+    output = next(node for node in nodes if node.type == 'OUTPUT_MATERIAL')
+    surface = output.inputs['Surface']
+    original = surface.links[0].from_socket
+    axes = nodes.new('ShaderNodeSeparateXYZ')
+    link(nodes.new('ShaderNodeNewGeometry').outputs['Position'], axes.inputs[0])
+    fade = nodes.new('ShaderNodeMapRange')
+    fade.inputs['From Min'].default_value = 1
+    fade.inputs['From Max'].default_value = 24
+    fade.interpolation_type = 'SMOOTHSTEP'
+    link(axes.outputs['Z'], fade.inputs[0])
+    blend = nodes.new('ShaderNodeMixShader')
+    link(fade.outputs[0], blend.inputs[0])
+    link(nodes.new('ShaderNodeBsdfTransparent').outputs[0], blend.inputs[1])
+    link(original, blend.inputs[2])
+    link(blend.outputs[0], surface)
 scene.render.filepath = str(out/'makkah-banks.png')
 bpy.ops.render.render(write_still=True)

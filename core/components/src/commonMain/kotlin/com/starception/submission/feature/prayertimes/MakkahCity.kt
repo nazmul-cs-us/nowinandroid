@@ -102,9 +102,9 @@ private data class Tent(
 // Camp and street coordinates are in metres relative to the Kaaba.
 private val camp = listOf(
     Tent(-18.6f, 44f, 3.1f, -.24f, 2.6f, 2.2f, 1),
-    Tent(23.8f, 42f, 5.6f, .26f, 3.1f, 2.9f, 3),
+    Tent(33.8f, 38f, 5.6f, .26f, 3.1f, 2.9f, 3),
     Tent(-5.3f, 39f, 2.7f, .18f, 2.2f, 1.95f, 1),
-    Tent(12.4f, 33f, 4.35f, -.36f, 2.9f, 2.55f, 2),
+    Tent(7.4f, 40f, 4.35f, -.36f, 2.9f, 2.55f, 2),
     Tent(-27f, 32f, 3.65f, .12f, 2.1f, 2.28f, 2),
     Tent(-15.1f, 25f, 5.6f, .41f, 3.3f, 3.1f, 3),
     Tent(23.5f, 23f, 3.1f, -.22f, 2.7f, 2.4f, 1),
@@ -115,6 +115,76 @@ private val camp = listOf(
     Tent(-17f, -32f, 5.45f, .18f, 3.1f, 2.8f, 2),
     Tent(4f, -36f, 3.1f, -.3f, 2.3f, 2.15f, 1),
 )
+
+// A dry wash bends around the camp before the radial streets are laid out.
+// Sample both banks in metres once, including the stone scatter, so their
+// width foreshortens and every bend stays fixed during camera motion.
+private data class TalusStone(val x: Float, val y: Float, val size: Float)
+
+private val talus = buildList {
+    val random = kotlin.random.Random(123)
+    for ((x, y) in listOf(-32 to -17, -24 to 31, -7 to 42, 39 to 27,
+        42 to -10, 27 to -24, 18 to -42, -10 to -36, -34 to -57, 5 to -58)) {
+        repeat(17) {
+            val spread = 1f + it * .34f
+            val a = random.nextFloat() * 2f * PI.toFloat()
+            val size = (.32f + random.nextFloat()) / sqrt(spread)
+            add(TalusStone(x + cos(a)*spread, y + sin(a)*spread, size))
+        }
+    }
+}
+
+private data class WadiSection(val center: Offset, val across: Offset, val gravel: Offset)
+
+private val campTrails = listOf(
+    footpath(1f,
+        -52f to -145f, -42f to -110f, -51f to -70f,
+        -36f to -40f, -13f to -22f, 9f to -19f,
+        16f to -10f, 14f to 3f, 5f to 14f,
+        1f to 23f, 12f to 33f, 36f to 52f,
+        49f to 65f, 48f to 87f, 73f to 122f, 80f to 155f,
+    ),
+    footpath(.78f,
+        -36f to -40f, -13f to -22f, -16f to -12f, -17f to 2f,
+        -11f to 14f, 1f to 23f, 12f to 33f,
+    ),
+    footpath(.48f,
+        -13f to -22f, -16f to -12f, -22f to -2f, -20f to 9f,
+        -11f to 14f, 1f to 23f,
+    ),
+    footpath(.57f,
+        1f to 23f, 12f to 33f, 18f to 47f, 30f to 56f,
+        49f to 65f, 48f to 87f,
+    ),
+    footpath(.80f,
+        -52f to -145f, -42f to -110f, -14f to -74f, 6f to -54f,
+        13f to -39f, 9f to -19f, 16f to -10f,
+    ),
+)
+
+private fun footpath(weight: Float, vararg controls: Pair<Float, Float>): List<WadiSection> = buildList {
+    val bends = controls.map { Offset(it.first, it.second) }
+    val random = kotlin.random.Random(972)
+    for (i in 1 until bends.size - 2) {
+        val a = bends[i]
+        val b = bends[i + 1]
+        val m = (b - bends[i - 1]) * .5f
+        val n = (bends[i + 2] - a) * .5f
+        val steps = (b - a).getDistance().roundToInt()
+        for (j in 0 until steps) {
+            val t = j.toFloat() / steps
+            val u = 1f - t
+            val spine = a + (b - a) * (t*t*(3f - 2f*t)) + (m*u - n*t) * (u*t)
+            val tangent = (b - a) * (6f*t*u) + m * (u*(1f - 3f*t)) + n * (t*(3f*t - 2f))
+            val normal = Offset(-tangent.y, tangent.x) / tangent.getDistance()
+            val center = spine + normal * (.25f*sin(size*.47f) + .32f*(random.nextFloat() - .5f))
+            val width = weight * (1.85f + .51f*sin(size*.16f) + random.nextFloat()*.56f)
+            val across = normal * width
+            val bank = if (random.nextBoolean()) 1f else -1f
+            add(WadiSection(center, across, center + across * (bank * (.68f + random.nextFloat()*.74f))))
+        }
+    }
+}
 
 // The four radial streets are clear in the Blender layout. Pick homes along
 // those streets, on the outside of the expanded modern enclosure.
@@ -296,6 +366,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
         val glow = tone(0xFFFFCC73, 0xFF4D3225)
         val valley = requireNotNull(timeline.valley)
         val banks = requireNotNull(timeline.banks)
+        val pass = timeline.pass
+        val passPaint = pass?.let { Paint().apply { shader = ImageShader(it) } }
+        val bankPaint = Paint().apply { shader = ImageShader(banks, TileMode.Repeated, TileMode.Clamp) }
         val terrainBrush = ShaderBrush(ImageShader(valley, TileMode.Repeated, TileMode.Clamp))
         // The panorama includes a winding channel. Once the camp appears,
         // cover its entire floor with sand sampled away from the channel.
@@ -411,14 +484,14 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
             fun DrawScope.drawGround() {
                 // The floor continues beneath both rocky banks. Move the near banks
                 // past the edges before the first house rises, even on wide screens.
-                val retreat = progress((t - .9f) / 5.2f)
+                val retreat = progress((t - 5.25f) / 2.75f)
                 val circumference = max(w * 2.4f, h * 3.15f) * (1f + .14f * approach)
                 val longitude = valleyLongitude(turns, timeline.track.first().turn)
                 val left = w * .5f - longitude * circumference
                 // Bring the lower spurs down behind the streets as the valley
                 // opens. Keep the projection of the camp and roads independent.
                 val settled = progress((t - 1f) / 2.2f)
-                val foothills = horizon + h * .092f * settled
+                val foothills = horizon + h * (.092f + .074f * (1f - retreat)) * settled
                 val top = foothills - h * (.55f - liftAtTown * .56f)
                 val seam = valley.height * .55f
                 drawRect(dust, alpha = day * (.62f - .38f * town))
@@ -440,27 +513,6 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                 }
                 drawBand(top, foothills + 1f, 0f, seam)
                 drawBand(foothills, h, seam, valley.height - seam)
-                if (retreat < 1f) {
-                    val half = banks.width / 2
-                    val bankHeight = h - top
-                    val shift = retreat * retreat * (w * .56f + 2f)
-                    for (side in 0..1) {
-                        val x = left + circumference * side * .5f + (if (side == 0) -shift else shift)
-                        for (wrap in -1..1) {
-                            val start = x + wrap * circumference
-                            if (start >= w || start + circumference * .5f <= 0f) continue
-                            val src = IntOffset(side * half, 0)
-                            val dimensions = IntSize(half, banks.height)
-                            val target = IntSize(ceil(circumference * .5f).toInt(), ceil(bankHeight).toInt())
-                            translate(start, top) {
-                                val alpha = 1f - progress((retreat - .45f) / .55f)
-                                drawImage(banks, src, dimensions, IntOffset.Zero, target, alpha = alpha)
-                                if (darkness > 0f) drawImage(banks, src, dimensions, IntOffset.Zero, target,
-                                    colorFilter = duskFilter, alpha = darkness * .9f * alpha)
-                            }
-                        }
-                    }
-                }
                 if (settled > 0f) {
                     // Fade only at the foothills, never at the sides of the viewport.
                     val span = center.y - horizon
@@ -480,21 +532,143 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                         BlendMode.Modulate, floorPaint,
                     )
                 }
+                // Keep the rocky banks in front of the sand at the camp.
+                // Feather their scree into the projected floor above the tents.
+                if (retreat < 1f) {
+                    val alignment = timeline.shotAt(5f).turn - timeline.track.first().turn
+                    val bankLeft = left + circumference * alignment * settled
+                    val bankTop = top + (horizon - .394f * h - top) * settled
+                    val bankHeight = (h - top) * (1f - settled) + .68f * h * settled
+                    val tint = lerp(Color.White, moonlight, darkness * .9f)
+                    val shift = retreat * w * .55f
+                    for (side in 0..1) {
+                        val start = bankLeft + (if (side == 0) -shift else shift)
+                        val edge = banks.width * side * .5f
+                        for (wrap in -1..1) {
+                            val x = start + circumference * (wrap + side * .5f)
+                            if (x >= w || x + circumference * .5f <= 0f) continue
+                            val rows = floatArrayOf(0f, .48f, .57f, .68f, .79f, 1f)
+                            val points = List(rows.size * 2) { i ->
+                                Offset(x + i % 2 * circumference * .5f, bankTop + rows[i/2] * bankHeight)
+                            }
+                            val uv = List(points.size) { i ->
+                                Offset(edge + i % 2 * banks.width * .5f, rows[i/2] * banks.height)
+                            }
+                            val colors = List(points.size) { i ->
+                                val fade = progress((rows[i/2] - .48f) / .31f)
+                                tint.copy(alpha = (1f - settled * fade) * (1f - retreat))
+                            }
+                            drawContext.canvas.drawVertices(
+                                Vertices(VertexMode.TriangleStrip, points, uv, colors, points.indices.toList()),
+                                BlendMode.Modulate, bankPaint,
+                            )
+                        }
+                    }
+                }
+                // Fade the entire pass before rotation can reveal a vertical
+                // edge. Only the bottom blends spatially into the gravel.
+                if (retreat < 1f && pass != null && passPaint != null) {
+                    val campTurn = timeline.shotAt(5f).turn
+                    val yaw = valleyLongitude(turns, campTurn) - .5f
+                    val width = max(w * 1.48f, h * 1.04f)
+                    val height = h * (.91f - .355f * settled)
+                    val y0 = min(0f, horizon - h * (.55f - .25f * settled))
+                    val shift = yaw * width * 1.5f
+                    val margin = (width - w) * .5f - abs(shift)
+                    if (margin > 0f) {
+                        val strength = progress(margin / (width * .056f)) * (1f - retreat)
+                        val tint = lerp(Color.White, Color(0xFF384C70), darkness)
+                        val rows = floatArrayOf(0f, .61f, .76f, .88f, 1f)
+                        val points = List(rows.size * 2) { i -> Offset(w * (i % 2), y0 + rows[i / 2] * height) }
+                        val uv = List(points.size) { i ->
+                            val u = .5f + (points[i].x - w * .5f + shift) / width
+                            Offset(u * pass.width, rows[i / 2] * pass.height)
+                        }
+                        val colors = List(points.size) { i ->
+                            tint.copy(alpha = strength * (1f - progress((rows[i / 2] - .61f) / .39f)))
+                        }
+                        drawContext.canvas.drawVertices(
+                            Vertices(VertexMode.TriangleStrip, points, uv, colors, points.indices.toList()),
+                            BlendMode.Modulate, passPaint,
+                        )
+                    }
+                }
                 // The channel fills with windblown sand. Keep texture under the town
                 // and let the roads emerge before the adjacent houses.
                 if (approach > 0f) {
-                    val fill = Brush.verticalGradient(listOf(Color.Transparent, sand.copy(alpha = .68f), sand.copy(alpha = .46f)),
+                    val packed = settled * (1f - retreat)
+                    val fill = Brush.verticalGradient(listOf(Color.Transparent, sand.copy(alpha = .68f - .45f * packed),
+                        sand.copy(alpha = .46f - .33f * packed)),
                         horizon - .025f * h, h * .80f)
                     drawRect(fill, alpha = approach)
                     // Fade the compressed last stretch into the dust at the foothills.
                     val fadeEnd = horizon + (center.y - horizon) * .27f
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, sand.copy(alpha = .42f), Color.Transparent),
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, sand.copy(alpha = .42f - .25f * packed), Color.Transparent),
                         horizon - .075f * h, horizon + .14f * h), alpha = settled)
                     fun roadBrush(color: Color) = Brush.verticalGradient(
                         listOf(color.copy(alpha = 0f), color), horizon + .015f * h, fadeEnd)
                     val shoulder = roadBrush(granite)
                     val track = roadBrush(sand)
-                    for (i in 0..3) {
+                    val village = progress((t - 6f) / 2f)
+                    val wash = settled * (1f - village) * (1f - .52f * darkness)
+                    if (wash > 0f) for (trail in campTrails) {
+                        fun band(width: Float, drift: Float, brush: Brush, opacity: Float) {
+                            path.rewind()
+                            for (side in 0..1) {
+                                for (j in trail.indices) {
+                                    val i = if (side == 0) j else trail.lastIndex - j
+                                    val section = trail[i]
+                                    val edge = width * (1f + .17f * sin(i * 1.73f + side * 4f))
+                                    val shift = drift * sin(i * .11f) + if (side == 0) edge else -edge
+                                    val p = section.center + section.across * shift
+                                    val q = project(p.x, p.y)
+                                    if (side == 0 && j == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
+                                }
+                            }
+                            path.close()
+                            drawPath(path, brush, alpha = wash * opacity)
+                        }
+                        band(1.5f, 0f, shoulder, .07f)
+                        band(1f, 0f, shoulder, .10f)
+                        band(.91f, .09f, track, .28f)
+                        band(.57f, .24f, track, .23f)
+                        band(.22f, .4f, track, .16f)
+                        for ((i, section) in trail.withIndex()) {
+                            val p = project(section.gravel.x, section.gravel.y)
+                            if (p.y <= horizon || p.y > h || p.x !in 0f..w) continue
+                            val opacity = wash * progress((p.y - horizon) / (fadeEnd - horizon))
+                            // Alternating impressions follow the same trail as the worn sand.
+                            val step = section.center + section.across * (.3f * sin(i * .11f) + if (i % 2 == 0) .07f else -.07f)
+                            val next = trail[(i + 1).coerceAtMost(trail.lastIndex)].center
+                            val toe = step + (next - section.center) * .24f
+                            drawLine(granite, project(step.x, step.y), project(toe.x, toe.y),
+                                .115f * scale, StrokeCap.Round, alpha = .32f * opacity)
+                            if (i % 3 == 0) continue
+                            val r = scale * (.06f + .029f * (i % 8))
+                            val slope = (i % 5 - 2) * .13f
+                            val a = p - Offset(r, slope * r)
+                            val b = p + Offset(.84f * r, .18f * r)
+                            val crest = p - Offset(slope * r, .59f * r)
+                            quad(a, crest, b, p + Offset(.27f * r, .38f * r),
+                                granite.copy(alpha = opacity * .54f))
+                            quad(a, p - Offset(.53f * r, .66f * r), crest, p,
+                                limestone.copy(alpha = opacity * .68f))
+                        }
+                    }
+                    if (wash > 0f) for ((i, stone) in talus.withIndex()) {
+                        val p = project(stone.x, stone.y)
+                        val r = stone.size * scale
+                        if (p.x < -2*r || p.x > w + 2*r || p.y < horizon || p.y > h + r) continue
+                        val opacity = wash * progress((p.y - horizon) / (fadeEnd - horizon))
+                        drawOval(granite, p - Offset(.6f*r, .3f*r), Size(2.2f*r, .85f*r), alpha = opacity*.42f)
+                        val a = p - Offset(.8f*r, .24f*r)
+                        val b = p + Offset(.13f*r, -.48f*r)
+                        val c = p + Offset(.72f*r, -.26f*r)
+                        quad(a, c, p + Offset(.55f*r, .36f*r), p + Offset(-.52f*r, .24f*r),
+                            stoneColors[0][i%9].copy(alpha = opacity))
+                        quad(a, p - Offset(.35f*r, .84f*r), b, c, stoneColors[1][(i+3)%9].copy(alpha = opacity))
+                    }
+                    if (village > 0f) for (i in 0..3) {
                         val a = i * PI.toFloat() * .5f
                         val x = cos(a)
                         val y = sin(a)
@@ -508,9 +682,9 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                             val p = project(distance * x - bend * y, distance * y + bend * x)
                             if (j == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
                         }
-                        drawPath(path, shoulder, alpha = settled * .21f,
+                        drawPath(path, shoulder, alpha = village * .21f,
                             style = Stroke(2.5f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        drawPath(path, track, alpha = settled * .56f,
+                        drawPath(path, track, alpha = village * .56f,
                             style = Stroke(1.85f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
@@ -619,42 +793,19 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                             if (i % 3 == 0) drawCircle(limestone.copy(alpha = grit), radius * .7f, point)
                         }
                     }
-                    // Wheel ruts and footprints on the four approaches.
-                    for (side in 0..3) {
-                        fun trail(x: Float, y: Float) = when (side) {
-                            0 -> project(x, y)
-                            1 -> project(-y, x)
-                            2 -> project(-x, -y)
-                            else -> project(y, -x)
-                        }
-                        path.rewind()
-                        for (i in 0 until 56) {
-                            val x = 15f + i * .58f
-                            val y = sin(x * .32f + side) * .85f + (i % 2 - .5f) * .42f
-                            path.segment(trail(x, y), trail(x + .22f, y + .035f))
-                        }
-                        drawPath(path, granite.copy(alpha = .37f * worn),
-                            style = Stroke(.12f * scale, cap = StrokeCap.Round))
-                        for (i in 0..1) {
-                            path.rewind()
-                            for (j in 0..24) {
-                                val x = 16f + j * 1.3f
-                                val point = trail(x, sin(x * .19f + side) + (i - .5f) * 1.62f)
-                                if (j == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-                            }
-                            drawPath(path, granite.copy(alpha = .13f * worn), style = Stroke(.23f * scale))
-                        }
-                    }
                 }
                 if (worn > 0f) {
                     // The worn circuit, raised apron and loose rock all follow the camera.
                     for ((index, p) in tracks.withIndex()) {
-                        val start = project(p.x, p.y)
-                        val length = .03f + (index % 11) * .014f
-                        val end = project(p.x - p.y * length, p.y + p.x * length)
-                        val tint = if (index % 4 == 0) granite else sand
-                        drawLine(tint.copy(alpha = worn * .24f), start, end,
-                            scale * (.09f + (index % 6) * .075f), StrokeCap.Round)
+                        // Short irregular scuffs on the ground, with a tapered toe.
+                        val along = Offset(-p.y, p.x) * (.009f + index % 7 * .0015f)
+                        val across = Offset(p.x, p.y) * .0036f
+                        fun mark(u: Float, v: Float): Offset {
+                            val q = p + along * u + across * v
+                            return project(q.x, q.y)
+                        }
+                        quad(mark(0f, -.55f), mark(.07f, .5f), mark(.84f, 1f), mark(1f, -.6f),
+                            granite.copy(alpha = worn * .19f))
                     }
                 }
                 if (early > 0f) {
@@ -678,13 +829,15 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     for ((i, stone) in rubble.withIndex()) {
                         val foot = project(stone.x, stone.y)
                         val r = scale * (.08f + (i % 7) * .045f)
-                        drawCircle(shadow.copy(alpha = early * .52f), r, foot + Offset(r, r * .5f))
                         val left = foot - Offset(r, 0f)
                         val right = foot + Offset(r * 1.25f, r * .17f)
-                        val crest = foot - Offset(r * .25f, r * (1f + (i % 3) * .24f))
-                        quad(left, crest, right, foot + Offset(0f, r * .4f),
-                            stoneColors[0][i % 9].copy(alpha = early))
-                        quad(left, crest, foot, foot, stoneColors[1][i % 9].copy(alpha = early))
+                        val crest = foot - Offset(r * .25f, r * (.55f + (i % 3) * .24f))
+                        val shoulder = crest + Offset(.82f * r, r * .18f)
+                        val base = foot + Offset(0f, r * .4f)
+                        quad(left, right, right + Offset(r, r * .36f), base + Offset(.6f * r, r * .22f),
+                            shadow.copy(alpha = early * .38f))
+                        quad(left, shoulder, right, base, stoneColors[0][i % 9].copy(alpha = early))
+                        quad(left, crest, shoulder, foot, stoneColors[1][i % 9].copy(alpha = early))
                     }
                 }
                 val settlement = progress((t - 6.25f) / 1.8f) * (1f - progress(t - 11.6f))
@@ -1572,19 +1725,29 @@ internal fun Modifier.makkahCity(camera: HaramPanorama, day: Float, heightPx: In
                     val i = visitor % 3
                     val camel = caravanMotion(visitor, walking)
                     val p = camel.position
-                    val anchor = project(p.x, p.y)
+                    val opacity = caravanVisibility(visitor, t, p.x)
+                    if (opacity <= 0f) continue
+                    val foot = project(p.x, p.y)
                     val heading = camel.heading.x * co - camel.heading.y * si
-                    // Continue along the same side of the valley until the animal
-                    // clears the viewport, including at the route wrap.
-                    val foot = caravanFoot(visitor, t, p.x, anchor, center, w, h, scale)
                     if ((foot.y > center.y) != inFront) continue
                     if (abs(foot.x * zoom + offset.x - w * .5f) > w * .5f + 3f * scale * zoom) continue
                     translate(foot.x, foot.y) {
                         val size = scale * (1.16f - .07f * i)
-                        scale(if (heading > 0f) -size else size, size, Offset.Zero) {
-                            drawCamel(camel.phase, camel.stride, granite,
-                                lerp(granite, limestone, .67f - .12f * i))
+                        val facing = if (heading > 0f) -1f else 1f
+                        val canvas = drawContext.canvas
+                        if (opacity < 1f) canvas.saveLayer(
+                            androidx.compose.ui.geometry.Rect(-3f*size, -4f*size, 3f*size, 2f*size),
+                            Paint().apply { alpha = opacity },
+                        )
+                        scale(facing * size, size, Offset.Zero) {
+                            drawCamel(camel.phase, camel.stride, size / scale, granite,
+                                lerp(granite, limestone, .67f - .12f * i)) { travel, lateral ->
+                                val x = p.x + travel * camel.heading.x
+                                val target = project(x, caravanLane(visitor, x) + facing * camel.heading.x * lateral)
+                                Offset((target.x - foot.x) * facing, target.y - foot.y) / size
+                            }
                         }
+                        if (opacity < 1f) canvas.restore()
                     }
                 }
             }
@@ -1717,16 +1880,16 @@ internal data class CamelMotion(val position: Offset, val heading: Offset, val p
 // A repeatable schedule keeps both drawing passes in sync. Each crossing has
 // its own layover, with a longer or shorter wait outside the camp to compensate.
 internal fun caravanMotion(visitor: Int, walkingSeconds: Float): CamelMotion {
-    val north = visitor >= 3
+    val eastbound = visitor >= 3
     val rank = visitor % 3
-    val direction = if (north) 1f else -1f
-    val period = if (north) 61f else 53f
-    val elapsed = walkingSeconds + (if (north) 15f else 17f)
+    val direction = if (eastbound) 1f else -1f
+    val period = if (eastbound) 83f else 78f
+    val elapsed = walkingSeconds + (if (eastbound) 22f else 26f)
     val pass = floor(elapsed / period).toInt()
     val local = elapsed.mod(period)
-    val variation = (pass * 37 + if (north) 11 else 23).mod(53) / 53f
-    val speed = (if (north) 2.05f else 2.35f) + .32f * variation
-    val pauseAt = (if (north) 68f else 66f) / speed
+    val variation = (pass * 37 + if (eastbound) 11 else 23).mod(53) / 53f
+    val speed = (if (eastbound) 1.48f else 1.58f) + .16f * variation
+    val pauseAt = (if (eastbound) 68f else 66f) / speed
     val pause = 1.8f + 2.6f * variation
     // Integrate a linear brake and acceleration so the hooves settle
     // gradually and the train keeps its spacing while waiting at the tents.
@@ -1737,78 +1900,120 @@ internal fun caravanMotion(visitor: Int, walkingSeconds: Float): CamelMotion {
     val distance = moving * speed
     val along = distance - 48f - rank * 5.8f
     val x = direction * along
-    val bend = x * .135f + (if (north) .35f else 1.2f)
-    val y = (if (north) 18f else -21f) + 1.35f * sin(bend) + .25f * (rank - 1)
+    val bend = laneBend(visitor, x)
+    val y = caravanLane(visitor, x)
     val heading = Offset(direction, direction * .135f * 1.35f * cos(bend))
-    return CamelMotion(Offset(x, y), heading, distance * (2.24f + .13f * rank) - visitor * 1.7f,
+    return CamelMotion(Offset(x, y), heading, distance * (2f * PI.toFloat() / CAMEL_STEP) - visitor * 1.7f,
         1f - brake + restart)
 }
 
-internal fun caravanFoot(
-    visitor: Int, time: Float, x: Float, anchor: Offset, center: Offset, width: Float, height: Float, scale: Float,
-): Offset {
+// Direction and side of the sanctuary are independent. Each trail has
+// a returning camel on a parallel line clear of the approaching pair.
+private fun laneBend(visitor: Int, x: Float) =
+    x * .135f + if (visitor == 2 || visitor >= 4) .35f else 1.2f
+
+private fun caravanLane(visitor: Int, x: Float): Float {
+    val offset = when (visitor) {
+        0 -> -19.6f
+        1 -> -20.1f
+        2 -> 21.1f
+        3 -> -23.6f
+        4 -> 17.8f
+        else -> 18.1f
+    }
+    return offset + 1.35f * sin(laneBend(visitor, x))
+}
+
+// Fade through dust at the ends of a crossing. Never accelerate a camel
+// toward the edge of the screen independently of its stride.
+internal fun caravanVisibility(visitor: Int, time: Float, x: Float): Float {
     val delay = (visitor % 3) * .24f
     val arrival = progress((time - delay) / 3.8f)
     val departure = progress((8.2f - time - (.48f - delay)) / 2.7f)
-    val onTrail = progress((48f - abs(x)) / 12f) * arrival * departure
-    if (onTrail >= 1f) return anchor
-    val ray = anchor - center
-    val margin = 4f * scale
-    val edgeX = if (ray.x < 0f) center.x else width - center.x
-    val edgeY = if (ray.y < 0f) center.y else height - center.y
-    val edge = min((edgeX + margin) / max(.001f, abs(ray.x)), (edgeY + margin) / max(.001f, abs(ray.y)))
-    return anchor + ray * (max(0f, edge - 1f) * (1f - onTrail))
+    return progress((48f - abs(x)) / 12f) * arrival * departure
 }
 
-private fun DrawScope.drawCamel(phase: Float, stride: Float, shade: Color, coat: Color) {
-    val bob = .042f * sin(phase * 2f) * stride
+internal const val CAMEL_STEP = 2.55f
+
+// Horizontal distance from the body along the trail and vertical pad lift.
+// During stance the pad travels back exactly as far as the body advances.
+internal fun camelStep(phase: Float): Offset {
+    val t = (phase / (2f * PI.toFloat())).mod(1f)
+    val planted = .62f
+    val swing = ((t - planted) / (1f - planted)).coerceAtLeast(0f)
+    val travel = CAMEL_STEP * (planted * .5f - t + progress(swing))
+    val lift = sin(PI.toFloat() * swing)
+    return Offset(travel, .19f * lift * lift)
+}
+
+private fun DrawScope.drawCamel(
+    phase: Float, stride: Float, bodySize: Float, shade: Color, coat: Color,
+    alongTrail: (Float, Float) -> Offset,
+) {
+    // A lateral walk starts with the hind foot, then the forefoot on
+    // that side. The trunk rolls toward the supporting pair.
+    val roll = sin(phase - .65f) * stride
+    val bob = .033f * cos(phase * 2f - .8f) * stride
+    val sway = .075f * roll
     val dark = shade
     val hide = coat
     val mid = lerp(dark, hide, .58f)
-    val shadow = shade.copy(alpha = .33f)
-    drawOval(shadow, Offset(.04f, .16f), Size(2.14f, .62f))
+    val shadow = shade.copy(alpha = .29f)
+    drawOval(shadow, Offset(-.36f, .08f), Size(2.52f, .65f))
     drawLine(shadow, Offset(.24f, .42f), Offset(-.52f, .64f), .18f, StrokeCap.Round)
-    // A dromedary paces with both legs on one side advancing nearly together.
     fun legs(near: Boolean) {
-        for (front in listOf(false, true)) {
-            val angle = phase + (if (near) 0f else PI.toFloat()) + (if (front) .39f else 0f)
-            val swing = sin(angle) * stride
-            val lift = max(0f, cos(angle)) * stride
-            val x = if (front) -.75f else .72f
-            val joint = Offset(x + .29f * swing + (if (front) -.1f else .16f), -.59f - .13f * lift)
-            val pad = Offset(x + .59f * swing, -.04f - .22f * lift)
-            val ground = Offset(pad.x, 0f)
-            drawLine(shadow, ground, ground + Offset(1f, .46f), .105f, StrokeCap.Round)
-            if (lift < .15f) drawOval(shadow, ground - Offset(.19f, .05f), Size(.29f, .12f))
-            val color = if (near) mid else dark
-            drawLine(color, Offset(x, -1.4f + bob), joint, .19f, StrokeCap.Round)
-            drawLine(color, joint, pad, .105f, StrokeCap.Round)
-            drawLine(dark, pad, pad - Offset(.14f, 0f), .095f, StrokeCap.Round)
+        val side = if (near) 1f else -1f
+        val color = if (near) mid else dark
+        for (leg in 0..1) {
+            val front = leg == 1
+            val step = camelStep(phase + (if (near) 0f else PI.toFloat()) - (if (front) .66f else 0f))
+            val lift = step.y * stride
+            val rootX = if (front) -.78f else .73f
+            val root = Offset(rootX + sway, -1.45f + bob + side * (.045f - roll*.045f))
+            val ground = alongTrail(step.x - rootX * bodySize, side * .22f)
+            val pad = ground - Offset(0f, .035f + lift)
+            // The carpus flexes forward and the hock projects backward.
+            // Fold the lower limb during recovery without moving a planted pad.
+            val reach = pad - root
+            val bend = if (front) -.08f - .85f * lift else .19f + .51f * lift
+            val upper = root + reach * .30f + Offset(if (front) .08f else -.15f, -.04f)
+            val joint = root + reach * .59f + Offset(bend, -.38f * lift)
+            val ankle = pad + Offset(.045f + lift * .32f, -.17f)
+            if (lift < .055f) drawOval(shadow, ground - Offset(.17f, .045f), Size(.28f, .105f))
+            drawLine(color, root, upper, if (front) .22f else .28f, StrokeCap.Round)
+            drawLine(color, upper, joint, .145f, StrokeCap.Round)
+            drawCircle(color, .086f, joint)
+            drawLine(color, joint, ankle, .09f, StrokeCap.Round)
+            drawLine(color, ankle, pad, .104f, StrokeCap.Round)
+            drawOval(dark, pad - Offset(.16f, .06f), Size(.235f, .10f))
         }
     }
     legs(false)
-    translate(0f, bob) {
+    translate(sway, bob) {
         val tail = Path().apply {
             moveTo(.81f, -1.64f)
             quadraticTo(1.13f, -1.41f, 1.15f + .11f * sin(phase), -.75f)
         }
         drawPath(tail, dark, style = Stroke(.07f))
         drawCircle(dark, .09f, Offset(1.15f + .11f * sin(phase), -.75f))
+        val nod = .065f * sin(phase * 2f - 1.1f) * stride
         val body = Path().apply {
-            moveTo(-1.7f, -2.42f)
-            cubicTo(-1.28f, -2.44f, -1.52f, -1.58f, -.89f, -1.68f)
+            moveTo(-1.7f, -2.42f + nod)
+            cubicTo(-1.28f, -2.44f + nod, -1.52f, -1.58f, -.89f, -1.68f)
             cubicTo(-.41f, -1.74f, -.39f, -2.29f, .01f, -2.29f)
             cubicTo(.39f, -2.29f, .36f, -1.85f, .78f, -1.74f)
             cubicTo(1.03f, -1.67f, .98f, -1.03f, .68f, -1.08f)
             cubicTo(.15f, -.98f, -.6f, -.86f, -1.05f, -1.26f)
-            cubicTo(-1.55f, -1.54f, -1.44f, -2.16f, -1.75f, -2.18f)
+            cubicTo(-1.55f, -1.54f, -1.44f, -2.16f, -1.75f, -2.18f + nod)
             close()
         }
         drawPath(body, Brush.verticalGradient(listOf(hide, mid, dark), -2.24f, -1f))
-        drawOval(mid, Offset(-1.95f, -2.53f), Size(.43f, .32f))
-        drawOval(mid, Offset(-2.15f, -2.4f), Size(.42f, .22f))
-        drawLine(mid, Offset(-1.64f, -2.43f), Offset(-1.56f, -2.61f), .093f, StrokeCap.Round)
-        drawCircle(dark, .045f, Offset(-1.84f, -2.42f))
+        translate(0f, nod) {
+            drawOval(mid, Offset(-1.95f, -2.53f), Size(.43f, .32f))
+            drawOval(mid, Offset(-2.15f, -2.4f), Size(.42f, .22f))
+            drawLine(mid, Offset(-1.64f, -2.43f), Offset(-1.56f, -2.61f), .093f, StrokeCap.Round)
+            drawCircle(dark, .045f, Offset(-1.84f, -2.42f))
+        }
     }
     legs(true)
 }
