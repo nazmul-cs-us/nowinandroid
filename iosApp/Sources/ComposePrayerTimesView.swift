@@ -69,7 +69,7 @@ struct ComposePrayerTimesTabView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         // The Deenly GGUF inference service the shared suggestion flows call.
         DeenlyKnowledgeRuntime.shared.service = DeenlyKnowledgeServiceImpl.shared
-        return ComposeTabHostController {
+        let host = ComposeTabHostController {
             IosComposeRootKt.PrayerTimesTabViewController(
                 sherpaService: SherpaSpeechService.shared,
                 nowPlayingService: NowPlayingService.shared,
@@ -84,6 +84,8 @@ struct ComposePrayerTimesTabView: UIViewControllerRepresentable {
                 }
             )
         }
+        host.view.accessibilityIdentifier = "composeTabHost-\(tabIndex)"
+        return host
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
@@ -941,8 +943,8 @@ private struct NativePrayerTabShell: View {
     private let dockBottomPadding: CGFloat = 6
     private let railWidth: CGFloat = 76
     private var contentIgnoredEdges: Edge.Set {
-        // Native tabs can move between the top and bottom as the window resizes.
-        // Only the phone overlay and immersive destinations draw under them.
+        // Leave the native tab bar in charge of the shell's safe area.
+        // Compose can extend its own background without moving the controls.
         usesPhoneDock || !showsNavigation ? .all : []
     }
     private var preferClassicTabs: Bool {
@@ -1203,38 +1205,41 @@ private struct NativePrayerTabShell: View {
             onSelectTab: selectContentTab,
             usesRail: usesRail,
             hideNativeTabBar: hidesNativeTabBar,
-            overlaysBottomNavigation: usesPhoneDock,
+            overlaysBottomNavigation: isPhone,
             fullScreenDestinations: destinationChrome
         )
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
             .modifier(TabArrivalMorph(active: selectedTab == 5))
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { phoneVoice(for: 5) }
+            .overlay(alignment: .bottomTrailing) { phoneVoice(for: 5) }
     }
 
-    // Place Voice inside the active tab so SwiftUI tracks the actual bar and
-    // keyboard height. Expanding a suggestion must not resize the whole page.
+    // Voice follows the native tab and keyboard insets without reserving a
+    // full-width row. The shared feed provides scroll clearance for the button.
     @ViewBuilder private func phoneVoice(for tab: Int) -> some View {
         if usesNativePhoneTabs && showsVoice && selectedTab == tab {
             NowNudgeBotLayer(model: bot, showsVoice: true) { EmptyView() }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(height: nowNudgeVoiceButtonSize, alignment: .bottom)
                 .padding(.horizontal, dockSidePadding)
                 .padding(.vertical, dockBottomPadding)
         }
     }
 
     @ViewBuilder private func tabContent(_ index: Int) -> some View {
-        let content = ComposePrayerTimesTabView(
-            tabIndex: index,
-            usesDesktopNavigation: usesRail,
-            overlaysBottomNavigation: usesPhoneDock,
-            onSelectTab: selectContentTab
-        )
+        let content = ZStack(alignment: .bottomTrailing) {
+            // The Compose backdrop paints behind both system bars. Its header and
+            // scrolling content already consume the safe-drawing insets.
+            ComposePrayerTimesTabView(
+                tabIndex: index,
+                usesDesktopNavigation: usesRail,
+                overlaysBottomNavigation: isPhone,
+                onSelectTab: selectContentTab
+            )
             .modifier(TabArrivalMorph(active: selectedTab == index))
-            .ignoresSafeArea(.container, edges: contentIgnoredEdges)
-            .toolbarBackground(usesNativePhoneTabs ? .automatic : .hidden, for: .tabBar)
-            .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
-            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { phoneVoice(for: index) }
+            .ignoresSafeArea(.container, edges: usesNativePhoneTabs ? .vertical : contentIgnoredEdges)
+
+            phoneVoice(for: index)
+        }
+        .toolbarBackground(usesNativePhoneTabs ? .automatic : .hidden, for: .tabBar)
+        .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
         if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(!usesNativePhoneTabs, for: .all) }
         else { content }
     }
@@ -1487,7 +1492,7 @@ private struct MorePrayerTabsView: View {
                     // Switching directly between Course and Interests changes
                     // the Compose start route. A window resize does not.
                     .id(index)
-                    .ignoresSafeArea(.container, edges: isFullScreen ? .vertical : hideNativeTabBar ? .bottom : [])
+                    .ignoresSafeArea(.container, edges: isFullScreen ? .vertical : (hideNativeTabBar || overlaysBottomNavigation) ? .bottom : [])
                     .toolbar(hideNativeTabBar ? .hidden : .automatic, for: .tabBar)
                     // Detail screens inside Compose supply their own Back button.
                     .toolbar(isFullScreen || usesRail ? .hidden : .visible, for: .navigationBar)

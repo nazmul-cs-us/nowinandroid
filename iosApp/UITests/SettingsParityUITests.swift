@@ -103,6 +103,20 @@ final class SettingsParityUITests: XCTestCase {
             XCTAssertTrue(voice.waitForExistence(timeout: 5))
             XCTAssertLessThanOrEqual(voice.frame.maxY, tab.frame.minY)
         }
+
+        // Home should extend behind the status bar, Voice and native tabs.
+        let home = app.descendants(matching: .any)["composeTabHost-0"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10), app.debugDescription)
+        let window = app.windows.firstMatch.frame
+        let fillsWindow = NSPredicate { _, _ in
+            home.frame.minY <= window.minY + 1 && home.frame.maxY >= window.maxY - 1
+        }
+        expectation(for: fillsWindow, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Home behind the status bar and native tabs"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     func testMoreHubKeepsCourseAndNudgeBotAvailable() {
