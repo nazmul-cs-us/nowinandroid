@@ -31,7 +31,7 @@ class FamilyIncomingActivity : ComponentActivity() {
                         permission(call.kind == "video") { client.acceptCall() }
                     }
                 }
-                FamilyCallOverlay(client)
+                FamilyCallOverlay(client, onMinimize = { finish() })
             }
         }
     }

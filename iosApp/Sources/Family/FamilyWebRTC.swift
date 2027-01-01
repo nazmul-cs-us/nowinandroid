@@ -45,7 +45,8 @@ import Shared
         if video { return await AVCaptureDevice.requestAccess(for: .video) }
         return true
     }
-    func start(_ servers: [[String: Any]], video: Bool, caller: Bool, systemAudio: Bool) async throws {
+    func start(_ servers: [[String: Any]], video: Bool, caller: Bool, systemAudio: Bool,
+               muted: Bool, cameraEnabled: Bool, useSpeaker: Bool) async throws {
         close(preservePreview: video && caller && peer == nil && localVideo != nil)
         let token = epoch
         FamilyAudioSession.shared.setActive(active: true)
@@ -63,7 +64,7 @@ import Shared
             if !rtcAudio.useManualAudio { rtcAudio.isAudioEnabled = false }
             rtcAudio.useManualAudio = true
         } else { try activateInAppAudio() }
-        speaker(video)
+        speaker(useSpeaker)
         let configuration = RTCConfiguration()
         configuration.sdpSemantics = .unifiedPlan
         configuration.continualGatheringPolicy = .gatherContinually
@@ -79,10 +80,15 @@ import Shared
         peer = connection
         let audioSource = Self.factory.audioSource(with: constraints)
         microphone = Self.factory.audioTrack(with: audioSource, trackId: "family-audio")
+        microphone?.isEnabled = !muted
         if let track = microphone { connection.add(track, streamIds: ["family"]) }
         if video {
-            if UIApplication.shared.applicationState == .active { try await preview() }
-            else if localVideo == nil { makeCamera(); localVideo?.isEnabled = false }
+            if cameraEnabled && UIApplication.shared.applicationState == .active {
+                try await preview()
+            } else {
+                if localVideo == nil { makeCamera() }
+                localVideo?.isEnabled = false
+            }
             if let track = localVideo { connection.add(track, streamIds: ["family"]) }
         }
         if caller {
@@ -198,7 +204,7 @@ import Shared
     func mute(_ muted: Bool) { microphone?.isEnabled = !muted }
     func camera(_ enabled: Bool) {
         localVideo?.isEnabled = enabled
-        if enabled && !cameraStarted && UIApplication.shared.applicationState == .active {
+        if enabled && capturer != nil && !cameraStarted && UIApplication.shared.applicationState == .active {
             Task { do { try await startCamera(front: true) } catch { onFailure?("Could not start camera.") } }
         }
     }

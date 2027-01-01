@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onRoot
@@ -42,21 +43,26 @@ class FamilyVoiceCallUiTest {
             "voice", stage, 1, Long.MAX_VALUE, true),
     )
 
-    @Test fun outgoingVoiceHasTheNewCallerCardAndWorkingCancelOnly() {
-        var cancelled = 0
+    @Test fun outgoingVoiceAllowsAudioChoicesAndMinimizeButNoVideoUpgrade() {
+        val events = mutableListOf<String>()
         compose.setContent { NiaTheme(darkTheme = false) {
-            FamilyCallContent(state("ringing"), actions = FamilyCallActions(hangup = { cancelled++ }))
+            FamilyCallContent(state("ringing"), actions = FamilyCallActions(
+                minimize = { events += "minimize" }, mute = { events += "mute" },
+                speaker = { events += "speaker" }, hangup = { events += "cancel" }))
         } }
         compose.onNodeWithText("Amina Khan").assertIsDisplayed()
         compose.onNodeWithText("Calling…").assertIsDisplayed()
-        compose.onAllNodesWithText("Waiting for an answer").assertCountEquals(1)
+        compose.onNodeWithText("Audio call").assertIsDisplayed()
+        compose.onNodeWithText(me).assertIsDisplayed()
         compose.onNodeWithText("You").assertDoesNotExist()
         assertCallerAndControlsDoNotOverlap()
-        compose.onNodeWithContentDescription("Mute").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Speaker").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Camera").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Minimize call").performClick()
+        compose.onNodeWithContentDescription("Mute").performClick()
+        compose.onNodeWithContentDescription("Speaker").performClick()
         compose.onRoot().captureFamilyPreview("outgoing-voice-light")
         compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(1, cancelled) }
+        compose.runOnIdle { assertEquals(listOf("minimize", "mute", "speaker", "cancel"), events) }
     }
 
     @Test fun activeVoiceControlsKeepTheirRealActionsAndSelectedStates() {

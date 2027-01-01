@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import kotlin.math.roundToInt
 
 internal fun videoPreviewOffset(position: Offset, bounds: Size, preview: Size): Offset = Offset(
@@ -43,28 +44,22 @@ internal fun FamilyDraggableVideoPreview(
     preferredWidth: Dp,
     preferredHeight: Dp,
     modifier: Modifier = Modifier,
+    dockFraction: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     var horizontal by rememberSaveable(callId) { mutableFloatStateOf(1f) }
     var vertical by rememberSaveable(callId) { mutableFloatStateOf(0f) }
     BoxWithConstraints(modifier.fillMaxSize().testTag("familyVideoPreviewBounds")) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
-        val width = minOf(preferredWidth, maxWidth)
-        val height = minOf(preferredHeight, maxHeight)
+        // Resize the same surface from full frame to its draggable destination.
+        val width = lerp(maxWidth, minOf(preferredWidth, maxWidth), dockFraction)
+        val height = lerp(maxHeight, minOf(preferredHeight, maxHeight), dockFraction)
         val density = LocalDensity.current
         val bounds = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         val preview = with(density) { Size(width.toPx(), height.toPx()) }
         val travel = Size((bounds.width - preview.width).coerceAtLeast(0f), (bounds.height - preview.height).coerceAtLeast(0f))
-        Box(Modifier
-            .offset {
-                val offset = videoPreviewOffset(Offset(horizontal, vertical), bounds, preview)
-                IntOffset(offset.x.roundToInt(), offset.y.roundToInt())
-            }
-            .size(width, height)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black)
-            .border(1.dp, Color.White.copy(alpha = .5f), RoundedCornerShape(16.dp))
-            .testTag("familyVideoSelfPreview")
+        val interaction = if (dockFraction < 1f) Modifier.testTag("familyOutgoingSelfPreview")
+        else Modifier.testTag("familyVideoSelfPreview")
             .semantics {
                 contentDescription = "Your video preview"
                 customActions = listOf(
@@ -83,7 +78,17 @@ internal fun FamilyDraggableVideoPreview(
                         if (travel.height > 0f) vertical = (vertical + amount.y / travel.height).coerceIn(0f, 1f)
                     },
                 )
-            },
-        ) { content() }
+            }
+        val shape = RoundedCornerShape(16.dp)
+        Box(Modifier
+            .offset {
+                val offset = videoPreviewOffset(Offset(horizontal, vertical), bounds, preview)
+                IntOffset(offset.x.roundToInt(), offset.y.roundToInt())
+            }
+            .size(width, height)
+            .clip(shape)
+            .background(Color(0xFF212121))
+            .border(1.dp, Color.White.copy(alpha = .5f * dockFraction), shape)
+            .then(interaction)) { content() }
     }
 }

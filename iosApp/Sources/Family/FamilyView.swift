@@ -835,461 +835,283 @@ struct FamilyCallPresentation: ViewModifier {
     var enabled = true
     @ObservedObject private var store = FamilyStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var minimizedID: String?
+
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: Binding(get: { enabled ? store.call : nil }, set: { _ in })) { call in
-            FamilyCallView(presentedCall: call).interactiveDismissDisabled()
+        content.overlay(alignment: .top) {
+            if enabled, let call = store.call, minimizedID == call.id {
+                Button { minimizedID = nil } label: {
+                    Label("Return to call · \(familyName(call.peer(store.me)))", systemImage: "phone.fill")
+                        .lineLimit(1).foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: 46)
+                        .background(Color(white: 0.10), in: Capsule())
+                }.buttonStyle(.plain).padding(.horizontal).padding(.top, 6)
+            }
         }
+        .fullScreenCover(item: Binding(get: {
+            enabled && store.call?.id != minimizedID ? store.call : nil
+        }, set: { _ in })) { call in
+            FamilyCallView(presentedCall: call) { minimizedID = call.id }.interactiveDismissDisabled()
+        }
+        .onChange(of: store.call?.id) { _ in minimizedID = nil }
         .onChange(of: scenePhase) { phase in
             if phase == .background { store.backgrounded() }
-            if phase == .active { Task { await store.previewCamera() } }
         }
     }
 }
 
 private struct FamilyCallView: View {
     let presentedCall: FamilyCallInfo
+    let minimize: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var identity
+    @State private var appeared = false
     @State private var lastCall: FamilyCallInfo?
     @State private var videoPreviewPosition = CGPoint(x: 1, y: 0)
-    @State private var videoControlsHeight: CGFloat = 116
     @ObservedObject private var store = FamilyStore.shared
     @ObservedObject private var media = FamilyStore.shared.media
-    @ObservedObject private var appearance = FamilyAppearance.shared
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
+
+    private var callMotion: Animation? {
+        reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
+    }
+    private var controlMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
+    private var revealed: Bool { appeared || reduceMotion }
+
+    private let tray = Color(white: 0.10)
+    private let button = Color(white: 0.15)
+    private let secondary = Color(white: 0.87)
     private var call: FamilyCallInfo {
         if let current = store.call, current.id == presentedCall.id { return current }
         return lastCall ?? presentedCall
     }
-    private var video: Bool { call.kind == "video" && call.stage == "active" }
-    private var preview: Bool { call.kind == "video" && call.stage == "ringing" && call.caller == store.me && media.localVideo != nil }
-    private var immersive: Bool { video || preview || (call.kind == "video" && call.stage == "ringing" && call.caller == store.me) }
-    private var ink: Color { immersive ? .white : colors.ink }
-    private var muted: Color { immersive ? .white.opacity(0.75) : colors.muted }
+    private var incoming: Bool { call.stage == "ringing" && call.callee == store.me }
+    private var video: Bool { call.kind == "video" && !incoming }
+    private var name: String { familyName(call.peer(store.me)) }
+
     var body: some View {
-        let call = self.call
-        return Group {
-            let incoming = call.stage == "ringing" && call.callee == store.me
-            GeometryReader { geometry in
-                let compact = geometry.size.height < 500
-                let lightIcons = colorScheme == .dark || (immersive && (!video || compact))
-                Color.clear
-                    .allowsHitTesting(false)
-                    .onAppear { NativeAppearanceBridge.shared.setCallAppearance(lightIcons: lightIcons) }
-                    .onChange(of: lightIcons) { NativeAppearanceBridge.shared.setCallAppearance(lightIcons: $0) }
-                if call.kind != "video" { voiceScene(call, size: geometry.size) }
-                else if call.stage == "ringing" && call.caller == store.me { outgoingVideoScene(call, size: geometry.size) }
-                else if video && !compact { videoScene(call) }
-                else {
-                ZStack {
-                    backdrop(call)
-                    VStack(spacing: 0) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "heart").font(.system(size: 15)).foregroundStyle(muted)
-                            Text(video ? familyName(call.peer(store.me)) : "Family").font(.system(size: 14, weight: .medium)).foregroundStyle(ink).lineLimit(1)
-                            Spacer()
-                            if video { callStatus(incoming: incoming, stage: call.stage).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.25), in: Capsule()) }
-                        }.frame(height: 40)
-                        if call.stage == "active" {
-                            Text(FamilyConnectionRoute().label(route: store.connectionRoute))
-                                .font(.system(size: 11, weight: .medium)).foregroundStyle(muted)
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(immersive ? Color.black.opacity(0.25) : colors.field, in: Capsule())
-                                .padding(.top, 4)
-                        }
-                        VStack(spacing: compact ? 8 : 24) {
-                            if preview { Spacer().frame(height: 28) }
-                            if video {
-                                FamilyDraggableVideoPreview(position: $videoPreviewPosition) {
-                                    selfPreview
-                                }.padding(.bottom, 18)
-                            }
-                            if !video {
-                                FamilyContactAvatar(jid: call.peer(store.me), size: preview ? 64 : compact ? 48 : 128)
-                                VStack(spacing: 8) {
-                                    Text(familyName(call.peer(store.me))).font(.system(size: preview ? 20 : compact ? 20 : 30, weight: .medium))
-                                        .foregroundStyle(ink).multilineTextAlignment(.center).lineLimit(2)
-                                    callStatus(incoming: incoming, stage: call.stage)
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: preview ? .top : .center)
-                        if let message = store.callMessage {
-                            Text(message).font(.system(size: 12)).foregroundStyle(colors.error).multilineTextAlignment(.center).padding(.bottom, 12)
-                        }
-                        if call.kind == "video" && !incoming { faceBlurControl.padding(.bottom, 8) }
-                        if call.stage == "ringing" && call.kind == "video" && call.caller == store.me {
-                            FamilyCallControl(symbol: "arrow.triangle.2.circlepath.camera", title: "Flip", onVideo: preview) { store.switchCamera() }
-                                .disabled(!preview).padding(.bottom, 24)
-                        }
-                        if call.stage == "active" {
-                            controls(call, compact: compact).padding(.vertical, 16).padding(.horizontal, 4)
-                                .background((video ? Color.white : colors.accent).opacity(video ? 0.13 : 0.055), in: RoundedRectangle(cornerRadius: 28))
-                                .padding(.bottom, compact ? 0 : 24)
-                        }
-                        if (!compact && !video) || call.stage != "active" {
-                            HStack {
-                                if incoming {
-                                    FamilyCallControl(symbol: call.kind == "video" ? "video.fill" : "phone.fill", title: "Accept",
-                                                      color: colors.accent, large: true, onVideo: video) { store.answer() }
-                                }
-                                FamilyCallControl(symbol: "phone.down.fill", title: incoming ? "Decline" : call.stage == "ringing" ? "Cancel" : "End call",
-                                                  color: colors.error, large: incoming, onVideo: immersive) { store.hangup() }
-                            }
-                        }
-                    }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
-                }
-                }
-            }
-            .disabled(store.call?.id != presentedCall.id)
-            .onChange(of: store.call?.version) { _ in
-                if let current = store.call, current.id == presentedCall.id { lastCall = current }
-            }
-            .task(id: call.id) { await store.previewCamera() }
-            .task(id: scenePhase) { if scenePhase == .active { await store.previewCamera() } }
-            .onDisappear {
-                if store.call?.id == call.id && store.call?.stage == "ringing" { media.close() }
-                NativeAppearanceBridge.shared.setCallAppearance(lightIcons: nil)
-            }
-        }
-    }
-    // Use the actual presentation width, including Stage Manager and Split View.
-    private func callUsesColumns(_ size: CGSize) -> Bool {
-        if UIDevice.current.userInterfaceIdiom == .phone { return size.width > size.height }
-        return size.width >= (dynamicTypeSize.isAccessibilitySize ? 1024 : 840)
-    }
-
-    private func callShelfWidth(_ size: CGSize, phoneFraction: CGFloat) -> CGFloat {
-        if UIDevice.current.userInterfaceIdiom == .phone { return min(380, size.width * phoneFraction) }
-        return min(540, size.width * 0.42)
-    }
-
-    private func outgoingVideoScene(_ call: FamilyCallInfo, size: CGSize) -> some View {
-        let wide = callUsesColumns(size)
-        let forest = Color(red: 0.11, green: 0.22, blue: 0.20)
-        return Group {
-            if wide {
-                HStack(spacing: 12) {
-                    outgoingVideoCaller(call, compact: size.height < 700)
-                    ScrollView { outgoingVideoControls }.frame(width: callShelfWidth(size, phoneFraction: 0.48))
-                }
-            } else if size.height < 520 || dynamicTypeSize.isAccessibilitySize {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        outgoingVideoCaller(call, compact: true).frame(height: max(300, size.height * 0.55))
-                        outgoingVideoControls
-                    }.frame(maxWidth: .infinity)
-                }
-            } else {
-                VStack(spacing: 12) {
-                    outgoingVideoCaller(call, compact: size.height < 700)
-                    outgoingVideoControls.fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity)
-            }
-        }.padding(12).background(colors.panel.ignoresSafeArea())
-            .tint(forest).accessibilityIdentifier("family-outgoing-video")
-    }
-
-    private func outgoingVideoCaller(_ call: FamilyCallInfo, compact: Bool) -> some View {
-        let mint = Color(red: 0.82, green: 0.91, blue: 0.88)
-        return GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: compact ? 10 : 18) {
-                    Text("FAMILY · VIDEO CALL").font(.system(size: 10, weight: .medium)).tracking(1.5)
-                        .foregroundStyle(mint.opacity(0.8))
-                    FamilyContactAvatar(jid: call.peer(store.me), size: compact ? 64 : 96)
-                        .padding(12).background(.white.opacity(0.07), in: Circle())
-                    Text(familyName(call.peer(store.me))).font(.system(size: compact ? 24 : 30, weight: .semibold))
-                        .foregroundStyle(.white).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    Label("Calling…", systemImage: "video")
-                        .font(.system(size: 13)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.10), in: Capsule())
-                    Text("Waiting for an answer").font(.system(size: 12)).foregroundStyle(mint)
-                    VStack(spacing: 6) {
-                        ZStack {
-                            Color.white.opacity(0.12)
-                            if store.cameraEnabled, let track = media.localVideo {
-                                FamilyVideoRenderer(track: track, mirror: media.localPreviewMirrored, cornerRadius: 20, cropToFill: true)
-                            } else {
-                                Image(systemName: "video.slash").foregroundStyle(mint)
-                            }
-                        }.frame(width: compact ? 80 : 104, height: compact ? 96 : 132)
-                            .clipShape(RoundedRectangle(cornerRadius: 20))
-                            .accessibilityIdentifier("family-outgoing-self-preview")
-                        Text(!store.cameraEnabled ? "Your camera is off" : media.localVideo == nil ? "Starting your camera…" : "Your camera preview")
-                            .font(.system(size: 11)).foregroundStyle(mint).multilineTextAlignment(.center)
-                    }
-                }.padding(20).frame(maxWidth: .infinity, minHeight: geometry.size.height)
-            }
-        }.background {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.11, green: 0.22, blue: 0.20),
-                    Color(red: 0.19, green: 0.34, blue: 0.30), Color(red: 0.11, green: 0.22, blue: 0.20)],
-                    startPoint: .top, endPoint: .bottom)
-                GeometryReader { geometry in
-                    ForEach([0.56, 0.86, 1.20], id: \.self) { fraction in
-                        Circle().strokeBorder(mint.opacity(0.07), lineWidth: 1)
-                            .frame(width: geometry.size.width * fraction, height: geometry.size.width * fraction)
-                            .position(x: geometry.size.width * 0.5, y: geometry.size.height * 0.43)
-                    }
-                }
-            }
-        }.clipShape(RoundedRectangle(cornerRadius: 32))
-    }
-
-    private var outgoingVideoControls: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 4) {
-                videoButton(store.cameraEnabled ? "video" : "video.slash", title: "Camera", selected: !store.cameraEnabled) { store.camera() }
-                Spacer(minLength: 0)
-                videoButton(store.muted ? "mic.slash" : "mic", title: store.muted ? "Unmute" : "Mute", selected: store.muted) { store.mute() }
-                Spacer(minLength: 0)
-                videoButton("arrow.triangle.2.circlepath.camera", title: "Flip", enabled: store.cameraEnabled) { store.switchCamera() }
-                Spacer(minLength: 0)
-                VStack(spacing: 4) {
-                    Button { store.hangup() } label: {
-                        Image(systemName: "phone.down.fill").font(.system(size: 23)).foregroundStyle(.white)
-                            .frame(width: 48, height: 48).background(Color(red: 0.78, green: 0.16, blue: 0.16), in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("Cancel")
-                    Text("Cancel").font(.system(size: 10)).foregroundStyle(.white).accessibilityHidden(true)
-                }
-            }
-            faceBlurControl
-            if let message = store.callMessage {
-                Text(message).font(.system(size: 12)).foregroundStyle(.white).multilineTextAlignment(.center)
-            }
-        }.padding(16).frame(maxWidth: .infinity)
-            .background(Color(red: 0.11, green: 0.22, blue: 0.20), in: RoundedRectangle(cornerRadius: 28))
-            .accessibilityIdentifier("family-outgoing-video-controls")
-    }
-
-    private func voiceScene(_ call: FamilyCallInfo, size: CGSize) -> some View {
-        let wide = callUsesColumns(size)
-        let compact = size.height < 650
-        return Group {
-            if wide {
-                HStack(spacing: 12) {
-                    voiceCallerCard(call, compact: compact)
-                    ScrollView {
-                        voiceControlShelf(call)
-                    }.frame(width: callShelfWidth(size, phoneFraction: 0.52))
-                }
-            } else if size.height < 520 || dynamicTypeSize.isAccessibilitySize {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        voiceCallerCard(call, compact: true).frame(height: max(240, size.height * 0.42))
-                        voiceControlShelf(call)
-                    }.frame(maxWidth: .infinity)
-                }
-            } else {
-                VStack(spacing: 12) {
-                    voiceCallerCard(call, compact: compact)
-                    voiceControlShelf(call).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity)
-            }
-        }.padding(12).background(colors.panel.ignoresSafeArea())
-            .accessibilityIdentifier("family-voice-call")
-    }
-
-    private func voiceCallerCard(_ call: FamilyCallInfo, compact: Bool) -> some View {
         GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: compact ? 12 : 20) {
-                    Text("FAMILY · VOICE CALL").font(.system(size: 10, weight: .medium)).tracking(1.5)
-                        .foregroundStyle(.white.opacity(0.8))
-                    FamilyContactAvatar(jid: call.peer(store.me), size: compact ? 64 : 104)
-                        .padding(12).background(.white.opacity(0.10), in: Circle())
-                    Text(familyName(call.peer(store.me))).font(.system(size: compact ? 24 : 30, weight: .semibold))
-                        .foregroundStyle(.white).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Label(status(incoming: call.stage == "ringing" && call.callee == store.me, stage: call.stage, now: context.date), systemImage: "phone")
-                            .font(.system(size: 14).monospacedDigit()).foregroundStyle(.white.opacity(0.9))
-                            .padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.10), in: Capsule())
-                    }
-                    if call.stage == "ringing" {
-                        Text(call.callee == store.me ? "Answer to start talking" : "Waiting for an answer")
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
-                    } else if store.muted {
-                        Text("Your microphone is muted").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
-                    }
-                }.padding(.horizontal, 20).padding(.vertical, 16)
-                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
-            }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                GeometryReader { geometry in
-                    Image("FamilyVoicePattern").resizable().scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                        .overlay(LinearGradient(colors: [colors.brand.opacity(0.94), colors.brand.opacity(0.80), colors.brand.opacity(0.96)],
-                            startPoint: .top, endPoint: .bottom))
-                }
-            }.clipShape(RoundedRectangle(cornerRadius: 32))
-    }
-
-    private func voiceControlShelf(_ call: FamilyCallInfo) -> some View {
-        let incoming = call.callee == store.me && call.stage == "ringing"
-        return VStack(spacing: 14) {
-            if let message = store.callMessage {
-                Text(message).font(.system(size: 12)).foregroundStyle(colors.error).multilineTextAlignment(.center)
-            }
-            HStack(alignment: .top, spacing: 8) {
-                if incoming {
-                    FamilyCallControl(symbol: "phone.down.fill", title: "Decline", color: colors.error) { store.hangup() }
-                    FamilyCallControl(symbol: "phone.fill", title: "Accept", color: colors.accent) { store.answer() }
-                } else {
-                    if call.stage == "active" {
-                        FamilyCallControl(symbol: store.muted ? "mic.slash.fill" : "mic.fill", title: store.muted ? "Unmute" : "Mute", selected: store.muted) { store.mute() }
-                        FamilyCallControl(symbol: store.speakerEnabled ? "speaker.wave.2.fill" : "ear", title: "Speaker", selected: store.speakerEnabled) { store.speaker() }
-                    }
-                    FamilyCallControl(symbol: "phone.down.fill", title: call.stage == "ringing" ? "Cancel" : "End call", color: colors.error) { store.hangup() }
-                }
-            }
-            if call.stage == "active" {
-                Text(FamilyConnectionRoute().label(route: store.connectionRoute)).font(.system(size: 10)).foregroundStyle(colors.muted)
-            }
-        }.padding(14).frame(maxWidth: .infinity)
-            .background(colors.panel, in: RoundedRectangle(cornerRadius: 28))
-            .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(colors.ink.opacity(0.08)) }
-    }
-
-    private func videoScene(_ call: FamilyCallInfo) -> some View {
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            let size = geometry.size
+            let wide = size.width > size.height && size.width >= 480
+            let compact = size.height < 600
             VStack(spacing: 0) {
-                ZStack(alignment: .top) {
-                    colors.field
-                    FamilyVideoRenderer(track: media.remoteVideo, mirror: false, cornerRadius: 30)
-                    if media.remoteVideo == nil {
-                        VStack(spacing: 12) {
-                            FamilyContactAvatar(jid: call.peer(store.me), size: 80)
-                            Text("Waiting for video…").font(.system(size: 13)).foregroundStyle(colors.muted)
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).frame(height: 160)
-                    VStack(spacing: 6) {
-                        Text(familyName(call.peer(store.me))).font(.system(size: 23, weight: .semibold)).foregroundStyle(.white)
-                            .lineLimit(1)
-                        callStatus(incoming: false, stage: call.stage)
-                        Text(FamilyConnectionRoute().label(route: store.connectionRoute)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.72))
-                    }.padding(.horizontal, 12).padding(.top, 24)
-                }.overlay {
-                    FamilyDraggableVideoPreview(position: $videoPreviewPosition) { selfPreview }
-                        .padding(EdgeInsets(top: 116, leading: 12, bottom: 12, trailing: 12))
-                }.clipShape(RoundedRectangle(cornerRadius: 30))
-                Spacer().frame(height: videoControlsHeight)
-            }
-            VStack(spacing: 8) {
-                HStack(spacing: 0) {
-                    videoButton(store.cameraEnabled ? "video" : "video.slash", title: "Camera", selected: !store.cameraEnabled) { store.camera() }
-                    Spacer(minLength: 0)
-                    videoButton(store.muted ? "mic.slash" : "mic", title: store.muted ? "Unmute" : "Mute", selected: store.muted) { store.mute() }
-                    Spacer(minLength: 0)
-                    videoButton("arrow.triangle.2.circlepath.camera", title: "Flip", enabled: store.cameraEnabled) { store.switchCamera() }
-                    Spacer(minLength: 0)
-                    videoButton("speaker.wave.2", title: "Speaker", selected: store.speakerEnabled) { store.speaker() }
-                    Spacer(minLength: 0)
-                    VStack(spacing: 4) {
-                        Button { store.hangup() } label: {
-                            Image(systemName: "phone.down.fill").font(.system(size: 23)).foregroundStyle(colors.onError)
-                                .frame(width: 48, height: 48).background(colors.error, in: Circle())
-                        }.buttonStyle(.plain).accessibilityLabel("End call")
-                        Text("End call").font(.system(size: 10)).foregroundStyle(.white).accessibilityHidden(true)
-                    }
+                header
+                    .offset(y: revealed ? 0 : -12)
+                    .opacity(revealed ? 1 : 0)
+                if wide {
+                    HStack(spacing: 12) {
+                        stage(compact: compact)
+                        dock(compact: true).frame(width: min(440, size.width * 0.42))
+                    }.padding(12)
+                } else {
+                    stage(compact: compact).padding(.vertical, compact ? 4 : 10)
+                    dock(compact: compact).frame(maxWidth: 460).padding(.horizontal, 15)
                 }
-                faceBlurControl
-                if let message = store.callMessage { Text(message).font(.system(size: 11)).foregroundStyle(.white) }
-            }.padding(12)
-                .background(.black.opacity(0.66)).background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 26))
-                .padding(.horizontal, 12).padding(.bottom, 8)
-                .background(GeometryReader { geometry in
-                    Color.clear.preference(key: FamilyVideoControlsHeightKey.self, value: geometry.size.height)
-                })
-        }.padding(12)
-            .onPreferenceChange(FamilyVideoControlsHeightKey.self) { height in
-                if height > 0 { videoControlsHeight = height }
-            }
-    }
-    private var faceBlurControl: some View {
-        let enabled = store.faceBlurEnabled
-        let foreground = enabled ? Color(red: 0.11, green: 0.22, blue: 0.20) : .white
-        return VStack(spacing: 6) {
-        Toggle(isOn: Binding(get: { store.faceBlurEnabled }, set: { value in
-            if value != store.faceBlurEnabled { store.toggleFaceBlur() }
-        })) {
-            Label(enabled ? "Face blur on" : "Face blur off", systemImage: "circle.dotted")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(foreground)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .toggleStyle(.switch).tint(Color(red: 0.11, green: 0.22, blue: 0.20))
-        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 48)
-        .frame(maxWidth: 320)
-        .background(enabled ? Color(red: 0.82, green: 0.91, blue: 0.88) : Color(red: 0.15, green: 0.17, blue: 0.16), in: Capsule())
-        .overlay { Capsule().strokeBorder(foreground.opacity(0.2)) }
-        .accessibilityIdentifier("family-face-blur")
-        .accessibilityAddTraits(store.faceBlurEnabled ? .isSelected : [])
-        .accessibilityHint("Changes whether your face is blurred in the video you send")
-        Text(enabled ? "Protects your preview and sent video" : "Your face is visible in sent video")
-            .font(.system(size: 10)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+        .animation(callMotion, value: appeared)
+        .animation(callMotion, value: call.stage)
+        .animation(controlMotion, value: store.mediaConnected)
+        .background(Color(white: 0.055).ignoresSafeArea())
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .disabled(store.call?.id != presentedCall.id)
+        .onChange(of: store.call?.version) { _ in
+            if let current = store.call, current.id == presentedCall.id { lastCall = current }
+        }
+        .task(id: scenePhase) { if scenePhase == .active { await store.previewCamera() } }
+        .onAppear {
+            NativeAppearanceBridge.shared.setCallAppearance(lightIcons: true)
+            appeared = true
+        }
+        .onDisappear {
+            if store.call?.id == call.id && store.call?.stage == "ringing" { media.close() }
+            NativeAppearanceBridge.shared.setCallAppearance(lightIcons: nil)
         }
     }
 
-    private var selfPreview: some View {
-        ZStack(alignment: .bottomLeading) {
-            colors.field
-            if store.cameraEnabled { FamilyVideoRenderer(track: media.localVideo, mirror: media.localPreviewMirrored, cornerRadius: 16, cropToFill: true) }
-            else { Image(systemName: "video.slash").foregroundStyle(colors.muted).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            Text("You").font(.system(size: 10)).foregroundStyle(.white).padding(6)
-                .background(.black.opacity(0.4), in: Capsule()).padding(8)
-        }
+    private func initial(_ name: String, size: CGFloat) -> some View {
+        Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.52))
+            .frame(width: size, height: size)
+            .background(Color(red: 0.93, green: 0.44, blue: 0), in: Circle())
+            .accessibilityHidden(true)
     }
-    private func videoButton(_ symbol: String, title: String, selected: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+
+    private func control(_ icon: String, _ title: String, fill: Color? = nil,
+                         selected: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 22))
-                    .foregroundStyle((selected ? colors.ink : .white).opacity(enabled ? 1 : 0.4))
-                    .frame(width: 48, height: 48).background(selected ? colors.header : .white.opacity(0.10), in: Circle())
-                Text(title).font(.system(size: 10)).foregroundStyle(.white.opacity(enabled ? 0.9 : 0.4))
-            }
-        }.buttonStyle(.plain).disabled(!enabled).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+            Image(systemName: icon).font(.system(size: 19, weight: .medium))
+                .frame(width: 48, height: 48).background(fill ?? tray, in: Circle())
+        }
+        .animation(controlMotion, value: selected)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private func callStatus(incoming: Bool, stage: String) -> some View {
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            control("arrow.left", "Minimize call", action: minimize)
+            if video {
+                HStack(spacing: 8) {
+                    initial(name, size: 30).matchedGeometryEffect(id: "caller", in: identity)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name).font(.system(size: 14))
+                        callStatus.font(.system(size: 12)).foregroundStyle(secondary)
+                    }.lineLimit(1)
+                }.padding(.leading, 6).padding(.trailing, 12).frame(height: 44).background(button, in: Capsule())
+            }
+            Spacer(minLength: 0)
+            if !incoming {
+                control(store.speakerEnabled ? "speaker.wave.2.fill" : "phone.arrow.up.right",
+                        "Speaker", selected: store.speakerEnabled) { store.speaker() }
+                    .accessibilityValue(store.speakerEnabled ? "On" : "Off")
+            }
+        }.padding(.horizontal, 12)
+    }
+
+    private var callStatus: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(status(incoming: incoming, stage: stage, now: context.date))
-                .font(.system(size: video ? 12 : 14).monospacedDigit()).foregroundStyle(muted)
+            Text(status(incoming: incoming, stage: call.stage, now: context.date)).monospacedDigit()
         }
     }
-    private func controls(_ call: FamilyCallInfo, compact: Bool) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            FamilyCallControl(symbol: store.muted ? "mic.slash.fill" : "mic.fill", title: store.muted ? "Unmute" : "Mute", selected: store.muted, onVideo: video) { store.mute() }
-            FamilyCallControl(symbol: store.speakerEnabled ? "speaker.wave.2.fill" : "speaker.fill", title: "Speaker", selected: store.speakerEnabled, onVideo: video) { store.speaker() }
-            if call.kind == "video" {
-                FamilyCallControl(symbol: store.cameraEnabled ? "video.fill" : "video.slash.fill", title: "Camera", selected: !store.cameraEnabled, onVideo: video) { store.camera() }
-                FamilyCallControl(symbol: "arrow.triangle.2.circlepath.camera", title: "Flip", onVideo: video) { store.switchCamera() }.disabled(!store.cameraEnabled)
+
+    @ViewBuilder private func stage(compact: Bool) -> some View {
+        if video {
+            GeometryReader { geo in
+                let size = geo.size
+                let portrait = size.height > size.width && call.stage == "ringing"
+                let width = portrait ? min(size.width * 0.76, max(210, size.height * 9 / 16)) : max(0, size.width - 20)
+                let height = portrait ? min(size.height, width * 16 / 9) : size.height
+                videoCard.frame(width: width, height: height)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .position(x: size.width / 2, y: size.height / 2)
             }
-            if compact || video { FamilyCallControl(symbol: "phone.down.fill", title: "End call", color: colors.error, onVideo: video) { store.hangup() } }
-        }
-    }
-    @ViewBuilder private func backdrop(_ call: FamilyCallInfo) -> some View {
-        if preview {
-            FamilyVideoRenderer(track: media.localVideo, mirror: media.localPreviewMirrored).ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.5), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-        } else if video {
-            ZStack {
-                colors.field
-                FamilyVideoRenderer(track: media.remoteVideo, mirror: false, cornerRadius: 28)
-                if media.remoteVideo == nil {
-                    VStack(spacing: 10) {
-                        FamilyContactAvatar(jid: call.peer(store.me), size: 72)
-                        Text("Waiting for video…").font(.system(size: 12)).foregroundStyle(colors.muted)
-                    }
-                }
-            }.clipShape(RoundedRectangle(cornerRadius: 28)).padding(8).ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            .scaleEffect(revealed ? 1 : 0.93)
+            .opacity(revealed ? 1 : 0)
+            .transition(.opacity.combined(with: .scale(scale: 0.88)))
         } else {
-            LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 6) {
+                callStatus.font(.system(size: 14))
+                Text(name).font(.system(size: compact ? 24 : 30)).lineLimit(2)
+                    .minimumScaleFactor(0.75).multilineTextAlignment(.center)
+                if !incoming { Text("Audio call").font(.system(size: 14)) }
+                GeometryReader { geo in
+                    let size = min(220, geo.size.width * 0.48, geo.size.height * 0.78)
+                    initial(name, size: size)
+                        .scaleEffect(revealed ? 1 : 0.55)
+                        .matchedGeometryEffect(id: "caller", in: identity)
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2 - (geo.size.height - size) * 0.17)
+                }
+            }
+            .padding(.horizontal, 10)
+            .opacity(revealed ? 1 : 0)
+            .transition(.opacity)
         }
     }
+
+    @ViewBuilder private var localCamera: some View {
+        if store.cameraEnabled, let track = media.localVideo {
+            FamilyVideoRenderer(track: track, mirror: media.localPreviewMirrored, cornerRadius: 16, cropToFill: true)
+        } else {
+            Text(store.cameraEnabled ? "Starting your camera…" : "Your camera is off")
+                .font(.system(size: 14)).multilineTextAlignment(.center)
+                .padding(.bottom, call.stage == "ringing" ? 68 : 0)
+        }
+    }
+
+    private var videoCard: some View {
+        ZStack {
+            Color(white: 0.13)
+            if call.stage == "active" {
+                if let track = media.remoteVideo {
+                    FamilyVideoRenderer(track: track, mirror: false, cornerRadius: 16)
+                } else {
+                    Text("Waiting for video…").font(.system(size: 14)).padding(.bottom, 68)
+                }
+            }
+            // Preserve the RTC renderer as the preview shrinks into its corner.
+            FamilyDraggableVideoPreview(position: $videoPreviewPosition, expanded: call.stage == "ringing") {
+                ZStack { Color(white: 0.13); localCamera }
+            }
+            .padding(call.stage == "ringing" ? 0 : 10)
+            .padding(.bottom, call.stage == "ringing" ? 0 : 60)
+        }
+        .overlay(alignment: .bottom) {
+            HStack(spacing: 4) {
+                control("circle.dotted", store.faceBlurEnabled ? "Face blur on" : "Face blur off",
+                        fill: store.faceBlurEnabled ? Color(red: 0.15, green: 0.28, blue: 0.22) : tray,
+                        selected: store.faceBlurEnabled) { store.toggleFaceBlur() }
+                    .accessibilityHint(store.faceBlurEnabled ? "Protects your preview and sent video" : "Your face is visible in sent video")
+                Text(call.stage == "ringing" ? familyName(store.me) : name)
+                    .font(.system(size: 16, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity)
+                control("arrow.triangle.2.circlepath.camera", "Flip") { store.switchCamera() }
+                    .disabled(!store.cameraEnabled)
+            }
+            .padding(12)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+        }
+    }
+
+    private func pill(_ icon: String, _ title: String, fill: Color, selected: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 18))
+                if incoming { Text(title).font(.system(size: 13)).lineLimit(1) }
+            }
+            .foregroundStyle(selected ? Color.black : Color.white)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(fill, in: Capsule())
+        }
+        .animation(controlMotion, value: selected)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func dock(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                if let message = store.callMessage {
+                    Text(message).foregroundStyle(Color(red: 1, green: 0.71, blue: 0.67))
+                } else if store.muted {
+                    Text("Your microphone is muted")
+                } else if video && store.cameraEnabled && !store.faceBlurEnabled {
+                    Text("Face blur off")
+                } else if call.stage == "active" {
+                    Text(FamilyConnectionRoute().label(route: store.connectionRoute))
+                }
+            }.foregroundStyle(secondary).font(.system(size: 13)).multilineTextAlignment(.center)
+            if !store.me.isEmpty {
+                HStack(spacing: 8) {
+                    initial(familyName(store.me), size: 22)
+                    Text(store.me.components(separatedBy: "/")[0]).font(.system(size: 14))
+                        .foregroundStyle(secondary).lineLimit(1).truncationMode(.middle)
+                }.padding(.top, compact ? 4 : 12).padding(.bottom, compact ? 10 : 34)
+            }
+            HStack(spacing: 8) {
+                if incoming {
+                    pill("phone.fill", "Accept", fill: Color(red: 0.09, green: 0.52, blue: 0.28)) { store.answer() }
+                } else {
+                    pill(video && store.cameraEnabled ? "video" : "video.slash.fill", "Camera",
+                         fill: video ? (store.cameraEnabled ? button : secondary) : Color(red: 0.45, green: 0.35, blue: 0.34),
+                         selected: video && !store.cameraEnabled) {
+                        store.camera()
+                        Task { await store.previewCamera() }
+                    }.disabled(!video)
+                    pill(store.muted ? "mic.slash.fill" : "mic", store.muted ? "Unmute" : "Mute",
+                         fill: store.muted ? secondary : button, selected: store.muted) { store.mute() }
+                }
+                pill("phone.down.fill", incoming ? "Decline" : call.stage == "ringing" ? "Cancel" : "End call",
+                     fill: Color(red: 0.85, green: 0.19, blue: 0.15)) { store.hangup() }
+            }.padding(compact ? 8 : 14).background(tray, in: RoundedRectangle(cornerRadius: 24))
+        }
+        .scaleEffect(x: revealed ? 1 : 0.88, y: 1)
+        .offset(y: revealed ? 0 : 32)
+        .opacity(revealed ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.31).delay(0.07), value: appeared)
+        .animation(controlMotion, value: store.muted)
+        .animation(controlMotion, value: store.faceBlurEnabled)
+    }
+
     private func status(incoming: Bool, stage: String, now: Date) -> String {
         if incoming { return "Incoming \(call.kind) call" }
         if stage == "ringing" { return "Calling…" }
@@ -1301,28 +1123,24 @@ private struct FamilyCallView: View {
     }
 }
 
-private struct FamilyVideoControlsHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 116
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 /** A stable renderer moves within its safe video region, independently of the call controls. */
 private struct FamilyDraggableVideoPreview<Content: View>: View {
     @Binding var position: CGPoint
+    let expanded: Bool
     @GestureState private var translation: CGSize = .zero
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(104, max(0, geometry.size.width))
-            let height = min(148, max(0, geometry.size.height))
+            let width = expanded ? geometry.size.width : min(104, geometry.size.width)
+            let height = expanded ? geometry.size.height : min(148, geometry.size.height)
             let travelX = max(0, geometry.size.width - width)
             let travelY = max(0, geometry.size.height - height)
             let x = min(travelX, max(0, position.x * travelX + translation.width))
             let y = min(travelY, max(0, position.y * travelY + translation.height))
             content().frame(width: width, height: height)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.5), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(expanded ? 0 : 0.5), lineWidth: 1))
                 .contentShape(Rectangle())
                 .offset(x: x, y: y)
                 .gesture(DragGesture(minimumDistance: 6)
@@ -1334,6 +1152,8 @@ private struct FamilyDraggableVideoPreview<Content: View>: View {
                         }
                         if travelY > 0 { position.y = min(1, max(0, position.y + value.translation.height / travelY)) }
                     })
+                .allowsHitTesting(!expanded)
+                .accessibilityHidden(expanded)
                 .accessibilityLabel("Your video preview")
                 .accessibilityHint("Drag to move your preview")
                 .accessibilityAction(named: Text("Move preview left")) { position.x = 0 }
@@ -1341,36 +1161,6 @@ private struct FamilyDraggableVideoPreview<Content: View>: View {
                 .accessibilityAction(named: Text("Move preview up")) { position.y = max(0, position.y - 0.25) }
                 .accessibilityAction(named: Text("Move preview down")) { position.y = min(1, position.y + 0.25) }
         }
-    }
-}
-
-private struct FamilyCallControl: View {
-    let symbol: String
-    let title: String
-    var selected = false
-    var color: Color?
-    var large = false
-    var onVideo = false
-    let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var appearance = FamilyAppearance.shared
-    private var colors: FamilyColors { appearance.palette(dark: colorScheme == .dark) }
-    private var foreground: Color {
-        if color == colors.error { return colors.onError }
-        if color != nil { return colors.onButton }
-        return onVideo ? .white : colors.ink
-    }
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: large ? 30 : 23, weight: .medium))
-                    .frame(width: large ? 72 : 52, height: large ? 72 : 52)
-                    .background(color ?? (selected ? colors.header : onVideo ? .white.opacity(0.12) : colors.field), in: Circle())
-                    .foregroundStyle(foreground)
-                Text(title).font(.system(size: 11)).multilineTextAlignment(.center)
-                    .foregroundStyle((onVideo ? Color.white : colors.ink).opacity(0.85))
-            }.frame(maxWidth: .infinity)
-        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

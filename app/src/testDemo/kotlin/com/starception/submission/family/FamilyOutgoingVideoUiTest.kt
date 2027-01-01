@@ -6,14 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -34,7 +35,6 @@ import com.starception.submission.core.designsystem.theme.NiaTheme
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import dagger.hilt.android.testing.HiltTestApplication
 import org.junit.Assert.assertEquals
@@ -56,31 +56,29 @@ import org.robolectric.annotation.LooperMode
 class FamilyOutgoingVideoUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val images = TemporaryFolder()
-    private fun state() = FamilyUiState(me = "omar@xmpp.starception.com", camera = true,
+    private fun state() = FamilyUiState(me = "omar@xmpp.starception.com", camera = true, speaker = true,
         call = FamilyCall("outgoing-video", "omar@xmpp.starception.com", "amina.khan@xmpp.starception.com",
             "video", "ringing", 1, Long.MAX_VALUE, true))
 
-    @Test fun outgoingCameraBackdropCannotLeakBetweenTheHeroAndControlShelf() {
-        val cameraFrame = Bitmap.createBitmap(4, 9, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(android.graphics.Color.MAGENTA)
-        }.asImageBitmap()
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    @Test fun liveCameraPixelsStayInsideThePreviewCard() {
         compose.setContent { NiaTheme {
-            FamilyVideoCallLayout(
-                state = state(), status = "Calling…", actions = FamilyCallActions(),
-                remoteReady = false, localReady = true,
-                remoteVideo = {}, localVideo = { Box(Modifier.fillMaxSize().background(Color.Blue)) },
-                glassFrame = cameraFrame,
-            )
+            FamilyCallContent(state(), localReady = true,
+                localVideo = { Box(Modifier.fillMaxSize().background(Color.Blue)) })
         } }
+        val card = compose.onNodeWithTag("familyVideoMainCard").fetchSemanticsNode().boundsInRoot
         val image = images.newFile("outgoing-camera-containment.png")
         compose.onRoot().captureRoboImage(image.absolutePath,
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
-        val bitmap = requireNotNull(BitmapFactory.decodeFile(image.absolutePath))
+        val bytes = image.readBytes()
+        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        assertFalse("The full-size camera sample must never appear behind the outgoing layout",
-            pixels.any { it == android.graphics.Color.MAGENTA })
-        assertTrue("The thumbnail must still render the local camera", pixels.any { it == android.graphics.Color.BLUE })
+        val blue = pixels.indices.filter { pixels[it] == android.graphics.Color.BLUE }
+        assertTrue("The live camera must be visible", blue.isNotEmpty())
+        assertTrue("Camera pixels must stay inside the card", blue.all {
+            card.contains(androidx.compose.ui.geometry.Offset((it % bitmap.width).toFloat(), (it / bitmap.width).toFloat()))
+        })
     }
 
     @Test fun faceBlurDefaultsOnAndCanBeToggledBeforeAndDuringTheCall() {
@@ -90,15 +88,17 @@ class FamilyOutgoingVideoUiTest {
                 actions = FamilyCallActions(faceBlur = { ui.value = ui.value.copy(faceBlur = !ui.value.faceBlur) }))
         } }
         compose.onNodeWithTag("familyFaceBlur").assertIsSelected().assertIsOn().performClick()
-        compose.onNodeWithText("Face blur off").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Face blur off").assertIsDisplayed()
         compose.onNodeWithTag("familyFaceBlur").assertIsOff()
-        compose.onNodeWithText("Your face is visible in sent video").assertIsDisplayed()
+        compose.onNodeWithTag("familyFaceBlur").assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Your face is visible in sent video"))
         compose.runOnIdle { ui.value = ui.value.copy(call = ui.value.call?.copy(stage = "active")) }
-        compose.onNodeWithText("Face blur off").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Face blur off").assertIsDisplayed().performClick()
         compose.onNodeWithTag("familyFaceBlur").assertIsSelected()
-        compose.onNodeWithText("Face blur on").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Face blur on").assertIsDisplayed()
         compose.onNodeWithTag("familyFaceBlur").assertIsOn()
-        compose.onNodeWithText("Protects your preview and sent video").assertIsDisplayed()
+        compose.onNodeWithTag("familyFaceBlur").assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Protects your preview and sent video"))
     }
 
     @Test fun outgoingPreviewUsesTheRoundedCardAndShelfBeforeTheCallIsAnswered() {
@@ -119,18 +119,20 @@ class FamilyOutgoingVideoUiTest {
         compose.onAllNodesWithTag("localVideoFixture").assertCountEquals(1)
         assertTrue("Preview must not be full bleed", card.left > root.left && card.right < root.right)
         assertTrue(preview.left >= card.left && preview.right <= card.right && preview.bottom <= card.bottom)
-        assertTrue("Self preview should not dominate the waiting screen", preview.width < card.width * .4f)
-        compose.onNodeWithText("FAMILY · VIDEO CALL").assertIsDisplayed()
-        compose.onNodeWithText("Waiting for an answer").assertIsDisplayed()
-        listOf("Camera", "Mute", "Flip", "Cancel").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertEquals("Preview fills the card", card, preview)
+        assertEquals(9f / 16f, card.width / card.height, .01f)
+        compose.onNodeWithText("Amina Khan").assertIsDisplayed()
+        listOf("Camera", "Mute", "Flip", "Cancel", "Minimize call", "Speaker").forEach {
+            compose.onNodeWithContentDescription(it).assertIsDisplayed()
+        }
         compose.onNodeWithTag("familyVideoShelf").assertIsDisplayed()
         val shelf = compose.onNodeWithTag("familyVideoShelf").fetchSemanticsNode().boundsInRoot
-        assertTrue("Portrait controls must remain inside the video frame", shelf.bottom <= card.bottom)
+        assertTrue("The bottom tray must sit below the camera", shelf.top >= card.bottom)
         val cancel = compose.onNodeWithContentDescription("Cancel").fetchSemanticsNode().boundsInRoot
         assertTrue("Cancel must not protrude above the toolbar", cancel.top >= shelf.top)
         val camera = compose.onNodeWithContentDescription("Camera").fetchSemanticsNode().boundsInRoot
         assertEquals("Toolbar controls must share the hang-up button's centre line", camera.center.y, cancel.center.y, 1f)
-        compose.onNodeWithText("Your camera preview").assertIsDisplayed()
+        compose.onNodeWithText("Omar").assertIsDisplayed()
         compose.onNodeWithText("Calling…").assertIsDisplayed()
         compose.onNodeWithContentDescription("Camera").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Mute").assertIsDisplayed().performClick()
@@ -158,6 +160,41 @@ class FamilyOutgoingVideoUiTest {
         compose.onNodeWithText("Camera must not render").assertDoesNotExist()
         compose.onNodeWithContentDescription("Flip").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Cancel").assertIsDisplayed()
+    }
+
+    @Test fun answeringDocksTheSameCameraSurfaceWithoutRestartingIt() {
+        val ui = mutableStateOf(state())
+        var starts = 0
+        var stops = 0
+        compose.setContent { NiaTheme {
+            FamilyCallContent(ui.value, localReady = true, remoteReady = true, localVideo = {
+                DisposableEffect(Unit) {
+                    starts++
+                    onDispose { stops++ }
+                }
+                Box(Modifier.fillMaxSize().testTag("liveLocalCamera"))
+            })
+        } }
+        fun cameraBounds() = compose.onNodeWithTag("liveLocalCamera").fetchSemanticsNode().boundsInRoot
+        val before = cameraBounds()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { ui.value = ui.value.copy(call = ui.value.call?.copy(stage = "active")) }
+        // Let Android measure each frame so the nested preview sees the new card constraints.
+        repeat(13) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        val during = cameraBounds()
+        compose.mainClock.autoAdvance = true
+        val after = cameraBounds()
+        val path = "Camera bounds: $before -> $during -> $after"
+        assertTrue(path, before.width > during.width && during.width > after.width)
+        assertTrue(path, before.center.x < during.center.x && during.center.x < after.center.x)
+        assertTrue(path, before.center.y > during.center.y && during.center.y > after.center.y)
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(0, stops)
+        }
     }
 
     @Test fun answeringSwitchesFromLocalPreviewToRemoteVideoWithoutChangingTheFrame() {

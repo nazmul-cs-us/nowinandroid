@@ -470,7 +470,10 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
     func camera() { cameraEnabled.toggle(); media.camera(cameraEnabled) }
     func toggleFaceBlur() { faceBlurEnabled.toggle(); media.faceBlur(faceBlurEnabled) }
     func switchCamera() { media.switchCamera() }
-    func speaker() { speakerEnabled.toggle(); media.speaker(speakerEnabled) }
+    func speaker() {
+        speakerEnabled.toggle()
+        if call?.stage == "active" { media.speaker(speakerEnabled) }
+    }
     func backgrounded() {
         // iOS suspends camera capture in the background; voice stays owned by CallKit.
         if call?.stage == "ringing" { media.close() }
@@ -639,11 +642,11 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
         if next.stage == "ringing" && next.expires <= now { finish(next.id, reason: "terminal-expired-or-other-device"); return }
         if call?.id != next.id {
             callMessage = nil
+            speakerEnabled = next.kind == "video"
             faceBlurEnabled = true; media.faceBlur(true)
         }
         call = next
         FamilySystemCalls.shared.update(next, me: me)
-        if next.stage == "active" && mediaCall != next.id { speakerEnabled = next.kind == "video" }
         if next.stage == "active" && next.kind == "video" && UIApplication.shared.applicationState != .active { cameraEnabled = false }
         if next.stage == "ringing" {
             ringingTask?.cancel()
@@ -659,7 +662,8 @@ private enum FamilyError: Error { case disconnected, rejected(String), invalidRe
                 let response = try await request("turn", ["callId": next.id])
                 guard call?.id == next.id, let servers = response["iceServers"] as? [[String: Any]] else { return }
                 try await media.start(servers, video: next.kind == "video", caller: next.caller == me,
-                                      systemAudio: FamilySystemCalls.shared.usesSystemAudio(next.id))
+                                      systemAudio: FamilySystemCalls.shared.usesSystemAudio(next.id),
+                                      muted: muted, cameraEnabled: cameraEnabled, useSpeaker: speakerEnabled)
                 let queued = queuedSignals.filter { $0.0 == next.id }; queuedSignals.removeAll()
                 for (_, payload) in queued { await media.receive(payload) }
             } catch { if call?.id == next.id { await failCall("Could not start media. Check permissions and relay configuration.") } }

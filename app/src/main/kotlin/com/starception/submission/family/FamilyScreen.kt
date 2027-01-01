@@ -9,6 +9,9 @@ import com.starception.submission.core.designsystem.theme.mainPageBackgroundBrus
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -50,14 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +79,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import javax.inject.Inject
 
 @Serializable data object FamilyRoute
@@ -677,6 +677,7 @@ internal fun ContactAvatar(
 internal data class FamilyCallActions(
     val answer: () -> Unit = {}, val hangup: () -> Unit = {}, val mute: () -> Unit = {},
     val speaker: () -> Unit = {}, val camera: () -> Unit = {}, val flip: () -> Unit = {}, val faceBlur: () -> Unit = {},
+    val minimize: () -> Unit = {},
 )
 
 /** Handles an already-resumed screen as well as every subsequent resume/stop. */
@@ -694,16 +695,21 @@ internal fun FamilyCameraPreviewEffect(callId: String, lifecycle: androidx.lifec
 }
 
 @Composable
-fun FamilyCallOverlay(client: FamilyClient) {
+fun FamilyCallOverlay(client: FamilyClient, onMinimize: (() -> Unit)? = null) {
     val state by client.state.collectAsStateWithLifecycle()
     val call = state.call ?: return
     val permission = permissionRequest()
     val remote by client.media.remoteVideo.collectAsStateWithLifecycle()
     val local by client.media.localVideo.collectAsStateWithLifecycle()
-    var localGlassFrame by remember(call.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    var remoteGlassFrame by remember(call.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(local, state.camera) { if (local == null || !state.camera) localGlassFrame = null }
-    LaunchedEffect(remote) { if (remote == null) remoteGlassFrame = null }
+    var minimized by remember(call.id) { mutableStateOf(false) }
+    if (minimized) {
+        androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+            Box(Modifier.statusBarsPadding().padding(top = 6.dp)) {
+                FamilyReturnToCall(callDisplayName(call.peer(state.me))) { minimized = false }
+            }
+        }
+        return
+    }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     FamilyCameraPreviewEffect(call.id, lifecycle,
         onStart = { client.previewCamera(call.id) }, onStop = { client.stopPreview(call.id) })
@@ -712,55 +718,54 @@ fun FamilyCallOverlay(client: FamilyClient) {
         val start = state.connectedAtElapsed ?: return@LaunchedEffect
         while (true) { elapsed = (SystemClock.elapsedRealtime() - start) / 1000; delay(1000) }
     }
-    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false,
-        dismissOnBackPress = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+    var minimizing by remember(call.id) { mutableStateOf(false) }
+    val minimize = { minimizing = true }
+    val collapse = remember(call.id) { Animatable(0f) }
+    LaunchedEffect(call.id, minimizing) {
+        if (minimizing) {
+            collapse.animateTo(1f, tween(210))
+            if (onMinimize != null) onMinimize() else minimized = true
+        }
+    }
+    Dialog(onDismissRequest = minimize, properties = DialogProperties(usePlatformDefaultWidth = false,
+        dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
         val view = androidx.compose.ui.platform.LocalView.current
-        val video = call.kind == "video" && (call.stage == "active" || (call.caller == state.me && local != null && state.camera))
-        val framedVideo = call.kind == "video"
-        val lightStatusBar = if (framedVideo) MaterialTheme.colorScheme.background.luminance() > .5f else !video && MaterialTheme.colorScheme.primaryContainer.luminance() > .5f
-        val lightNavigationBar = (framedVideo || !video) && MaterialTheme.colorScheme.surface.luminance() > .5f
-        val voice = call.kind == "voice"
-        DisposableEffect(view, lightStatusBar, lightNavigationBar, voice) {
+        DisposableEffect(view) {
             (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
-                if (voice && android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
                 androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = if (voice) lightNavigationBar else lightStatusBar
-                    isAppearanceLightNavigationBars = lightNavigationBar
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
                 }
             }
             onDispose { }
         }
-        FamilyCallContent(state, elapsed, FamilyCallActions(
-            answer = { permission(call.kind == "video") { client.acceptCall() } }, hangup = { client.hangup() },
-            mute = { client.mute() }, speaker = { client.speaker() }, camera = { client.toggleCamera(); client.previewCamera() }, flip = { client.switchCamera() }, faceBlur = { client.toggleFaceBlur() }),
-            remoteReady = remote != null, localReady = local != null,
-            remoteVideo = { VideoSurface(client.media, false, Modifier.fillMaxSize(), onGlassFrame = { remoteGlassFrame = it }) },
-            localVideo = { VideoSurface(client.media, true, Modifier.fillMaxSize(), onGlassFrame = { localGlassFrame = it }) },
-            localThumbnail = { VideoSurface(client.media, true, Modifier.fillMaxSize()) },
-            glassFrame = if (call.stage == "ringing" && state.camera) localGlassFrame else remoteGlassFrame)
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val fraction = collapse.value
+            scaleX = 1f - .32f * fraction
+            scaleY = scaleX
+            translationY = -size.height * .3f * fraction
+            alpha = 1f - fraction
+        }) {
+            FamilyCallContent(state, elapsed, FamilyCallActions(
+                answer = { permission(call.kind == "video") { client.acceptCall() } },
+                hangup = { client.hangup() }, mute = { client.mute() }, speaker = { client.speaker() },
+                camera = { client.toggleCamera(); client.previewCamera() },
+                flip = { client.switchCamera() }, faceBlur = { client.toggleFaceBlur() },
+                minimize = minimize),
+                remoteReady = remote != null, localReady = local != null,
+                remoteVideo = { VideoSurface(client.media, false, Modifier.fillMaxSize()) },
+                localVideo = { VideoSurface(client.media, true, Modifier.fillMaxSize()) })
+        }
     }
 }
 
 @Composable
 internal fun FamilyCallContent(state: FamilyUiState, elapsed: Long = 0, actions: FamilyCallActions = FamilyCallActions(),
     remoteReady: Boolean = false, localReady: Boolean = false, remoteVideo: @Composable () -> Unit = {}, localVideo: @Composable () -> Unit = {},
-    localThumbnail: @Composable () -> Unit = localVideo, glassFrame: androidx.compose.ui.graphics.ImageBitmap? = null) {
-    FamilyDesign { FamilyCallBody(state, elapsed, actions, remoteReady, localReady, remoteVideo, localVideo, localThumbnail, glassFrame) }
-}
-
-@Composable
-private fun FamilyCallBody(state: FamilyUiState, elapsed: Long = 0, actions: FamilyCallActions = FamilyCallActions(),
-    remoteReady: Boolean = false, localReady: Boolean = false, remoteVideo: @Composable () -> Unit = {}, localVideo: @Composable () -> Unit = {},
-    localThumbnail: @Composable () -> Unit = localVideo, glassFrame: androidx.compose.ui.graphics.ImageBitmap? = null) {
-    val colors = MaterialTheme.colorScheme
+    localThumbnail: @Composable () -> Unit = localVideo) {
     val call = state.call ?: return
     val incoming = call.callee == state.me && call.stage == "ringing"
-    val video = call.kind == "video" && call.stage == "active"
-    val preview = call.kind == "video" && call.stage == "ringing" && !incoming && localReady && state.camera
-    val immersive = video || preview
-    val name = callDisplayName(call.peer(state.me))
-    val ink = if (immersive) Color.White else colors.onSurface
-    val muted = if (immersive) Color.White.copy(alpha = 0.75f) else colors.onSurfaceVariant
     val status = when {
         incoming -> "Incoming ${call.kind} call"
         call.stage == "ringing" -> "Calling…"
@@ -768,82 +773,9 @@ private fun FamilyCallBody(state: FamilyUiState, elapsed: Long = 0, actions: Fam
         state.connectedAtElapsed != null -> "Reconnecting…"
         else -> "Connecting…"
     }
-    if (call.kind == "voice") {
-        FamilyVoiceCallLayout(state, status, actions)
-        return
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.surface)) {
-        val compact = maxHeight < 500.dp
-        if (call.kind == "video") {
-            FamilyVideoCallLayout(state, status, actions, remoteReady, localReady, remoteVideo, localVideo, localThumbnail, glassFrame)
-            return@BoxWithConstraints
-        }
-        if (preview) Box(Modifier.fillMaxSize()) { localVideo() }
-        if (video) Box(Modifier.fillMaxSize().padding(8.dp).clip(RoundedCornerShape(28.dp)).background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            remoteVideo()
-            if (!remoteReady) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ContactAvatar(call.peer(state.me), 72)
-                Text("Waiting for video…", color = colors.onSurfaceVariant, fontSize = 12.sp)
-            }
-        }
-        Box(Modifier.fillMaxSize().background(if (immersive) Brush.verticalGradient(
-            listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.78f)))
-            else mainPageBackgroundBrush()))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.FavoriteBorder, null, Modifier.size(16.dp), tint = muted)
-                Text(if (video) name else "Family", Modifier.padding(start = 8.dp).weight(1f), color = ink, fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (video) Text(status, Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-            }
-            if (call.stage == "active") Text(FamilyConnectionRoute().label(state.connectionRoute),
-                Modifier.padding(top = 4.dp).background(if (immersive) Color.Black.copy(alpha = .25f) else colors.surfaceContainerHigh,
-                    RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = if (preview) Arrangement.Top else Arrangement.Center) {
-                if (video) Box(Modifier.fillMaxSize().padding(bottom = 18.dp), contentAlignment = Alignment.BottomEnd) {
-                    Box(Modifier.width(104.dp).height(148.dp).clip(RoundedCornerShape(22.dp)).background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                        if (state.camera && localReady) localVideo()
-                        else Icon(Icons.Default.VideocamOff, "Your camera is off", tint = colors.onSurfaceVariant)
-                        Text("You", Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color.Black.copy(alpha = .4f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 4.dp), color = Color.White, fontSize = 10.sp)
-                    }
-                }
-                if (!video) {
-                    if (preview) Spacer(Modifier.height(28.dp))
-                    ContactAvatar(call.peer(state.me), if (preview) 64 else if (compact) 48 else 128)
-                    Spacer(Modifier.height(if (compact) 8.dp else 24.dp))
-                    Text(name, color = ink, fontSize = if (preview) 20.sp else if (compact) 20.sp else 30.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(status, color = muted, fontSize = 14.sp,
-                        fontFamily = if (state.mediaConnected) FontFamily.Monospace else FontFamily.Default, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-            state.callError?.let { Text(it, color = colors.error, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp)) }
-            if (call.kind == "video" && call.stage == "ringing" && !incoming) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    CallControl(Icons.Default.Cameraswitch, "Flip", enabled = state.camera, onVideo = preview, action = actions.flip)
-                }
-            }
-            if (call.stage == "active") {
-                Row(Modifier.fillMaxWidth().background((if (immersive) Color.White else colors.primary).copy(alpha = if (video) 0.13f else 0.055f), RoundedCornerShape(28.dp)).padding(vertical = 16.dp, horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly) {
-                    CallControl(if (state.muted) Icons.Default.MicOff else Icons.Default.Mic, if (state.muted) "Unmute" else "Mute", state.muted, onVideo = video, action = actions.mute)
-                    CallControl(if (state.speaker) Icons.Default.VolumeUp else Icons.Default.Hearing, "Speaker", state.speaker, onVideo = video, action = actions.speaker)
-                    if (call.kind == "video") {
-                        CallControl(if (state.camera) Icons.Default.Videocam else Icons.Default.VideocamOff, "Camera", !state.camera, onVideo = video, action = actions.camera)
-                        CallControl(Icons.Default.Cameraswitch, "Flip", enabled = state.camera, onVideo = video, action = actions.flip)
-                    }
-                    if (compact || video) CallControl(Icons.Default.CallEnd, "End call", color = colors.error, onVideo = immersive, action = actions.hangup)
-                }
-                if (!compact) Spacer(Modifier.height(24.dp))
-            }
-            if ((!compact && !video) || call.stage != "active") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (incoming) CallControl(if (call.kind == "video") Icons.Default.Videocam else Icons.Default.Call, "Accept", color = colors.primary, large = true, onVideo = video, action = actions.answer)
-                CallControl(Icons.Default.CallEnd, if (incoming) "Decline" else if (call.stage == "ringing") "Cancel" else "End call",
-                    color = colors.error, large = incoming, onVideo = immersive, action = actions.hangup)
-            }
+    FamilyDesign {
+        FamilyCallLayout(state, status, incoming, actions) {
+            FamilyVideoCallLayout(state, actions, remoteReady, localReady, remoteVideo, localVideo, localThumbnail)
         }
     }
 }
@@ -852,31 +784,10 @@ internal fun callDisplayName(jid: String): String = jid.substringBefore('@').rep
     .split(' ').filter { it.isNotBlank() }.joinToString(" ") { it.replaceFirstChar(Char::titlecase) }.ifBlank { "Family member" }
 
 @Composable
-private fun CallControl(icon: ImageVector, label: String, active: Boolean = false, enabled: Boolean = true,
-    color: Color? = null, large: Boolean = false, onVideo: Boolean = false, action: () -> Unit) {
-    val theme = MaterialTheme.colorScheme
-    val ink = if (onVideo) Color.White else theme.onSurface
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledIconButton(onClick = action, enabled = enabled,
-            modifier = Modifier.size(if (large) 72.dp else 52.dp).semantics { selected = active },
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = color ?: if (active) theme.primaryContainer else if (onVideo) Color.White.copy(alpha = 0.12f) else theme.surfaceContainerHigh,
-                contentColor = when { color == theme.error -> theme.onError; color != null -> theme.onPrimary; active -> theme.onPrimaryContainer; else -> ink },
-                disabledContainerColor = ink.copy(alpha = 0.04f), disabledContentColor = ink.copy(alpha = 0.35f))) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(if (large) 30.dp else 23.dp))
-        }
-        Text(label, fontSize = 11.sp, color = ink.copy(alpha = if (enabled) 0.85f else 0.4f))
-    }
-}
-
-@Composable
-private fun VideoSurface(media: AndroidFamilyMedia, local: Boolean, modifier: Modifier,
-    onGlassFrame: ((androidx.compose.ui.graphics.ImageBitmap?) -> Unit)? = null) {
+private fun VideoSurface(media: AndroidFamilyMedia, local: Boolean, modifier: Modifier) {
     val track by (if (local) media.localVideo else media.remoteVideo).collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val mirror = if (local) media.localPreviewMirrored.collectAsStateWithLifecycle().value else false
-    val latestFrameConsumer by rememberUpdatedState(onGlassFrame)
     val videoView = remember(context, media, local) {
         FamilyVideoTextureView(context, media.egl.eglBaseContext, cropToFill = local)
     }
@@ -885,26 +796,6 @@ private fun VideoSurface(media: AndroidFamilyMedia, local: Boolean, modifier: Mo
         renderer.clearImage()
         runCatching { track?.addSink(videoView) }
         onDispose { runCatching { track?.removeSink(videoView) } }
-    }
-    LaunchedEffect(renderer, track, onGlassFrame != null, lifecycle, mirror) {
-        if (track == null || onGlassFrame == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            try {
-                while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    val frame = kotlinx.coroutines.withTimeoutOrNull(2000) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap> { continuation ->
-                            val listener = org.webrtc.EglRenderer.FrameListener { bitmap ->
-                                if (continuation.isActive) continuation.resumeWith(Result.success(bitmap)) else bitmap.recycle()
-                            }
-                            renderer.addFrameListener(listener, .2f)
-                            continuation.invokeOnCancellation { runCatching { renderer.removeFrameListener(listener) } }
-                        }
-                    }
-                    if (frame != null) latestFrameConsumer?.invoke(frame.asImageBitmap())
-                    kotlinx.coroutines.delay(250)
-                }
-            } finally { latestFrameConsumer?.invoke(null) }
-        }
     }
     DisposableEffect(videoView) { onDispose { videoView.release() } }
     Box(modifier, contentAlignment = Alignment.Center) {

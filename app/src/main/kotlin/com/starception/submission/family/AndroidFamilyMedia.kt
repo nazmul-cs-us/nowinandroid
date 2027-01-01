@@ -67,7 +67,8 @@ class AndroidFamilyMedia(
     }
 
     suspend fun start(servers: JSONArray, video: Boolean, caller: Boolean, callId: String,
-        isMuted: () -> Boolean = { false }, isCameraEnabled: () -> Boolean = { true }) {
+        isMuted: () -> Boolean = { false }, isCameraEnabled: () -> Boolean = { true },
+        useSpeaker: () -> Boolean = { video }) {
         starting("audio-focus")
         close(preservePreview = video && caller && peer == null && localVideo.value != null)
         val token = epoch
@@ -78,7 +79,7 @@ class AndroidFamilyMedia(
         ownsAudio = true
         starting("audio-routing")
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        speaker(video)
+        speaker(useSpeaker())
         starting("ice-configuration")
         val iceServers = (0 until servers.length()).map { i ->
             val item = servers.getJSONObject(i); val urls = item.getJSONArray("urls")

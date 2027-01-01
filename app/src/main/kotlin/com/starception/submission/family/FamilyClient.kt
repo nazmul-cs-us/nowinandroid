@@ -569,7 +569,11 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
         mutable.value = mutable.value.copy(faceBlur = enabled)
     }
     fun switchCamera() { media.switchCamera() }
-    fun speaker() { val enabled = !mutable.value.speaker; media.speaker(enabled); mutable.value = mutable.value.copy(speaker = enabled) }
+    fun speaker() {
+        val enabled = !mutable.value.speaker
+        if (mutable.value.call?.stage == "active") media.speaker(enabled)
+        mutable.value = mutable.value.copy(speaker = enabled)
+    }
 
     private fun perform(callAction: Boolean = false, action: suspend () -> Unit) = scope.launch {
         val token = generation
@@ -682,7 +686,7 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
         if (callReducer.stage == "ended" || (call.stage == "active" && !call.selected)) { finish(call.id, "terminal-expired-or-other-device"); return }
         if (call.stage == "ringing" && call.expires <= System.currentTimeMillis()) { finish(call.id, "terminal-expired-or-other-device"); return }
         if (current == null) mediaInstance?.faceBlur(true)
-        mutable.value = mutable.value.copy(faceBlur = if (current == null) true else mutable.value.faceBlur, call = call, speaker = if (call.stage == "active") call.kind == "video" else mutable.value.speaker)
+        mutable.value = mutable.value.copy(faceBlur = if (current == null) true else mutable.value.faceBlur, call = call, speaker = if (current == null) call.kind == "video" else mutable.value.speaker)
         // Acceptance, rather than ICE connectivity, ends Telecom's ringing/dialling
         // state. Waiting for media here can leave audio focus locked by the system.
         if (call.stage == "active") FamilyTelecom.accepted(call.id)
@@ -705,7 +709,8 @@ class FamilyClient @Inject constructor(@ApplicationContext private val context: 
                 startupStep = "native-media"
                 FamilyTelecom.update(context, mutable.value)
                 activeMedia.start(servers, call.kind == "video", call.caller == mutable.value.me, call.id,
-                    isMuted = { mutable.value.muted }, isCameraEnabled = { mutable.value.camera })
+                    isMuted = { mutable.value.muted }, isCameraEnabled = { mutable.value.camera },
+                    useSpeaker = { mutable.value.speaker })
                 startupStep = "queued-signals"
                 val pending = queuedSignals.filter { it.first == call.id }; queuedSignals.clear()
                 pending.forEach { media.receive(it.second) }
