@@ -57,6 +57,7 @@ private final class ComposeTabHostController: UIViewController {
 struct ComposePrayerTimesTabView: UIViewControllerRepresentable {
     let tabIndex: Int
     let usesDesktopNavigation: Bool
+    let overlaysBottomNavigation: Bool
     let onSelectTab: (Int) -> Void
 
     // Keep one Compose navigation stack per tab when Split View or Stage
@@ -76,7 +77,7 @@ struct ComposePrayerTimesTabView: UIViewControllerRepresentable {
                 salah3DService: SalahScene3DHost(),
                 startBottomIndex: Int32(tabIndex),
                 familyAccount: { FamilyStore.shared.signedIn ? FamilyStore.shared.me : nil },
-                nativeBottomNavigationOverlay: UIDevice.current.userInterfaceIdiom == .phone,
+                nativeBottomNavigationOverlay: overlaysBottomNavigation,
                 tabLayout: context.coordinator,
                 onSelectBottom: { index in
                     onSelectTab(Int(index.int32Value))
@@ -367,7 +368,7 @@ final class NowNudgeBotModel: ObservableObject {
 
 private let nowNudgeVoiceButtonSize: CGFloat = 60
 
-/// The Voice button shares a row with phone navigation. Its cards open above it.
+/// The Voice button can stand alone or share the legacy dock. Its cards open above it.
 private struct NowNudgeBotLayer<Leading: View>: View {
     @ObservedObject var model: NowNudgeBotModel
     let showsVoice: Bool
@@ -924,7 +925,12 @@ private struct NativePrayerTabShell: View {
     }
 
     private var activeOwner: Int { selectedTab == 5 ? (morePath.last ?? 5) : selectedTab }
-    private var usesPhoneDock: Bool { UIDevice.current.userInterfaceIdiom == .phone && !isDesktop }
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone && !isDesktop }
+    private var usesNativePhoneTabs: Bool {
+        if #available(iOS 26.0, *) { return isPhone && !preferClassicTabs }
+        return false
+    }
+    private var usesPhoneDock: Bool { isPhone && !usesNativePhoneTabs }
     private var showsNavigation: Bool { !insightImmersive && destinationChrome[activeOwner] != true }
     private var showsVoice: Bool { showsNavigation && selectedTab != 7 }
     private var usesRail: Bool { windowSize.width >= 600 }
@@ -979,7 +985,7 @@ private struct NativePrayerTabShell: View {
                 NowNudgeBotLayer(model: bot, showsVoice: showsVoice) { phoneNavigation }
                     .padding(.horizontal, dockSidePadding)
                     .padding(.bottom, dockBottomPadding)
-            } else if showsVoice {
+            } else if showsVoice && !usesNativePhoneTabs {
                 NowNudgeBotLayer(model: bot, showsVoice: true, showsVoiceButton: !showsRail) { EmptyView() }
                     .padding(.leading, showsRail ? railWidth : dockSidePadding)
                     .padding(.trailing, dockSidePadding)
@@ -1166,7 +1172,9 @@ private struct NativePrayerTabShell: View {
             Tab(value: 7) { familyTab } label: { familyTabLabel }
                 .badge(familyStore.unreadCount)
             Tab("More", systemImage: "ellipsis", value: 5) { moreTab }
-        }.tabBarMinimizeBehavior(.automatic).scrollEdgeEffectHidden(true, for: .all)
+        }
+        .tabBarMinimizeBehavior(.automatic)
+        .scrollEdgeEffectHidden(!usesNativePhoneTabs, for: .all)
     }
 
     private var classicTabs: some View {
@@ -1179,8 +1187,14 @@ private struct NativePrayerTabShell: View {
     }
 
     private var familyTab: some View {
-        NavigationStack { FamilyView(onBackToApp: { selectedTab = 0 }, usesNativeTabBar: !usesPhoneDock && !usesRail) }
-            .modifier(TabArrivalMorph(active: selectedTab == 7))
+        NavigationStack {
+            // Signed-in Family has its own contacts, chats and invite controls on iPhone.
+            FamilyView(
+                onBackToApp: { selectedTab = 0 },
+                usesNativeTabBar: !hidesNativeTabBar && !(isPhone && familyStore.signedIn)
+            )
+        }
+        .modifier(TabArrivalMorph(active: selectedTab == 7))
     }
 
     private var moreTab: some View {
@@ -1189,19 +1203,39 @@ private struct NativePrayerTabShell: View {
             onSelectTab: selectContentTab,
             usesRail: usesRail,
             hideNativeTabBar: hidesNativeTabBar,
+            overlaysBottomNavigation: usesPhoneDock,
             fullScreenDestinations: destinationChrome
         )
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
             .modifier(TabArrivalMorph(active: selectedTab == 5))
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { phoneVoice(for: 5) }
+    }
+
+    // Place Voice inside the active tab so SwiftUI tracks the actual bar and
+    // keyboard height. Expanding a suggestion must not resize the whole page.
+    @ViewBuilder private func phoneVoice(for tab: Int) -> some View {
+        if usesNativePhoneTabs && showsVoice && selectedTab == tab {
+            NowNudgeBotLayer(model: bot, showsVoice: true) { EmptyView() }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: nowNudgeVoiceButtonSize, alignment: .bottom)
+                .padding(.horizontal, dockSidePadding)
+                .padding(.vertical, dockBottomPadding)
+        }
     }
 
     @ViewBuilder private func tabContent(_ index: Int) -> some View {
-        let content = ComposePrayerTimesTabView(tabIndex: index, usesDesktopNavigation: usesRail, onSelectTab: selectContentTab)
+        let content = ComposePrayerTimesTabView(
+            tabIndex: index,
+            usesDesktopNavigation: usesRail,
+            overlaysBottomNavigation: usesPhoneDock,
+            onSelectTab: selectContentTab
+        )
             .modifier(TabArrivalMorph(active: selectedTab == index))
             .ignoresSafeArea(.container, edges: contentIgnoredEdges)
-            .toolbarBackground(.hidden, for: .tabBar)
+            .toolbarBackground(usesNativePhoneTabs ? .automatic : .hidden, for: .tabBar)
             .toolbar(hidesNativeTabBar ? .hidden : .visible, for: .tabBar)
-        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .all) }
+            .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) { phoneVoice(for: index) }
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(!usesNativePhoneTabs, for: .all) }
         else { content }
     }
 
@@ -1388,6 +1422,7 @@ private struct MorePrayerTabsView: View {
     let onSelectTab: (Int) -> Void
     let usesRail: Bool
     let hideNativeTabBar: Bool
+    let overlaysBottomNavigation: Bool
     let fullScreenDestinations: [Int: Bool]
 
     private func destination(_ title: String, symbol: String, index: Int) -> some View {
@@ -1446,6 +1481,7 @@ private struct MorePrayerTabsView: View {
                 let tab = ComposePrayerTimesTabView(
                     tabIndex: index,
                     usesDesktopNavigation: usesRail,
+                    overlaysBottomNavigation: overlaysBottomNavigation,
                     onSelectTab: onSelectTab
                 )
                     // Switching directly between Course and Interests changes

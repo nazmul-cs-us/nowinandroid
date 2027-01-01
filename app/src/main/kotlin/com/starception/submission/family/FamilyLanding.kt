@@ -285,14 +285,21 @@ private fun AccountField(
 private fun FamilyWelcome(creating: Boolean, modifier: Modifier, illustrationHeight: Dp) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.testTag("familyWelcome"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(illustrationHeight).testTag("familyArtwork"), contentAlignment = Alignment.Center) {
-            // Scale the original 184 dp Android composition as a unit.
-            val unit = illustrationHeight / 184f
-            Image(painterResource(DesignSystemR.drawable.topic_family_marriage), null, Modifier.size(unit * 176f))
-            WelcomeBadge(Icons.Outlined.Call, "familyLandingVoiceIcon", colors.secondaryContainer, colors.onSecondaryContainer,
-                Modifier.offset(x = unit * -90f, y = unit * -12f), unit)
-            WelcomeBadge(Icons.Outlined.Videocam, "familyLandingVideoIcon", colors.tertiaryContainer, colors.onTertiaryContainer,
-                Modifier.offset(x = unit * 82f, y = unit * -56f), unit)
+        BoxWithConstraints(Modifier.fillMaxWidth().testTag("familyArtwork"), contentAlignment = Alignment.Center) {
+            // Reserve separate slots for the badges, house and gaps, plus a small rounding margin.
+            val unit = minOf(illustrationHeight / 184f, maxWidth / 320f)
+            Row(
+                modifier = Modifier.height(illustrationHeight),
+                horizontalArrangement = Arrangement.spacedBy(unit * 14f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WelcomeBadge(Icons.Outlined.Call, "familyLandingVoiceIcon", colors.secondaryContainer, colors.onSecondaryContainer,
+                    Modifier.offset(y = unit * -12f), unit)
+                Image(painterResource(DesignSystemR.drawable.topic_family_marriage), null,
+                    Modifier.size(unit * 176f).testTag("familyLandingHouse"))
+                WelcomeBadge(Icons.Outlined.Videocam, "familyLandingVideoIcon", colors.tertiaryContainer, colors.onTertiaryContainer,
+                    Modifier.offset(y = unit * -36f), unit)
+            }
         }
         Spacer(Modifier.height(12.dp))
         AccountCaption(creating) { signup ->

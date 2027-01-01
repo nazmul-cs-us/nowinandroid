@@ -122,6 +122,17 @@ class FamilyChatUiTest {
         compose.runOnIdle { assertEquals(1, exits) }
     }
 
+    private fun assertFamilyBadgesClearHouse() {
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val artwork = bounds("familyArtwork")
+        val house = bounds("familyLandingHouse")
+        val (left, right) = listOf(bounds("familyLandingVoiceIcon"), bounds("familyLandingVideoIcon"))
+            .sortedBy { it.left }
+        assertTrue("Both badges should fit in the artwork", left.left >= artwork.left && right.right <= artwork.right)
+        assertTrue("A visible gap should separate each badge from the house",
+            left.right < house.left && house.right < right.left)
+    }
+
     @Test fun signedOutLandingShowsVoiceAndVideoAsIllustrationsNotAvailableCallActions() {
         compose.setContent { NiaTheme { FamilyScreenContent(FamilyUiState()) } }
         compose.onNodeWithTag("familyLandingVoiceIcon").assertIsDisplayed().assertHasNoClickAction()
@@ -132,6 +143,7 @@ class FamilyChatUiTest {
     @Test fun signedOutModeSwitchCanReverseWhileTheFormExpands() {
         compose.setContent { NiaTheme { FamilyScreenContent(FamilyUiState()) } }
         fun height(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
+        assertFamilyBadgesClearHouse()
         val artwork = height("familyArtwork")
         val form = height("familyAccountForm")
         compose.mainClock.autoAdvance = false
@@ -140,6 +152,7 @@ class FamilyChatUiTest {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
         }
+        assertFamilyBadgesClearHouse()
         val midwayArtwork = height("familyArtwork")
         val midwayForm = height("familyAccountForm")
         assertTrue(midwayArtwork < artwork)
@@ -154,6 +167,7 @@ class FamilyChatUiTest {
         assertEquals(form, height("familyAccountForm"), 1f)
 
         compose.onNodeWithText("New to Family? Create an account").performClick()
+        assertFamilyBadgesClearHouse()
         assertTrue(height("familyArtwork") < midwayArtwork)
         assertTrue(height("familyAccountForm") > midwayForm)
     }
@@ -179,6 +193,7 @@ class FamilyChatUiTest {
         val intro = compose.onNodeWithTag("familyWelcome").fetchSemanticsNode().boundsInRoot
         val form = compose.onNodeWithTag("familyAccountForm").fetchSemanticsNode().boundsInRoot
         assertTrue(intro.right < form.left)
+        assertFamilyBadgesClearHouse()
         compose.onNodeWithText("Sign in").assertIsDisplayed()
         compose.onNodeWithText("New to Family? Create an account").assertIsDisplayed()
         compose.onRoot().captureFamilyPreview("family-landing-wide")
@@ -215,6 +230,7 @@ class FamilyChatUiTest {
             }
         } }
         compose.onNodeWithContentDescription("Back to app").assertIsDisplayed()
+        assertFamilyBadgesClearHouse()
         compose.onNodeWithText("New to Family? Create an account").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Confirm password").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to app").assertIsDisplayed()

@@ -593,16 +593,19 @@ struct FamilyView: View {
     }
 
     private func welcome(height: CGFloat) -> some View {
-        let unit = height / 184
-        return VStack(spacing: 6) {
-            // project.yml bundles the same PNG used by the Android Family page.
-            ZStack {
-                Image("topic_family_marriage").resizable().scaledToFit()
-                    .frame(width: 176 * unit, height: 176 * unit)
-                welcomeBadge("phone", ink: colors.onSecondary, background: colors.secondary, unit: unit)
-                    .offset(x: -90 * unit, y: -12 * unit)
-                welcomeBadge("video", ink: colors.onTertiary, background: colors.tertiary, unit: unit)
-                    .offset(x: 82 * unit, y: -56 * unit)
+        VStack(spacing: 6) {
+            // Keep the same house, badge spacing and proportions as the Android artwork.
+            GeometryReader { bounds in
+                let unit = min(height / 184, bounds.size.width / 320)
+                HStack(spacing: 14 * unit) {
+                    welcomeBadge("phone", ink: colors.onSecondary, background: colors.secondary, unit: unit)
+                        .offset(y: -12 * unit)
+                    Image("topic_family_marriage").resizable().scaledToFit()
+                        .frame(width: 176 * unit, height: 176 * unit)
+                    welcomeBadge("video", ink: colors.onTertiary, background: colors.tertiary, unit: unit)
+                        .offset(y: -36 * unit)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(height: height)
             .accessibilityHidden(true)

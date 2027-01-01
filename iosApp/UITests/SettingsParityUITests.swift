@@ -80,6 +80,31 @@ final class SettingsParityUITests: XCTestCase {
         XCTAssertTrue(setup.exists)
     }
 
+    func testIPhoneUsesSystemTabsAndKeepsVoiceSeparate() throws {
+        guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("Requires an iPhone running iOS 26 or later.")
+        }
+        app.terminate()
+        app.launchArguments = ["--start-home", "-deenly_guide_tips_enabled", "NO"]
+        app.launch()
+
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["phoneNavigationTab-0"].exists)
+        XCTAssertTrue(tabs.buttons["Family"].exists)
+        for title in ["Saved", "More", "Home"] {
+            let tab = tabs.buttons[title]
+            XCTAssertTrue(tab.waitForExistence(timeout: 10))
+            tab.tap()
+            let selected = NSPredicate(format: "selected == YES")
+            expectation(for: selected, evaluatedWith: tab)
+            waitForExpectations(timeout: 5)
+            let voice = app.buttons["nowNudgeVoiceButton"]
+            XCTAssertTrue(voice.waitForExistence(timeout: 5))
+            XCTAssertLessThanOrEqual(voice.frame.maxY, tab.frame.minY)
+        }
+    }
+
     func testMoreHubKeepsCourseAndNudgeBotAvailable() {
         app.terminate()
         app.launchArguments = []
@@ -97,7 +122,7 @@ final class SettingsParityUITests: XCTestCase {
             app.staticTexts["Small lessons. Meaningful progress."].waitForExistence(timeout: 20)
         )
 
-        // The Now Nudge bot is the separate circular Voice control beside the tab bar.
+        // Voice remains an action on pushed More destinations.
         let voice = app.buttons["nowNudgeVoiceButton"]
         XCTAssertTrue(voice.waitForExistence(timeout: 10))
         voice.tap()
@@ -150,10 +175,18 @@ final class SettingsParityUITests: XCTestCase {
         XCTAssertTrue(voice.waitForExistence(timeout: 30))
         XCTAssertFalse(app.tabBars.buttons["Voice"].exists)
         if UIDevice.current.userInterfaceIdiom == .phone {
-            let more = app.buttons["phoneNavigationTab-5"]
-            XCTAssertTrue(more.isHittable)
-            XCTAssertEqual(voice.frame.midY, more.frame.midY, accuracy: 2)
-            XCTAssertLessThan(more.frame.maxX, voice.frame.minX)
+            if #available(iOS 26.0, *) {
+                let tabs = app.tabBars.firstMatch
+                XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+                XCTAssertTrue(tabs.buttons["More"].isHittable)
+                XCTAssertFalse(app.buttons["phoneNavigationTab-5"].exists)
+                XCTAssertLessThanOrEqual(voice.frame.maxY, tabs.buttons["More"].frame.minY)
+            } else {
+                let more = app.buttons["phoneNavigationTab-5"]
+                XCTAssertTrue(more.isHittable)
+                XCTAssertEqual(voice.frame.midY, more.frame.midY, accuracy: 2)
+                XCTAssertLessThan(more.frame.maxX, voice.frame.minX)
+            }
         }
         voice.tap()
 
