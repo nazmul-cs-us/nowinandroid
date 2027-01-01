@@ -45,14 +45,13 @@ private val stops = doubleArrayOf(5.0, 10.0, 15.0, 19.5, 25.0, 27.5, 30.5, 33.5)
 internal data class CityShot(val turn: Float, val elevation: Float, val scale: Float)
 
 private data class MakkahAssets(
-    val layout: List<Landmark>, val track: List<CityShot>, val valley: ImageBitmap,
-    val stone: ImageBitmap, val pass: PassTerrain,
+    val layout: List<Landmark>, val stone: ImageBitmap,
 )
 
 internal class CityTimeline {
     val tracks = SandTracks()
-    var pass: PassTerrain? = null
-    var valley: ImageBitmap? = null
+    var pass by mutableStateOf<PassTerrain?>(null)
+    var loadFailed by mutableStateOf(false)
     var stone: ImageBitmap? = null
     var track: List<CityShot> = emptyList()
 
@@ -136,33 +135,36 @@ fun rememberMakkahPanorama(): HaramPanorama {
     val camera = remember { HaramPanorama() }
     LaunchedEffect(camera) {
         try {
-            val scene = withContext(Dispatchers.Default) {
+            val (track, terrain) = withContext(Dispatchers.Default) {
                 val track = Res.readBytes("files/makkah.camera").decodeToString().lineSequence()
                     .filter { it.isNotBlank() }.map {
                         val (turn, elevation, scale) = it.split(',')
                         CityShot(turn.toFloat(), elevation.toFloat(), scale.toFloat())
                     }.toList()
                 require(track.size == (HISTORY_END * 24).toInt() + 1)
-                val valley = Res.readBytes("files/makkah-valley.png").decodeToImageBitmap()
+                val pass = Res.readBytes("files/makkah-pass.png").decodeToImageBitmap()
+                val campFrame = (stops.first() * 24).toInt()
+                track to PassTerrain(Res.readBytes("files/makkah-pass.mesh"), pass, track[campFrame].turn)
+            }
+            // Show the actual first camera view while the city textures decode.
+            camera.timeline.track = track
+            camera.timeline.pass = terrain
+            val scene = withContext(Dispatchers.Default) {
                 val layout = Res.readBytes("files/makkah.city").decodeToString().lineSequence().filter { it.isNotBlank() }.map {
                     val fields = it.split(',')
                     Landmark(fields[0].single(), fields[1].toFloat(), fields[2].toFloat(), fields[3].toFloat(),
                         fields[4].toFloat(), fields[5].toFloat(), fields[6].toFloat(), fields[7].toInt())
                 }.toList()
                 val stone = Res.readBytes("files/makkah-stone.png").decodeToImageBitmap()
-                val pass = Res.readBytes("files/makkah-pass.png").decodeToImageBitmap()
-                MakkahAssets(layout, track, valley, stone, PassTerrain(Res.readBytes("files/makkah-pass.mesh"), pass))
+                MakkahAssets(layout, stone)
             }
-            camera.timeline.track = scene.track
-            camera.timeline.valley = scene.valley
             camera.timeline.stone = scene.stone
-            camera.timeline.pass = scene.pass
             camera.timeline.buildings = scene.layout
         } catch (e: CancellationException) {
             throw e
         } catch (failure: Exception) {
             println("Makkah scene unavailable: ${failure.message}")
-            // Keep the existing contemporary panorama if the city asset is unavailable.
+            camera.timeline.loadFailed = true
         }
     }
     return camera

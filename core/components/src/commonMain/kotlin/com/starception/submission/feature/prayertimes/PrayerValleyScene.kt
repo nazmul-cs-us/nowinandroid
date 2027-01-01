@@ -63,7 +63,8 @@ fun ValleyClockFace(text: String, subtitle: String, modifier: Modifier = Modifie
         Column(
             Modifier.drawWithCache {
                 val radius = size.width.coerceAtLeast(1f) * .7f
-                val shade = Brush.radialGradient(listOf(Color(0xCC111A25), Color.Transparent), radius = radius)
+                val shadowColor = if (dashboard) Color(0xCC111A25) else Color(0x78111A25)
+                val shade = Brush.radialGradient(listOf(shadowColor, Color.Transparent), radius = radius)
                 onDrawBehind {
                     scale(1f, size.height / radius) { drawCircle(shade, radius) }
                 }
@@ -175,7 +176,7 @@ fun PrayerValley(
                     translationX = sign(offset) * direction * size.width * .05f * blend
                     // Move the mosque, lake and courtyard as complete scenes, clear of the captions.
                     val height = if (coverHeightPx > 0) coverHeightPx.toFloat() else size.height
-                    val drop = if (page in 1..3 && !(page == 3 && panorama?.showingCity == true)) min(height * .036f, 18.dp.toPx()) else 0f
+                    val drop = if (page in 1..3 && !(page == 3 && panorama?.timeline?.loadFailed == false)) min(height * .036f, 18.dp.toPx()) else 0f
                     // Reserve room for the stand or projected base and the caption gap.
                     val clearance = height * (1f - valleyBaseline) - captionHeightPx - 20.dp.toPx()
                     translationY = coverTopPx + min(drop, clearance.coerceAtLeast(0f))
@@ -188,6 +189,12 @@ fun PrayerValley(
                             Modifier.makkahCity(panorama, daylight, coverHeightPx, minute, sky)
                         }
                         Box(Modifier.matchParentSize().graphicsLayer().then(city))
+                        return@scene
+                    }
+                    if (page == 3 && panorama != null && !panorama.timeline.loadFailed) {
+                        panorama.timeline.pass?.let { terrain ->
+                            Box(Modifier.matchParentSize().openingPass(panorama, terrain, coverHeightPx, skyState.daylight))
+                        }
                         return@scene
                     }
                     // At rest draw only the marble floor. The panoramic gallery is
@@ -392,10 +399,13 @@ private fun ValleySkyBackdrop(
             if (night) stars.forEachIndexed { i, point ->
                 drawCircle(orb.copy(alpha = (1f - skyState.warmth) * (.62f + .18f * sin(2 * PI.toFloat() * t * (3 + i % 4) + i))), (i % 3 + 1) * .32.dp.toPx(), point + Offset(0f, coverTopPx))
             }
-            translate(w * skyState.x, coverTopPx + h * skyState.y) {
-                drawCircle(disc, radius, Offset.Zero)
-            }
             val desert = (1f - abs((position.value + 7.5f) % 5f - 2.5f)).coerceAtLeast(0f)
+            // Diffuse the disc where it crosses the year controls. Keep the sky's tap target in place.
+            val overlap = ((.34f - abs(skyState.x - .5f)) / .12f).coerceIn(0f, 1f) *
+                ((.36f - skyState.y) / .08f).coerceIn(0f, 1f)
+            translate(w * skyState.x, coverTopPx + h * skyState.y) {
+                drawCircle(disc, radius, Offset.Zero, alpha = 1f - .94f * desert * overlap)
+            }
             if (desert > 0f) repeat(3) { i ->
                 val drift = ((t + .36f * i) % 1f * 1.6f - .3f) * w
                 val y = coverTopPx + h * (.16f + i * .064f)

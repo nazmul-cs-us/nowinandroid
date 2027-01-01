@@ -9,19 +9,18 @@ From the repository root with Blender 4.3 and a writable output directory, run
 ```sh
 out="$(mktemp -d)"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/pass.py -- "$out"
-blender -b -t 2 --python-exit-code 1 -P tools/makkah/valley.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/masonry.py -- "$out"
 blender -b -t 2 --python-exit-code 1 -P tools/makkah/build.py -- "$out"
-cp "$out/makkah-stone.png" "$out/makkah-valley.png" "$out/makkah-pass.mesh" "$out/makkah-pass.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
+cp "$out/makkah-stone.png" "$out/makkah-pass.mesh" "$out/makkah-pass.png" "$out/makkah.city" "$out/makkah.camera" core/images/src/commonMain/composeResources/files/
 ```
 
-Open `Hijaz-Pass.blend` to inspect the generated relief and packed material. Blender's bundled NumPy builds a periodic field of spurs, gullies and sediment around the valley. The generator bakes directional shading and haze into the atlas and samples the same field for the vertices. Changing the relief requires regenerating both files. The app adds a night tint.
+Open `Hijaz-Pass.blend` to inspect the generated relief and packed material. Blender's bundled NumPy builds four staggered ranges around a winding wash. The generator traces sunlight across the height field, bakes the shadows and distance haze into the material, then filters the relief for the 512 × 53 mobile mesh. Rows are closer together near the camera to preserve the shape of the foreground slopes. Changing the relief requires regenerating both files. The app adds a night tint.
 
 The first two chapters illustrate occasional visits through the entrance. The dates represent narrative stops and do not establish a historical cutoff for permitted access. Routine entry is excluded from modern crowd paths. The clock tower begins construction at the 2010 chapter.
 
-The app reads the inward faces of this mesh from `makkah-pass.mesh`. WAD1 contains two little-endian unsigned 16-bit counts for columns and rows, followed by crest-to-floor columns. Each vertex stores signed 16-bit XYZ in decimetres and unsigned 16-bit UV normalized to the texture dimensions. The renderer projects the visible sector of the same ring throughout the orbit. It uses `makkah-pass.png` as the surface texture. The outer slopes are only visible in Blender.
+The app reads the inward faces of this mesh from `makkah-pass.mesh`. WAD1 contains two little-endian unsigned 16-bit counts for columns and rows, followed by crest-to-floor columns. Each vertex stores signed 16-bit XYZ in decimetres and unsigned 16-bit UV normalized to the texture dimensions. The final row converges at the Kaaba, with the nearest 64 metres level for the camp. The renderer projects this surface throughout the orbit, including under the tents and streets. It uses `makkah-pass.png` as the surface texture. The outer slopes are only visible in Blender.
 
-`Valley.blend` provides the sand used under the streets. Keep the 448-pixel square at the bottom of `makkah-valley.png` starting one quarter across its width free of roads. The renderer samples this patch using the inverse street projection. `Makkah-City.blend` holds the layout and the 24 fps camera rig. The app supplies the stonework, scaffolding, crowds, arcades, clock and time-of-day tint.
+The pass and camp use the same camera scale, origin and rotation. Inspect the wash during the approach to check that its stones stay put as the walls rise. `Makkah-City.blend` holds the layout and the 24 fps camera rig. The app supplies the stonework, scaffolding, crowds, arcades, clock and time-of-day tint.
 
 Verify a full horizontal turn, a vertical drag and pinch zoom at the camp. Check the first dust plume at 1.5 seconds, the cleared terrace at 5 seconds, house foundations at 6–9 seconds, and the sanctuary expansion at 12–14 seconds.
 

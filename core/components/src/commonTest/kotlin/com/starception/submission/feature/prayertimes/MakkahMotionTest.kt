@@ -7,6 +7,20 @@ import kotlin.math.atan2
 import kotlin.test.*
 
 class MakkahMotionTest {
+    @Test fun campArrivesInStagesAndClearsBeforeTheVillage() {
+        val tents = 0 until 13
+        assertTrue(tents.all { tentGrowth(it, 2f) == 0f })
+        val midway = tents.map { tentGrowth(it, 3.25f) }
+        assertTrue(midway.any { it == 0f })
+        assertTrue(midway.any { it > 0f && it < 1f })
+        assertTrue(midway.any { it == 1f })
+        for (i in tents) {
+            assertEquals(1f, tentGrowth(i, 5f))
+            assertEquals(.5f, tentGrowth(i, 7f))
+            assertEquals(0f, tentGrowth(i, 8f))
+        }
+    }
+
     @Test fun visitorsUseTheStepsOnlyDuringTheEarlyChapters() {
         for (time in listOf(5f, 10f)) assertEquals(1f, entryAccess(time))
         for (time in listOf(0f, 11f, 15f, 19.5f, 25f, CLOCK_ERA, HISTORY_END)) {
@@ -45,7 +59,7 @@ class MakkahMotionTest {
 
     @Test fun nearbyHomesAndTentsOrbitTheSameFixedFoundation() {
         val center = Offset(196f, 300f)
-        val tent = Offset(-18.6f, 44f)
+        val tent = Offset(-12.6f, 42f)
         val home = Offset(31f, -22f)
         for (step in -72..72) {
             val angle = step * PI.toFloat() / 36f
@@ -66,9 +80,7 @@ class MakkahMotionTest {
             val camera = CityProjection(center, step * PI.toFloat() / 36f, 4.7f, .45f, .89f, 165f)
             for (bend in listOf(Offset(18f, -.5f), Offset(-2f, 52f), Offset(115f, 3f))) {
                 val screen = camera.project(bend.x, bend.y)
-                val sample = camera.groundAt(screen)
-                assertEquals(bend.x, sample.x, .002f)
-                assertEquals(bend.y, sample.y, .002f)
+                assertEquals(screen, camera.terrain(bend.x, bend.y, 0f))
             }
         }
     }
@@ -82,16 +94,28 @@ class MakkahMotionTest {
     }
 
     @Test fun valleyTracksTheWholeOrbitAcrossBothWrapPoints() {
-        val opening = .035f
-        assertEquals(.5f, valleyLongitude(opening, opening), .00001f)
-        var previous = valleyLongitude(opening, opening)
-        for (i in 1..128) {
-            val turn = (opening + i / 64f).mod(1f)
-            val next = valleyLongitude(turn, opening)
-            assertEquals(1f / 64f, (next - previous).mod(1f), .00001f)
-            previous = next
+        val campTurn = .104f
+        val center = Offset(196f, 301f)
+        val point = PassAlignment(campTurn).toCity(0f, 42f)
+        for (i in -64..64) {
+            val turn = (campTurn + i / 64f).mod(1f)
+            val camera = CityProjection(center, turn * 2f * PI.toFloat(), 4.7f, .45f, .89f, 165f)
+            val ground = camera.terrain(point.x, point.y, 0f)
+            assertEquals(camera.project(point.x, point.y), ground)
+            assertEquals(center, camera.terrain(0f, 0f, 0f))
+            if (i % 64 == 0) assertEquals(center.x, ground.x, .001f)
         }
-        assertEquals(.5f, previous, .00001f)
+    }
+
+    @Test fun campFloorAndFoundationsStayTogetherThroughTheApproach() {
+        for (frame in 0..100) {
+            val t = frame / 100f
+            val camera = CityProjection(Offset(196f, 301f), .58f + .07f * t,
+                .9f + 3.74f * t, .4f + .04f * t, .9f, 140f + 28f * t)
+            for (site in listOf(Offset.Zero, Offset(8f, 7f), Offset(-12.6f, 42f), Offset(36.8f, 18f))) {
+                assertEquals(camera.project(site.x, site.y), camera.terrain(site.x, site.y, 0f))
+            }
+        }
     }
 
     @Test fun prayerArrivalsUseOnlyFiveScheduledTimesAndWrapAtMidnight() {
