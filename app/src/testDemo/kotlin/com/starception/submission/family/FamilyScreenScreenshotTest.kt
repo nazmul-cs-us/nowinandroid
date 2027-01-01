@@ -74,7 +74,7 @@ class FamilyScreenScreenshotTest {
         compose.onNodeWithContentDescription("Password").performScrollTo().performTextInput("a secure password")
         compose.onNodeWithText("Already have an account? Sign in").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Confirm password").assertDoesNotExist()
-        compose.onNodeWithText("Connect with family").assertExists()
+        compose.onNodeWithText("Sign in").assertExists()
     }
     @Test fun landingLight() { render(false, false); capture("landing-light") }
     @Test fun landingDark() { render(true, false); capture("landing-dark") }
@@ -275,7 +275,7 @@ class FamilyScreenScreenshotTest {
             FamilyScreenContent(FamilyUiState(reconnecting = true, busy = true, members = members,
                 error = "Reconnecting to Family…"))
         } }
-        compose.onNodeWithText("Connect with family").assertDoesNotExist()
+        compose.onNodeWithText("Sign in").assertDoesNotExist()
         compose.onNodeWithText("Amina Khan").assertExists()
         compose.onNodeWithText("Online").assertDoesNotExist()
         compose.onNodeWithText("Connecting your family…").assertExists()

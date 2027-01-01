@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.starception.submission.R
-import com.starception.submission.core.designsystem.R as DesignSystemR
-import com.starception.submission.core.designsystem.theme.mainPageBackgroundBrush
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -23,7 +21,6 @@ import androidx.compose.animation.togetherWith
 import com.starception.submission.core.designsystem.animation.NiaPageMotion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -32,8 +29,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -41,7 +36,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -130,7 +124,7 @@ fun FamilyScreen(viewModel: FamilyViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val theme = MaterialTheme.colorScheme
-    val statusBackground = if (state.chatPeer == null) theme.primaryContainer else theme.surface
+    val statusBackground = if (state.chatPeer == null && (state.connected || state.reconnecting)) theme.primaryContainer else theme.surface
     val light = statusBackground.luminance() > .5f
     DisposableEffect(light, view) {
         val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -262,9 +256,7 @@ private fun FamilyScreenBody(
     conversationSurface: @Composable (String) -> Modifier,
 ) {
     val signedIn = state.connected || state.reconnecting
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val presenceTime = rememberFamilyPresenceTime()
-    val portrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val colors = familyPalette()
     val brand = colors.header
     val headerInk = colors.onHeader
@@ -282,11 +274,6 @@ private fun FamilyScreenBody(
             confirmButton = { TextButton(onClick = { uriHandler.openUri(pairing.url) }) { Text("Open helper") } },
             dismissButton = { TextButton(onClick = actions.dismissWebHelper) { Text("Done") } })
     }
-    var account by remember { mutableStateOf(initialAccount) }
-    var password by remember { mutableStateOf(initialPassword) }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var creatingAccount by remember { mutableStateOf(false) }
-    var confirmation by remember { mutableStateOf("") }
     var invitation by remember { mutableStateOf(suggestedPeer) }
     var search by rememberSaveable { mutableStateOf("") }
 
@@ -305,27 +292,29 @@ private fun FamilyScreenBody(
     LaunchedEffect(suggestedPeer) { if (invitation.isBlank()) invitation = suggestedPeer }
     LaunchedEffect(signedIn) {
         if (!signedIn) { selected = null; inviting = false }
-        else { password = ""; confirmation = ""; creatingAccount = false }
+    }
+    if (!signedIn) {
+        FamilyLanding(state, actions, initialAccount, initialPassword)
+        return
     }
     Box(Modifier.fillMaxSize().background(colors.panel)) {
-    Column(Modifier.fillMaxSize().then(if (!signedIn) Modifier.imePadding() else Modifier).background(colors.panel)) {
+    Column(Modifier.fillMaxSize().background(colors.panel)) {
         Column(Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(bottomEnd = if (signedIn) 40.dp else 0.dp))
+            .clip(RoundedCornerShape(bottomEnd = 40.dp))
             .background(brand).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (signedIn) 16.dp else 0.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { focusManager.clearFocus(); actions.exit() }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to app", tint = headerInk)
-            }
-            AnimatedContent(
-                targetState = if (!signedIn) "Family" else if (directory) "Contacts" else "Chats",
-                modifier = Modifier.weight(1f),
-                transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
-                label = "Family section title",
-            ) { title ->
-                Text(title, color = headerInk, fontSize = if (signedIn) 26.sp else 24.sp,
-                    fontWeight = if (signedIn) FontWeight.SemiBold else FontWeight.Medium)
-            }
-            if (signedIn) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 16.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { focusManager.clearFocus(); actions.exit() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to app", tint = headerInk)
+                }
+                AnimatedContent(
+                    targetState = if (directory) "Contacts" else "Chats",
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = { NiaPageMotion.enter() togetherWith NiaPageMotion.exit() },
+                    label = "Family section title",
+                ) { title ->
+                    Text(title, color = headerInk, fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold)
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Family menu", tint = headerInk) }
                     DropdownMenu(menu, { menu = false }) {
@@ -337,8 +326,6 @@ private fun FamilyScreenBody(
                     }
                 }
             }
-        }
-        if (signedIn) {
             Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).fillMaxWidth().height(42.dp)
                 .background(headerInk.copy(alpha = .10f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, tint = headerInk.copy(alpha = .7f), modifier = Modifier.size(19.dp))
@@ -357,67 +344,13 @@ private fun FamilyScreenBody(
                     }
                 }
             }
-        } else if (!keyboardVisible) {
-            LandingIllustration(Modifier.fillMaxWidth().height(200.dp).padding(horizontal = 24.dp).padding(bottom = 16.dp))
         }
-        }
-        Surface(Modifier.weight(1f).fillMaxWidth().background(brand), color = colors.panel, shape = RoundedCornerShape(topStart = if (signedIn) 40.dp else 32.dp, topEnd = if (signedIn) 0.dp else 32.dp)) {
-            // The app-wide pill overlays signed-out Family in portrait. Reserve
-            // its viewport, rather than letting it obscure partially visible form content.
+        Surface(Modifier.weight(1f).fillMaxWidth().background(brand), color = colors.panel,
+            shape = RoundedCornerShape(topStart = 40.dp)) {
             LazyColumn(
-                modifier = Modifier.then(if (!signedIn && portrait && !keyboardVisible) {
-                    Modifier.padding(bottom = 72.dp).navigationBarsPadding()
-                } else Modifier).testTag("familyContentViewport"),
-                contentPadding = PaddingValues(top = if (signedIn) 16.dp else 24.dp, bottom = if (signedIn) 112.dp else 24.dp),
+                modifier = Modifier.testTag("familyContentViewport"),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 112.dp),
             ) {
-                if (!signedIn) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Your family,\ncloser.", fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
-                                Text("A private space for your mahram family. Share a message, hear a familiar voice, and stay close.", fontSize = 14.sp, lineHeight = 21.sp, color = colors.muted)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                FamilyField(account, { account = it }, if (creatingAccount) "Choose a username" else "Family account", colors, leading = Icons.Default.PersonOutline)
-                                if (creatingAccount) Text("3–32 letters, numbers, dots, underscores or hyphens. Your account will use @${FamilyEndpoint().domain}.", fontSize = 12.sp, color = colors.muted)
-                                FamilyField(password, { password = it }, "Password", colors, leading = Icons.Default.Lock,
-                                    password = !passwordVisible, trailing = {
-                                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                            Icon(if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                if (passwordVisible) "Hide password" else "Show password", tint = colors.muted, modifier = Modifier.size(20.dp))
-                                        }
-                                    })
-                                if (creatingAccount) {
-                                    Text("Use a password with 8–128 characters.", fontSize = 12.sp, color = colors.muted)
-                                    FamilyField(confirmation, { confirmation = it }, "Confirm password", colors,
-                                        leading = Icons.Default.Lock, password = !passwordVisible)
-                                }
-                                if (creatingAccount) state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                                Button(onClick = {
-                                    focusManager.clearFocus()
-                                    if (creatingAccount) actions.signUp(account, password, confirmation)
-                                    else { actions.signIn(account, password); password = "" }
-                                },
-                                    enabled = !state.busy && account.isNotBlank() && password.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.button, contentColor = colors.onButton)) {
-                                    if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = colors.onButton, strokeWidth = 2.dp)
-                                    else Text(if (creatingAccount) "Create account" else "Connect with family", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                TextButton(onClick = {
-                                    creatingAccount = !creatingAccount; account = ""; password = ""; confirmation = ""
-                                    actions.dismissError()
-                                }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(if (creatingAccount) "Already have an account? Sign in" else "New to Family? Create an account", color = colors.accent)
-                                }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.FavoriteBorder, null, Modifier.size(14.dp), tint = colors.muted)
-                                Text("Only people you invite and accept", Modifier.padding(start = 6.dp), fontSize = 11.sp, color = colors.muted)
-                            }
-                        }
-                    }
-                } else {
                     item {
                         AnimatedVisibility(
                             visible = invitations,
@@ -476,7 +409,7 @@ private fun FamilyScreenBody(
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(callDisplayName(member.jid), color = colors.ink, fontSize = 17.sp, letterSpacing = 0.sp, fontWeight = if (state.conversations.any { it.peer == member.jid && it.unread > 0 }) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val presence = if (signedIn && state.serviceReady) member.presence else "unknown"
+                                    val presence = if (state.serviceReady) member.presence else "unknown"
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val conversation = state.conversations.find { it.peer == member.jid }
                                         val subtitle = (if (!directory) conversation?.lastMessage?.preview(state.me) else null) ?: when (member.status) { "incoming" -> "Invited you to join"; "outgoing" -> "Waiting for acceptance"
@@ -522,11 +455,10 @@ private fun FamilyScreenBody(
                             HorizontalDivider(Modifier.padding(start = 88.dp, end = 24.dp), color = colors.line.copy(alpha = 0.22f))
                         }
                     }
-                }
-                if (signedIn) state.pushRegistrationError?.let { message -> item {
+                state.pushRegistrationError?.let { message -> item {
                     Text(message, Modifier.padding(horizontal = 28.dp, vertical = 12.dp), fontSize = 12.sp, color = colors.muted)
                 } }
-                state.error?.takeIf { !creatingAccount || signedIn }?.let { message -> item {
+                state.error?.let { message -> item {
                     Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp).fillMaxWidth().background(colors.field, RoundedCornerShape(16.dp)).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = colors.accent)
                         Text(message, Modifier.weight(1f).padding(10.dp), color = colors.ink, fontSize = 12.sp, lineHeight = 18.sp)
@@ -536,7 +468,7 @@ private fun FamilyScreenBody(
             }
         }
     }
-    if (signedIn) FamilyBottomBar(directory, state.unreadCount,
+    FamilyBottomBar(directory, state.unreadCount,
         contacts = { directory = true; invitations = false }, chats = { directory = false; invitations = false },
         invite = { inviting = true }, alerts = { inbox = true; actions.acknowledgeNotifications() }, settings = { settings = true },
         guideInvite = !inviting && !inbox && !settings && selected == null && state.chatPeer == null,
@@ -623,31 +555,6 @@ private fun FamilyField(value: String, changed: (String) -> Unit, placeholder: S
             keyboardType = if (placeholder.contains("password", ignoreCase = true)) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Email),
         colors = TextFieldDefaults.colors(focusedContainerColor = colors.field, unfocusedContainerColor = colors.field,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = colors.accent))
-}
-
-@Composable
-private fun LandingIllustration(modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Box(Modifier.width(220.dp).fillMaxHeight()) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(DesignSystemR.drawable.topic_family_marriage),
-                contentDescription = null, modifier = Modifier.size(176.dp).align(Alignment.Center),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            )
-            // Feature illustrations, not call buttons: sign-in is still required.
-            Box(Modifier.align(Alignment.CenterStart).offset(x = (-8).dp, y = (-12).dp).size(56.dp)
-                .testTag("familyLandingVoiceIcon").background(colors.secondaryContainer, CircleShape)
-                .border(4.dp, colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Call, null, Modifier.size(25.dp), tint = colors.onSecondaryContainer)
-            }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp).size(56.dp)
-                .testTag("familyLandingVideoIcon").background(colors.tertiaryContainer, CircleShape)
-                .border(4.dp, colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Videocam, null, Modifier.size(26.dp), tint = colors.onTertiaryContainer)
-            }
-        }
-    }
 }
 
 @Composable

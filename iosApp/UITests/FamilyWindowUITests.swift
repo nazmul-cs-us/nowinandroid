@@ -26,7 +26,7 @@ final class FamilyWindowUITests: XCTestCase {
             XCTAssertLessThanOrEqual(search.frame.width, 400)
             XCTAssertTrue(app.buttons["Family settings"].isHittable)
         } else {
-            let login = app.buttons["Connect with family"]
+            let login = app.buttons["Sign in"]
             XCTAssertTrue(login.waitForExistence(timeout: 5))
             XCTAssertLessThanOrEqual(login.frame.width, 520)
             XCTAssertGreaterThan(login.frame.minX, back.frame.maxX)

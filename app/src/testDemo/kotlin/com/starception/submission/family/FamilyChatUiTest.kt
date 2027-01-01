@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -125,7 +126,62 @@ class FamilyChatUiTest {
         compose.setContent { NiaTheme { FamilyScreenContent(FamilyUiState()) } }
         compose.onNodeWithTag("familyLandingVoiceIcon").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithTag("familyLandingVideoIcon").assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithText("Connect with family").assertIsDisplayed()
+        compose.onNodeWithText("Sign in").assertIsDisplayed()
+    }
+
+    @Test fun signedOutModeSwitchCanReverseWhileTheFormExpands() {
+        compose.setContent { NiaTheme { FamilyScreenContent(FamilyUiState()) } }
+        fun height(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
+        val artwork = height("familyArtwork")
+        val form = height("familyAccountForm")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("New to Family? Create an account").performClick()
+        repeat(12) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        val midwayArtwork = height("familyArtwork")
+        val midwayForm = height("familyAccountForm")
+        assertTrue(midwayArtwork < artwork)
+        assertTrue(midwayForm > form)
+        compose.onNodeWithText("Already have an account? Sign in").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign in").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Confirm password").assertDoesNotExist()
+        assertEquals(artwork, height("familyArtwork"), 1f)
+        assertEquals(form, height("familyAccountForm"), 1f)
+
+        compose.onNodeWithText("New to Family? Create an account").performClick()
+        assertTrue(height("familyArtwork") < midwayArtwork)
+        assertTrue(height("familyAccountForm") > midwayForm)
+    }
+
+    @Test fun signedOutFormValidatesThenSubmitsFromTheKeyboard() {
+        var submitted: Pair<String, String>? = null
+        compose.setContent { NiaTheme {
+            FamilyScreenContent(FamilyUiState(), FamilyActions(signIn = { name, password -> submitted = name to password }))
+        } }
+        compose.onNodeWithText("Sign in").performClick()
+        compose.onNodeWithText("Enter your Family account.").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(null, submitted) }
+        compose.onNodeWithContentDescription("Family account").performTextInput("amina")
+        compose.onNodeWithContentDescription("Password").performTextInput("demo passphrase")
+        compose.onNodeWithContentDescription("Password").performImeAction()
+        compose.runOnIdle { assertEquals("amina" to "demo passphrase", submitted) }
+    }
+
+    @Test
+    @Config(qualifiers = "w1024dp-h768dp-mdpi")
+    fun signedOutWideWindowSeparatesIntroAndForm() {
+        compose.setContent { NiaTheme { FamilyScreenContent(FamilyUiState()) } }
+        val intro = compose.onNodeWithTag("familyWelcome").fetchSemanticsNode().boundsInRoot
+        val form = compose.onNodeWithTag("familyAccountForm").fetchSemanticsNode().boundsInRoot
+        assertTrue(intro.right < form.left)
+        compose.onNodeWithText("Sign in").assertIsDisplayed()
+        compose.onNodeWithText("New to Family? Create an account").assertIsDisplayed()
+        compose.onRoot().captureFamilyPreview("family-landing-wide")
     }
 
     @Test fun signedOutFormViewportEndsAboveTheFloatingNavigation() {

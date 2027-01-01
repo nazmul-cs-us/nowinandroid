@@ -104,6 +104,9 @@ struct FamilyView: View {
     @State private var guideInviteFrame: CGRect = .zero
     @State private var invitation = ""
     @State private var search = ""
+    private enum LoginField: Hashable { case account, password, confirmation }
+    @FocusState private var loginFocus: LoginField?
+    @State private var attempted = false
     @State private var passwordVisible = false
     @State private var creatingAccount = false
     @State private var confirmation = ""
@@ -144,7 +147,9 @@ struct FamilyView: View {
             let split = usesInlineChat && store.signedIn && geometry.size.width >= 680
             let listWidth = min(400, max(312, geometry.size.width * 0.34))
             HStack(spacing: 0) {
-                if split || !usesInlineChat || !store.signedIn || store.chatPeer == nil {
+                if !store.signedIn {
+                    landingPage
+                } else if split || !usesInlineChat || store.chatPeer == nil {
                     familyList(compactHeight: usesInlineChat && geometry.size.height < 480)
                         .frame(width: split ? listWidth : nil)
                 }
@@ -198,7 +203,13 @@ struct FamilyView: View {
         .onChange(of: lightStatusIcons) { lightIcons in NativeAppearanceBridge.shared.update(owner: 7, lightIcons: lightIcons) }
         .onChange(of: store.me) { _ in suggestPeer() }
         .onChange(of: store.signedIn) { connected in
-            if connected { password = ""; confirmation = ""; creatingAccount = false }
+            if connected {
+                password = ""
+                confirmation = ""
+                creatingAccount = false
+                passwordVisible = false
+                attempted = false
+            }
             showInviteGuideIfNeeded()
         }
         .sheet(isPresented: $inviting) { invitationSheet }
@@ -217,16 +228,15 @@ struct FamilyView: View {
 
     private func familyList(compactHeight: Bool) -> some View {
         VStack(spacing: 0) {
-            if store.signedIn { contactHeader(compactHeight: compactHeight) }
-            else if !compactHeight { FamilyLandingIllustration().frame(height: 184) }
+            contactHeader(compactHeight: compactHeight)
             GeometryReader { viewport in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if store.signedIn { contactList } else { loginFields }
-                        if store.signedIn, let message = store.pushRegistrationMessage {
+                        contactList
+                        if let message = store.pushRegistrationMessage {
                             Text(message).font(.system(size: 12)).foregroundStyle(colors.muted).padding(.horizontal, 24).padding(.vertical, 12)
                         }
-                        if !creatingAccount || store.signedIn, let message = store.message {
+                        if let message = store.message {
                             HStack(spacing: 10) {
                                 Image(systemName: "info.circle").foregroundStyle(colors.accent)
                                 Text(message).font(.system(size: 12)).foregroundStyle(colors.ink).frame(maxWidth: .infinity, alignment: .leading)
@@ -237,17 +247,14 @@ struct FamilyView: View {
                         }
                         Spacer(minLength: 32)
                     }
-                    .padding(.top, store.signedIn ? 12 : 24).padding(.bottom, 100)
+                    .padding(.top, 12).padding(.bottom, 100)
                     .frame(minHeight: viewport.size.height, alignment: .top)
-                    .frame(maxWidth: .infinity).background(store.signedIn ? colors.panel : colors.panel.opacity(0.78))
-                    .clipShape(FamilyTopCorners(radius: 32, topRight: store.signedIn ? 0 : 32))
+                    .frame(maxWidth: .infinity).background(colors.panel)
+                    .clipShape(FamilyTopCorners(radius: 32, topRight: 0))
                 }
                 .refreshable { store.refresh() }
             }
-        }.background {
-            if store.signedIn { colors.header.ignoresSafeArea() }
-            else { LinearGradient(colors: colors.canvas, startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-        }
+        }.background(colors.header.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if store.signedIn {
                 FamilyFeatureBar(
@@ -516,55 +523,226 @@ struct FamilyView: View {
             }
         }.padding(.horizontal, 32).padding(.vertical, 40)
     }
-    private var loginFields: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Your family,\ncloser.").font(.system(size: 30, weight: .semibold)).foregroundStyle(colors.ink)
-                Text("A private space for your mahram family. Share a message, hear a familiar voice, and stay close.")
-                    .font(.system(size: 14)).foregroundStyle(colors.muted).lineSpacing(5)
+    private var landingPage: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width >= 720
+            let compact = geo.size.height < 610
+            let clearance: CGFloat = usesNativeTabBar || usesInlineChat ? 0 : 84
+            let imageHeight = min(224, geo.size.width * 0.56, max(100, (geo.size.height - clearance) * 0.29))
+            ScrollView {
+                Group {
+                    if wide {
+                        HStack(spacing: 36) {
+                            welcome(height: min(270, geo.size.width * 0.30) * (creatingAccount ? 0.9 : 1))
+                            loginFields.padding(28)
+                                .frame(maxWidth: 520)
+                                .background(colors.panel, in: RoundedRectangle(cornerRadius: 32))
+                                .shadow(color: .black.opacity(0.08), radius: 20, y: 6)
+                        }
+                        .frame(maxWidth: 1120)
+                    } else {
+                        VStack(spacing: compact || creatingAccount ? 14 : 24) {
+                            welcome(height: creatingAccount ? min(112, imageHeight) : imageHeight)
+                            loginFields
+                        }
+                        .frame(maxWidth: 440)
+                    }
+                }
+                .padding(.horizontal, wide ? 36 : 24)
+                .padding(.vertical, compact ? 8 : 18)
+                .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - clearance))
             }
-            VStack(spacing: 12) {
-                accountField($account, title: creatingAccount ? "Choose a username" : "Family account", symbol: "person")
-                if creatingAccount {
-                    Text("3–32 letters, numbers, dots, underscores or hyphens. Your account will use @\(FamilyStore.domain).")
-                        .font(.footnote).foregroundStyle(colors.muted)
-                }
-                HStack(spacing: 12) {
-                    Image(systemName: "lock").foregroundStyle(colors.muted).frame(width: 20)
-                    Group {
-                        if passwordVisible { TextField("Password", text: $password) }
-                        else { SecureField("Password", text: $password) }
-                    }.font(.system(size: 14)).textContentType(creatingAccount ? .newPassword : .password)
-                    Button { passwordVisible.toggle() } label: { Image(systemName: passwordVisible ? "eye.slash" : "eye").foregroundStyle(colors.muted).frame(width: 30, height: 30) }
-                        .accessibilityLabel(passwordVisible ? "Hide password" : "Show password")
-                }.padding(14).background(colors.field, in: RoundedRectangle(cornerRadius: 16))
-                if creatingAccount {
-                    Text("Use a password with 8–128 characters.").font(.footnote).foregroundStyle(colors.muted)
-                    Group {
-                        if passwordVisible { TextField("Confirm password", text: $confirmation) }
-                        else { SecureField("Confirm password", text: $confirmation) }
-                    }.textContentType(.newPassword).font(.system(size: 14)).padding(16)
-                        .background(colors.field, in: RoundedRectangle(cornerRadius: 16))
-                }
-                if creatingAccount, let message = store.message {
-                    Text(message).font(.footnote).foregroundStyle(colors.error)
-                }
-                Button {
-                    if creatingAccount { store.signUp(account, password: password, confirmation: confirmation) }
-                    else { store.login(account, password: password); password = "" }
-                } label: {
-                    Group { if store.busy { ProgressView().tint(colors.onButton) } else { Text(creatingAccount ? "Create account" : "Connect with family").font(.system(size: 15, weight: .semibold)) } }
-                        .foregroundStyle(colors.onButton).frame(maxWidth: .infinity).frame(height: 54)
-                        .background(colors.accent, in: RoundedRectangle(cornerRadius: 18))
-                }.buttonStyle(.plain).disabled(store.busy || account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-                Button(creatingAccount ? "Already have an account? Sign in" : "New to Family? Create an account") {
-                    creatingAccount.toggle(); account = ""; password = ""; confirmation = ""; store.message = nil
-                }.font(.subheadline).foregroundStyle(colors.accent).disabled(store.busy)
-            }
-            Label("Only people you invite and accept", systemImage: "heart")
-                .font(.system(size: 11)).foregroundStyle(colors.muted).frame(maxWidth: .infinity)
-        }.padding(.horizontal, 28)
+            .scrollDismissesKeyboard(.interactively)
+            .padding(.bottom, clearance)
+        }
+        .background {
+            LinearGradient(colors: [colors.header.opacity(0.52), .clear], startPoint: .top, endPoint: .bottom)
+                .background(colors.panel).ignoresSafeArea()
+        }
     }
+
+    private var accountMotion: Animation? {
+        reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
+    }
+
+    private var registrationTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: -6)).animation(.easeOut(duration: 0.175).delay(0.19)),
+            removal: .opacity.animation(.easeIn(duration: 0.13))
+        )
+    }
+
+    private func accountCaption<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let offset: CGFloat = creatingAccount ? 6 : -6
+        return content()
+            .id(creatingAccount)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: offset)).animation(.easeOut(duration: 0.18).delay(0.095)),
+                removal: .opacity.combined(with: .offset(y: offset)).animation(.easeIn(duration: 0.115))
+            ))
+    }
+
+    private func welcomeBadge(_ symbol: String, ink: Color, background: Color, unit: CGFloat) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 21 * unit, weight: .medium))
+            .foregroundStyle(ink)
+            .frame(width: 56 * unit, height: 56 * unit)
+            .background(background, in: Circle())
+            .overlay(Circle().strokeBorder(colors.header, lineWidth: 4 * unit))
+    }
+
+    private func welcome(height: CGFloat) -> some View {
+        let unit = height / 184
+        return VStack(spacing: 6) {
+            // project.yml bundles the same PNG used by the Android Family page.
+            ZStack {
+                Image("topic_family_marriage").resizable().scaledToFit()
+                    .frame(width: 176 * unit, height: 176 * unit)
+                welcomeBadge("phone", ink: colors.onSecondary, background: colors.secondary, unit: unit)
+                    .offset(x: -90 * unit, y: -12 * unit)
+                welcomeBadge("video", ink: colors.onTertiary, background: colors.tertiary, unit: unit)
+                    .offset(x: 82 * unit, y: -56 * unit)
+            }
+            .frame(height: height)
+            .accessibilityHidden(true)
+            .padding(.bottom, 6)
+            accountCaption {
+                VStack(spacing: 6) {
+                    Text(creatingAccount ? "Join Family" : "Keep family close")
+                        .font(.title.bold()).foregroundStyle(colors.ink).accessibilityAddTraits(.isHeader)
+                    Text(creatingAccount ? "Create an account to message and call your mahram family."
+                         : "Send messages and make voice or video calls with your mahram family.")
+                        .font(.subheadline).foregroundStyle(colors.muted).lineSpacing(2).frame(maxWidth: 305)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var missingCredential: String? {
+        if account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return creatingAccount ? "Choose a username." : "Enter your Family account."
+        }
+        if password.isEmpty { return "Enter your password." }
+        if creatingAccount && confirmation.isEmpty { return "Confirm your password." }
+        return nil
+    }
+
+    private func submitAccount() {
+        guard !store.busy else { return }
+        attempted = missingCredential != nil
+        guard !attempted else { return }
+        loginFocus = nil
+        passwordVisible = false
+        if creatingAccount { store.signUp(account, password: password, confirmation: confirmation) }
+        else { store.login(account, password: password); password = "" }
+    }
+
+    private func loginField(_ field: LoginField, _ title: String, _ value: Binding<String>) -> some View {
+        let focused = loginFocus == field
+        let isAccount = field == .account
+        return HStack(spacing: 12) {
+            Image(systemName: isAccount ? "person" : "lock")
+                .foregroundStyle(colors.muted).frame(width: 20)
+            Group {
+                if isAccount || passwordVisible {
+                    TextField(title, text: value)
+                } else {
+                    SecureField(title, text: value)
+                }
+            }
+            .focused($loginFocus, equals: field)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .textContentType(isAccount ? .username : creatingAccount ? .newPassword : .password)
+            .keyboardType(isAccount ? .emailAddress : .default)
+            .submitLabel(isAccount || (field == .password && creatingAccount) ? .next : .done)
+            .onSubmit {
+                if isAccount { loginFocus = .password }
+                else if field == .password && creatingAccount { loginFocus = .confirmation }
+                else { submitAccount() }
+            }
+            if field == .password {
+                Button { passwordVisible.toggle() } label: {
+                    Image(systemName: passwordVisible ? "eye.slash" : "eye")
+                        .foregroundStyle(colors.muted).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(passwordVisible ? "Hide password" : "Show password")
+            }
+        }
+        .font(.body).foregroundStyle(colors.ink)
+        .padding(.leading, 16).padding(.trailing, field == .password ? 6 : 16)
+        .frame(minHeight: 56)
+        .background(colors.panel, in: RoundedRectangle(cornerRadius: 17))
+        .overlay(RoundedRectangle(cornerRadius: 17)
+            .stroke(focused ? colors.accent : colors.muted.opacity(0.30), lineWidth: focused ? 2 : 1))
+    }
+
+    private var loginFields: some View {
+        VStack(spacing: 12) {
+            loginField(.account, creatingAccount ? "Choose a username" : "Family account", $account)
+            if creatingAccount {
+                Text("Use 3–32 letters, numbers, dots, underscores or hyphens. Your account ends in @\(FamilyStore.domain).")
+                    .font(.footnote).foregroundStyle(colors.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(registrationTransition)
+            }
+            loginField(.password, "Password", $password)
+            if creatingAccount {
+                Text("Use 8–128 characters.").font(.footnote).foregroundStyle(colors.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(registrationTransition)
+                loginField(.confirmation, "Confirm password", $confirmation)
+                    .transition(registrationTransition)
+            }
+            if let message = (attempted ? missingCredential : store.message) {
+                HStack {
+                    Text(message).font(.footnote).foregroundStyle(colors.error).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { attempted = false; store.message = nil } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).foregroundStyle(colors.muted)
+                    }.accessibilityLabel("Dismiss message")
+                }.padding(.leading, 12).background(colors.error.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+            }
+            Button(action: submitAccount) {
+                ZStack {
+                    if store.busy {
+                        ProgressView().tint(colors.onButton)
+                            .accessibilityLabel(creatingAccount ? "Creating account" : "Signing in")
+                    } else {
+                        accountCaption {
+                            HStack(spacing: 10) {
+                                Text(creatingAccount ? "Create account" : "Sign in").font(.body.weight(.semibold))
+                                Image(systemName: "arrow.forward").accessibilityHidden(true)
+                            }
+                        }
+                    }
+                }
+                .foregroundStyle(colors.onButton).frame(maxWidth: .infinity, minHeight: 54)
+                .background(colors.accent, in: RoundedRectangle(cornerRadius: creatingAccount ? 27 : 18))
+            }.buttonStyle(.plain).disabled(store.busy).padding(.top, 6)
+            Button {
+                loginFocus = nil
+                withTransaction(Transaction(animation: nil)) {
+                    account = ""
+                    password = ""
+                    confirmation = ""
+                    passwordVisible = false
+                    attempted = false
+                    store.message = nil
+                }
+                withAnimation(accountMotion) { creatingAccount.toggle() }
+            } label: {
+                accountCaption {
+                    (Text(creatingAccount ? "Already have an account? " : "New to Family? ").foregroundColor(colors.muted)
+                        + Text(creatingAccount ? "Sign in" : "Create an account").bold().foregroundColor(colors.accent))
+                        .font(.subheadline).frame(minHeight: 44)
+                }
+            }.disabled(store.busy)
+            Label("Only people you invite and accept", systemImage: "checkmark.shield")
+                .font(.footnote).foregroundStyle(colors.muted).multilineTextAlignment(.center)
+        }
+    }
+
     private func accountField(_ value: Binding<String>, title: String, symbol: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).foregroundStyle(colors.muted).frame(width: 20)
