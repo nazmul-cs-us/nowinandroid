@@ -43,6 +43,9 @@ settingGroups:
         "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Development
         "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"
         "CODE_SIGNING_REQUIRED[sdk=iphoneos*]": "YES"
+        # Each bundle needs its own automatically selected device profile.
+        "PROVISIONING_PROFILE[sdk=iphoneos*]": ""
+        "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": ""
 
 targets:
   iosApp:
@@ -312,10 +315,15 @@ targets:
       # llama C API to generate the on-device suggestions.
       - framework: Frameworks/llama.xcframework
         embed: true
+        codeSign: true
+      # Use the host's identity for the embedded copies. The extension targets
+      # still provision their own bundle IDs and entitlements.
       - target: PrayerLiveActivityExtension
         embed: true
+        codeSign: true
       - target: PrayerWidgetExtension
         embed: true
+        codeSign: true
     preBuildScripts:
       # Direct local integration: Gradle builds and embeds the framework as part
       # of the Xcode build, so the app can never link a stale copy. Copying a

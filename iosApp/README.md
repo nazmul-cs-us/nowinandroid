@@ -278,62 +278,35 @@ abuse controls or an app-attestation exchange if the endpoint is public.
 
 ### Embedded binary certificate mismatch on iPhone
 
-All embedded extensions must use the **same signing certificate** as `iosApp`.
-Select the same Team and Automatic signing for `iosApp`,
-`PrayerLiveActivityExtension`, and `PrayerWidgetExtension`; check Debug build
-settings for stale manual profile or distribution-certificate overrides. Set the
-team in `Config/Local.xcconfig` so regeneration keeps it shared:
+For a Debug build on an iPhone or iPad, Xcode must sign the app, both
+extensions and embedded frameworks with the **same certificate**. The app,
+Live Activity and widget each need their own provisioning profile for their
+bundle ID. The default XcodeGen project enables automatic signing, clears
+manual Debug device profile selectors and signs the embedded copies on build.
 
-```xcconfig
-DEVELOPMENT_TEAM = YOUR_TEAM_ID
-CODE_SIGN_STYLE = Automatic
-CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
-```
-
-If the extensions are reported as **Ad Hoc Code Signed** while the parent has an
-Apple Development certificate, close Xcode and run this from the repository root
-on the Mac:
+Close Xcode and run the following from the repository root on the Mac. The
+repair regenerates the default `project.yml` project. For a paid APNs build,
+use the separate `project-push.yml` instructions instead.
 
 ```bash
-git pull --ff-only origin main
-bash iosApp/tools/repair-device-signing.sh
+bash iosApp/tools/repair-device-signing.sh --verify-build
 open iosApp/iosApp.xcodeproj
 ```
 
-The repair reads the actual app target's `DEVELOPMENT_TEAM` from Xcode's resolved
-Debug device build settings. It shares that team with both extensions through a
-managed block in the uncommitted `Config/Local.xcconfig`, selects automatic Apple
-Development signing, enables required device signing, and clears manual profile
-selectors for Debug device builds. It preserves other local settings, including
-Release-specific provisioning, and regenerates `project.yml` for the personal-team
-build. Repeated runs replace the same block. It does not read private keys,
-re-sign existing binaries, or change certificates/profiles.
+The repair reads the app's current development team and shares it with both
+extensions in the uncommitted `iosApp/Config/Local.xcconfig`. It replaces only
+its managed Debug device block and preserves other local settings. If the
+project has no team yet, append the ten-character Team ID from your Apple
+account to the command. Do not infer it from a certificate name.
 
-The generated app and both extension Debug targets now explicitly select Apple
-Development signing through the `debugDeviceSigning` setting group in
-`project.yml`. After regeneration, the repair asks Xcode for the resolved settings
-of all three targets. It prints one PASS/FAIL line per target and fails if an
-extension still resolves to ad hoc signing, the team differs, signing is disabled,
-or a target is missing. A generated project alone does not establish that the
-settings took effect. Share only these PASS/FAIL lines if verification fails.
-
-If no generated project/team is available, supply the actual ten-character Team ID
-shown in your Apple account/Xcode settings:
-
-```bash
-bash iosApp/tools/repair-device-signing.sh YOUR_TEAM_ID
-```
-
-Do not infer the Team ID from a signing certificate's display name or suffix.
-The common `Config/Build.xcconfig` also explicitly selects development signing for
-Debug device builds in all three targets. Simulator builds remain unsigned.
-
-Regenerate the personal-team project with `xcodegen generate --spec project.yml`,
-reopen it, select the iPhone and Debug configuration, and use Product → Clean
-Build Folder before running. Regeneration removes target overrides made in the
-generated project. Do not mix a manually signed extension with an automatically
-signed parent. Each target has its own bundle ID/profile, while the certificate
-must match. `project-push.yml` is reserved for paid APNs provisioning.
+The script checks the resolved signing settings and compares certificate IDs
+when Xcode supplies them. A result of `certificate=unresolved` means a signed
+build is needed to compare the certificates. With `--verify-build` the script
+builds in temporary Derived Data using the Mac's available profiles, checks
+for both extensions and compares the leaf certificate of each embedded binary
+with the app's certificate. The temporary directory is removed at exit. Omit
+the flag to repair only the settings and then use **Product → Clean Build
+Folder** and **Run** on the device in Xcode.
 
 If all three resolved settings checks pass but Xcode still validates an older
 ad hoc extension, build into a separate Derived Data directory from `iosApp/`:
@@ -356,9 +329,9 @@ built `.app` on the Mac:
 bash tools/check-embedded-signing.sh /path/to/Debug-iphoneos/iosApp.app
 ```
 
-If the mismatched binary is `Shared.framework`, also run `./gradlew :shared:clean`
-from the repository root, then rebuild in Xcode. This removes a previously signed
-Kotlin framework so Gradle embeds/signs it with the current app identity.
+The current Kotlin `Shared` framework is linked statically. If Xcode reports
+an embedded `Shared.framework`, check for a stale manual copy phase and
+regenerate the project.
 
 This diagnostic reads public code-signing metadata and compares leaf certificate
 fingerprints. It does not change certificates, provisioning profiles or keys.

@@ -19,13 +19,26 @@ class DeviceSigningRepairTests(unittest.TestCase):
         (self.root / 'iosApp.xcodeproj').mkdir()
         self.script = self.root / 'tools/repair-device-signing.sh'
         shutil.copyfile(Path(__file__).with_name(self.script.name), self.script)
+        check = Path(__file__).with_name('check-embedded-signing.sh')
+        shutil.copyfile(check, self.script.with_name(check.name))
         self.local = self.root / 'Config/Local.xcconfig'
         self.local.write_text('PRAYER_PUSH_BACKEND_URL = preserved-value\n')
         binaries = self.root / 'bin'
         binaries.mkdir()
         self.environment = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ['PATH'])
         self.command(binaries, 'xcodebuild', """
-import json, os, sys
+import json, os, pathlib, sys
+if 'build' in sys.argv:
+    assert sys.argv[sys.argv.index('-destination') + 1] == 'generic/platform=iOS'
+    assert sys.argv[sys.argv.index('-configuration') + 1] == 'Debug'
+    assert sys.argv[sys.argv.index('-scheme') + 1] == 'iosApp'
+    data = pathlib.Path(sys.argv[sys.argv.index('-derivedDataPath') + 1])
+    app = data / 'Build/Products/Debug-iphoneos/iosApp.app'
+    for child in ['PlugIns/PrayerLiveActivityExtension.appex', 'PlugIns/PrayerWidgetExtension.appex',
+                  'Frameworks/llama.framework']:
+        if os.environ.get('DEENLY_SKIP_CHILD') != child:
+            (app / child).mkdir(parents=True)
+    sys.exit(1 if os.environ.get('DEENLY_TEST_BUILD_FAIL') else 0)
 if '-alltargets' not in sys.argv and os.environ.get('DEENLY_TEST_BUILD_SETTINGS_FAIL'):
     print('private-build-setting-marker', file=sys.stderr)
     sys.exit(1)
@@ -44,9 +57,25 @@ else:
         rows[-1]['buildSettings']['CODE_SIGN_IDENTITY'] = '-'
     if os.environ.get('DEENLY_TEST_WRONG_TEAM'):
         rows[-1]['buildSettings']['DEVELOPMENT_TEAM'] = 'OTHERTEAM1'
+    if os.environ.get('DEENLY_TEST_IDENTITY'):
+        for row in rows:
+            row['buildSettings']['EXPANDED_CODE_SIGN_IDENTITY'] = 'A' * 40
+        rows[-1]['buildSettings']['EXPANDED_CODE_SIGN_IDENTITY'] = os.environ['DEENLY_TEST_IDENTITY']
+    if os.environ.get('DEENLY_TEST_DIFFERENT_NAMES'):
+        rows[0]['buildSettings']['CODE_SIGN_IDENTITY'] = 'Apple Development: First'
+        rows[1]['buildSettings']['CODE_SIGN_IDENTITY'] = 'Apple Development: Second'
     if os.environ.get('DEENLY_TEST_MISSING_EXTENSION'):
         rows.pop()
 print(json.dumps(rows))
+""")
+        self.command(binaries, 'codesign', """
+import os, pathlib, sys
+assert sys.argv[1] == '-d'
+prefix = sys.argv[2].split('=', 1)[1]
+name = pathlib.Path(sys.argv[-1]).name
+if name == os.environ.get('DEENLY_UNSIGNED'):
+    sys.exit(1)
+pathlib.Path(prefix + '0').write_bytes(b'other' if name == os.environ.get('DEENLY_MISMATCH') else b'app')
 """)
         self.command(binaries, 'xcodegen', """
 import json, os, pathlib, sys
@@ -141,6 +170,60 @@ sys.exit(1 if os.environ.get('DEENLY_TEST_GENERATION_FAIL') else 0)
         result = self.run_repair()
         self.assertNotEqual(0, result.returncode)
         self.assertIn('FAIL: PrayerWidgetExtension: missing', result.stdout)
+
+
+    def test_same_team_but_different_certificates_fail(self):
+        self.environment['DEENLY_TEST_IDENTITY'] = 'B' * 40
+        result = self.run_repair()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('FAIL: PrayerWidgetExtension', result.stdout)
+        self.assertIn('certificate=mismatch', result.stdout)
+        self.assertNotIn('B' * 40, result.stdout)
+
+    def test_matching_certificate_accepts_case_differences(self):
+        self.environment['DEENLY_TEST_IDENTITY'] = 'a' * 40
+        result = self.run_repair()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, result.stdout.count('certificate=match'))
+
+    def test_expanded_adhoc_identity_fails_even_with_generic_label(self):
+        self.environment['DEENLY_TEST_IDENTITY'] = '-'
+        result = self.run_repair()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('certificate=ad hoc', result.stdout)
+
+    def test_different_explicit_development_names_fail_without_hashes(self):
+        self.environment['DEENLY_TEST_DIFFERENT_NAMES'] = '1'
+        result = self.run_repair()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('FAIL: PrayerLiveActivityExtension', result.stdout)
+        self.assertNotIn('Second', result.stdout)
+
+    def test_fresh_device_build_compares_embedded_certificates(self):
+        result = self.run_repair('--verify-build')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('certificate=unresolved', result.stdout)
+        self.assertIn('use the parent certificate', result.stdout)
+
+    def test_device_build_rejects_different_framework_and_unsigned_extension(self):
+        self.environment['DEENLY_UNSIGNED'] = 'PrayerWidgetExtension.appex'
+        self.environment['DEENLY_MISMATCH'] = 'llama.framework'
+        result = self.run_repair('--verify-build')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('llama.framework (different certificate)', result.stdout)
+        self.assertIn('PrayerWidgetExtension.appex (unsigned', result.stdout)
+
+    def test_incomplete_device_build_fails(self):
+        self.environment['DEENLY_SKIP_CHILD'] = 'PlugIns/PrayerLiveActivityExtension.appex'
+        result = self.run_repair('--verify-build')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('Missing embedded extension', result.stderr)
+
+    def test_xcode_failure_stops_before_certificate_check(self):
+        self.environment['DEENLY_TEST_BUILD_FAIL'] = '1'
+        result = self.run_repair('--verify-build')
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn('use the parent certificate', result.stdout)
 
 
 if __name__ == '__main__':

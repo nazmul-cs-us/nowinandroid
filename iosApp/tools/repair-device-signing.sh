@@ -3,10 +3,15 @@
 # Run on the Mac with Xcode closed; no certificate/key/profile is modified.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+verify_build=false
+if [ "${1:-}" = --verify-build ]; then
+  verify_build=true
+  shift
+fi
 for tool in xcodebuild xcodegen python3; do
   command -v "$tool" >/dev/null || { echo "Required Mac tool not found: $tool" >&2; exit 1; }
 done
-[ "$#" -le 1 ] || { echo 'Usage: bash tools/repair-device-signing.sh [APPLE_TEAM_ID]' >&2; exit 1; }
+[ "$#" -le 1 ] || { echo 'Usage: bash tools/repair-device-signing.sh [--verify-build] [APPLE_TEAM_ID]' >&2; exit 1; }
 task_dir=$(mktemp -d)
 trap 'rm -rf "$task_dir"' EXIT
 team=${1:-}
@@ -75,6 +80,23 @@ try:
     settings = {row['target']: row['buildSettings'] for row in rows}
 except (ValueError, KeyError, TypeError):
     raise SystemExit('Xcode returned unreadable build settings; signing verification did not pass.')
+# Some Xcode versions only resolve the certificate during an actual build.
+# A common team and a generic identity can still select two different keys.
+parent = settings.get('iosApp', {})
+def certificate_match(value):
+    app_id = parent.get('EXPANDED_CODE_SIGN_IDENTITY', '').strip()
+    child_id = value.get('EXPANDED_CODE_SIGN_IDENTITY', '').strip()
+    if '-' in (app_id, child_id):
+        return 'ad hoc'
+    if app_id and child_id:
+        return 'match' if app_id.lower() == child_id.lower() else 'mismatch'
+    def explicit_name(row):
+        name = row.get('EXPANDED_CODE_SIGN_IDENTITY_NAME') or row.get('CODE_SIGN_IDENTITY', '')
+        return name if name.startswith('Apple Development:') else ''
+    if explicit_name(parent) and explicit_name(value) and explicit_name(parent) != explicit_name(value):
+        return 'mismatch'
+    return 'unresolved'
+
 failed = False
 for target in ('iosApp', 'PrayerLiveActivityExtension', 'PrayerWidgetExtension'):
     value = settings.get(target)
@@ -88,14 +110,31 @@ for target in ('iosApp', 'PrayerLiveActivityExtension', 'PrayerWidgetExtension')
     allowed = value.get('CODE_SIGNING_ALLOWED') == 'YES'
     required = value.get('CODE_SIGNING_REQUIRED') == 'YES'
     automatic = value.get('CODE_SIGN_STYLE') == 'Automatic'
-    passed = development and same_team and allowed and required and automatic
+    certificate = certificate_match(value)
+    passed = (development and same_team and allowed and required and automatic
+              and certificate in ('match', 'unresolved'))
     label = 'Apple Development' if development else 'ad hoc' if identity == '-' else 'unexpected/missing'
     print(f'{"PASS" if passed else "FAIL"}: {target}: identity={label}; '
-          f'team matches={same_team}; signing allowed={allowed}; required={required}; automatic={automatic}.')
+          f'team matches={same_team}; signing allowed={allowed}; required={required}; automatic={automatic}; certificate={certificate}.')
     failed |= not passed
 if failed:
     raise SystemExit('Resolved signing settings still differ. Share only the PASS/FAIL lines above for diagnosis.')
 PY
 echo 'Project regenerated and resolved Debug signing settings verified for all three targets.'
+if [ "$verify_build" = true ]; then
+  # A clean products directory excludes stale .appex bundles from earlier builds.
+  derived="$task_dir/DerivedData"
+  xcodebuild -project "$root/iosApp.xcodeproj" -scheme iosApp -configuration Debug \
+    -destination 'generic/platform=iOS' -derivedDataPath "$derived" -quiet build
+  app="$derived/Build/Products/Debug-iphoneos/iosApp.app"
+  for extension in PrayerLiveActivityExtension PrayerWidgetExtension; do
+    [ -d "$app/PlugIns/$extension.appex" ] || {
+      echo "Missing embedded extension: $extension.appex" >&2
+      exit 1
+    }
+  done
+  bash "$root/tools/check-embedded-signing.sh" "$app"
+else
+  echo 'A device build on this Mac is still needed to verify signing and provisioning.'
+fi
 echo 'Reopen iosApp.xcodeproj, select your iPhone, then Product > Clean Build Folder and Run.'
-echo 'A device build on this Mac is still needed to verify signing and provisioning.'
